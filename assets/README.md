@@ -1,0 +1,22 @@
+# Assets
+
+All game art lives here, in two places:
+
+- **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, and so on). Files are 32×32 PNGs named after the tile or monster they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path.
+- **`source/`** holds art the game does not load: inputs to build scripts, and palettes or reference sheets that code was matched against. It is sorted by topic (`foliage/`), and names are camelCase too.
+
+Rules:
+
+- Commit art here as soon as the game uses it. Nothing should exist only in a download or temp folder.
+- Keep only what is in use, or what is needed to rebuild something that is. Drafts and rejected versions don't go in. Git history keeps anything removed.
+- Generated code stays next to the other scripts in the root, not here. If an asset feeds a build script, the script's header names it.
+
+## source/foliage
+
+| File | What it is | Used by |
+|---|---|---|
+| `treeFall.png` | Fall leaf sheet: 4 leaf stages across (full, 2/3, 1/3, bare) and 5 colours down (gold to crimson) | `scripts/build-foliage-art.js` → `foliage-art.js` |
+| `foliageRamps.png` | The 16-step leaf colour ramps | Typed into `foliage.js` as `SOURCE_RAMPS` |
+| `leafMatrix.png` | Every stage in every colour, for reference | — |
+
+To update the fall leaves, edit `treeFall.png`, then run `node scripts/build-foliage-art.js`.

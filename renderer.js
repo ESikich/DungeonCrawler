@@ -93,7 +93,7 @@ Game.Renderer = (function() {
     }
 
     // --- Seasonal trees (Game.Foliage) ---
-    // Game.FoliageArt (foliage-art.js, built from tiles/tree_fall.png by
+    // Game.FoliageArt (foliage-art.js, built from assets/source/foliage/treeFall.png by
     // scripts/build-foliage-art.js) holds 4 leaf stages (full, 2/3, 1/3, bare):
     // per stage, the ramp step of every leaf pixel and its opacity, plus the
     // branches. A tree is drawn by painting any ramp (or a blend, or patches of
@@ -1092,21 +1092,21 @@ Game.Renderer = (function() {
             lightCanvas.height = Game.config.DUNGEON_PIXEL_HEIGHT;
             lightCtx = lightCanvas.getContext('2d');
 
-            loadTileImage('tree', 'tiles/tree.png');
+            loadTileImage('tree', 'assets/sprites/terrain/tree.png');
             if (Game.Foliage && Game.FoliageArt) prepareTreeArt();
-            loadTileImage('rock', 'tiles/rock.png');
-            loadTileImage('sand', 'tiles/sand.png');
-            loadTileImage('dungeonEntrance', 'tiles/dungeonEntrance.png');
-            loadTileImage('downStairs', 'tiles/dungeonEntrance.png');
-            loadTileImage('dungeonExit', 'tiles/dungeonExit.png');
-            loadTileImage('slime', 'tiles/slime.png');
-            loadTileImage('orcWarrior', 'tiles/orcWarrior.png');
-            loadTileImage('goblin', 'tiles/goblin.png');
-            loadTileImage('giantRat', 'tiles/giantRat.png');
-            loadTileImage('berserker', 'tiles/berserker.png');
-            loadTileImage('skeletonWarrior', 'tiles/skeletonWarrior.png');
-            loadTileImage('giantSpider', 'tiles/giantSpider.png');
-            loadTileImage('caveTroll', 'tiles/caveTroll.png');
+            loadTileImage('rock', 'assets/sprites/terrain/rock.png');
+            loadTileImage('sand', 'assets/sprites/terrain/sand.png');
+            loadTileImage('dungeonEntrance', 'assets/sprites/terrain/dungeonEntrance.png');
+            loadTileImage('downStairs', 'assets/sprites/terrain/dungeonEntrance.png');
+            loadTileImage('dungeonExit', 'assets/sprites/terrain/dungeonExit.png');
+            loadTileImage('slime', 'assets/sprites/monsters/slime.png');
+            loadTileImage('orcWarrior', 'assets/sprites/monsters/orcWarrior.png');
+            loadTileImage('goblin', 'assets/sprites/monsters/goblin.png');
+            loadTileImage('giantRat', 'assets/sprites/monsters/giantRat.png');
+            loadTileImage('berserker', 'assets/sprites/monsters/berserker.png');
+            loadTileImage('skeletonWarrior', 'assets/sprites/monsters/skeletonWarrior.png');
+            loadTileImage('giantSpider', 'assets/sprites/monsters/giantSpider.png');
+            loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
             
             return true;
         },
