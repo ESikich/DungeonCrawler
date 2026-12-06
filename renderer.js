@@ -1236,6 +1236,10 @@ Game.Renderer = (function() {
                 this.renderStringerOverlay(Game.Fishing.stringerCard());
             } else if (gameState.uiMode === 'fishing' && gameState.fishing && gameState.cast && Game.Fishing) {
                 this.renderFishingOverlay(gameState.fishing, gameState.cast, playerEid);
+            } else if (gameState.uiMode === 'tackle' && Game.Tackle) {
+                this.renderTackleOverlay(Game.Tackle.card());
+            } else if (gameState.uiMode === 'gather' && gameState.gather) {
+                this.renderGatherOverlay(gameState.gather);
             } else if (gameState.uiMode === 'cleaning' && Game.Fishing) {
                 this.renderCleaningOverlay(Game.Fishing.cleaningNow(), Game.Fishing.stringerFish().length, gameState.cleaning);
             }
@@ -2142,20 +2146,27 @@ Game.Renderer = (function() {
             ctx.strokeRect(origin.x + cast.x * T + 1, origin.y + cast.y * T + 1, T - 2, T - 2);
 
             const lines = [Game.Fishing.describeSpot(h), 'Arrows: aim   Enter: cast   Esc: put away'];
+            const rig = Game.Tackle && Game.Tackle.current();
+            if (rig) {
+                const s = Game.Tackle.state();
+                const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
+                    : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
+                lines.splice(1, 0, 'Rig: ' + rig.name + count + '   T: tackle box');
+            }
             ctx.font = '16px monospace';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
-            const boxH = 50;
+            const boxH = 10 + lines.length * 20;
             const bx = 10, by = Game.config.DUNGEON_PIXEL_HEIGHT - boxH - 10;
             ctx.fillStyle = 'rgba(10,25,45,0.88)';
             ctx.fillRect(bx, by, w, boxH);
             ctx.strokeStyle = '#7bf';
             ctx.strokeRect(bx, by, w, boxH);
-            ctx.fillStyle = '#def';
-            ctx.fillText(lines[0], bx + 10, by + 15);
-            ctx.fillStyle = '#9ab';
-            ctx.fillText(lines[1], bx + 10, by + 35);
+            lines.forEach((line, i) => {
+                ctx.fillStyle = i === 0 ? '#def' : /^Rig:/.test(line) ? '#ffe6aa' : '#9ab';
+                ctx.fillText(line, bx + 10, by + 15 + i * 20);
+            });
             ctx.restore();
         },
 
@@ -2482,6 +2493,103 @@ Game.Renderer = (function() {
             ctx.fillText('[Enter] Done   [Esc] Keep fishing', canvas.width / 2, panelY + panelHeight - 44);
             ctx.fillStyle = '#9ab';
             ctx.fillText('Up/Down pick, Space switch, [C] clean all, [R] let all go', canvas.width / 2, panelY + panelHeight - 22);
+            ctx.restore();
+        },
+
+        // The tackle box: rigs to tie on (dim when out of the bait or lure,
+        // with why), then the ways to gather live bait here; the stock below.
+        renderTackleOverlay(card) {
+            const rowH = 24;
+            const panelWidth = 700;
+            const rigs = card.rows.filter(r => r.kind === 'rig').length;
+            const panelHeight = 200 + card.rows.length * rowH + 30;
+            const panelX = Math.round((canvas.width - panelWidth) / 2);
+            const panelY = Math.max(8, Math.round((canvas.height - panelHeight) / 2));
+            ctx.save();
+            ctx.fillStyle = 'rgba(0,0,0,0.6)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(15,30,45,0.97)';
+            ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+            ctx.strokeStyle = '#7bf';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            ctx.font = '26px monospace';
+            ctx.fillStyle = 'yellow';
+            ctx.fillText(card.title, panelX + 24, panelY + 34);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#bcd';
+            ctx.fillText('Live bait:  ' + card.bait, panelX + 24, panelY + 64);
+            ctx.fillText('Lures:      ' + card.lures, panelX + 24, panelY + 84);
+            let y = panelY + 116;
+            card.rows.forEach((r, i) => {
+                if (i === 0 || i === rigs) {
+                    ctx.font = '14px monospace';
+                    ctx.fillStyle = '#7bf';
+                    ctx.fillText(i === 0 ? 'Rig' : 'Gather bait', panelX + 24, y);
+                    y += rowH;
+                }
+                if (i === card.row) {
+                    ctx.fillStyle = 'rgba(120,190,255,0.18)';
+                    ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
+                    ctx.fillStyle = '#7bf';
+                    ctx.font = '16px monospace';
+                    ctx.fillText('>', panelX + 26, y);
+                }
+                ctx.font = '16px monospace';
+                ctx.fillStyle = r.ok ? '#e8e8f0' : '#678';
+                ctx.fillText(r.name, panelX + 44, y);
+                if (r.kind === 'rig' && r.selected) {
+                    ctx.fillStyle = 'rgba(90,200,120,1)';
+                    ctx.fillText('on the line', panelX + 290, y);
+                }
+                if (!r.ok) {
+                    ctx.fillStyle = '#c96';
+                    ctx.font = '14px monospace';
+                    ctx.fillText(r.why, panelX + 420, y);
+                }
+                y += rowH;
+            });
+            // What the highlighted row is for.
+            const sel = card.rows[card.row];
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#cde';
+            if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText('Up/Down pick   Enter: tie on / gather   Esc: close', canvas.width / 2, panelY + panelHeight - 18);
+            ctx.restore();
+        },
+
+        // Gathering bait: a band over the world, with the clock running.
+        renderGatherOverlay(g) {
+            const y = canvas.height / 2;
+            ctx.save();
+            ctx.fillStyle = 'rgba(0,0,0,0.25)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(10,20,30,0.85)';
+            ctx.fillRect(0, y - 62, canvas.width, 124);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const verb = {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name;
+            ctx.font = '26px monospace';
+            ctx.fillStyle = '#cde';
+            ctx.fillText(verb + '.'.repeat(1 + Math.floor(Date.now() / 400) % 3).padEnd(3, ' '), canvas.width / 2, y - 34);
+            const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(bx, by, bw, 12);
+            ctx.fillStyle = 'rgba(200,170,90,0.9)';
+            ctx.fillRect(bx, by, Math.round(bw * Math.min(1, (g.done + g.carry) / g.minutes)), 12);
+            ctx.strokeStyle = '#9ab';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx, by, bw, 12);
+            ctx.font = '17px monospace';
+            ctx.fillStyle = '#ffe6aa';
+            ctx.fillText(Game.Clock.text() + '   ' + g.done + ' of ' + g.minutes + ' min', canvas.width / 2, y + 26);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText('[Esc] Stop (keep what you have)', canvas.width / 2, y + 48);
             ctx.restore();
         },
 

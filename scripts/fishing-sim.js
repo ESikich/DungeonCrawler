@@ -491,5 +491,56 @@ for (const [name, t] of Object.entries(TARGETS.trips)) {
         .map(([w, c]) => `${w} (${(c / res.typical.length).toFixed(2)})`).join('; ');
     out.push(`         kept ${keptPer.toFixed(1)} per trip` + (released ? `; put back: ${released}` : ''));
 }
+// Tackle: what each rig catches on the same real lake shores and moments,
+// against a bare hook (the plain odds the targets above are tuned on).
+const rigReport = vm.runInContext(`(function(seed, samples) {
+    const F = Game.Fishing, T = Game.Tackle;
+    let s = seed >>> 0;
+    const rng = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    const shores = globalThis.__simShores.filter(x => x.kind === 'lake');
+    const seeds = globalThis.__simWeatherSeeds;
+    const out = {};
+    // Days since the game starts (September 6, 2019): fall to late October, mid-January to
+    // late February on the ice, mid-June to the end of August.
+    for (const [season, from, to] of [['fall', 0, 45], ['ice', 126, 170], ['summer', 283, 360]]) {
+        const sum = {bare: 0}, mix = {}, best = {sum: 0};
+        for (const r of T.RIGS) { sum[r.id] = 0; mix[r.id] = {}; }
+        let n = 0;
+        for (let i = 0; i < samples; i++) {
+            Game.world.overworldSeed = seeds[i % seeds.length];
+            const t = (from + Math.floor(rng() * (to - from))) * 1440 + (5 + Math.floor(rng() * 17)) * 60;
+            const env = F.environment(t);
+            if (env.thunder > 0.3) continue;
+            const shore = shores[Math.floor(rng() * shores.length)];
+            const spot = shore.spots[Math.floor(rng() * shore.spots.length)];
+            const total = l => l.reduce((a, x) => a + x.rate, 0);
+            sum.bare += total(F.rates(env, spot, 0));
+            let top = 0;
+            for (const r of T.RIGS) {
+                if (env.iced && r.method === 'cast') continue;
+                const l = F.rates(env, spot, 0, r);
+                const tot = total(l);
+                sum[r.id] += tot; top = Math.max(top, tot);
+                for (const x of l) mix[r.id][x.id] = (mix[r.id][x.id] || 0) + x.rate;
+            }
+            best.sum += top;
+            n++;
+        }
+        out[season] = {n, bare: sum.bare / n, best: best.sum / n, rigs: T.RIGS.map(r => {
+            const m = mix[r.id], tot = Object.values(m).reduce((a, b) => a + b, 0) || 1;
+            return {name: r.name, perHour: sum[r.id] / n,
+                top: Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => id + ' ' + Math.round(100 * v / tot) + '%').join(', ')};
+        })};
+    }
+    return out;
+})(${opts.seed + 99}, ${quick ? 1500 : 5000})`, context);
+for (const [season, r] of Object.entries(rigReport)) {
+    out.push('', `Tackle, lake ${season} (bites/hour on the same spots and moments; bare hook ${fmt(r.bare)}, best rig each moment ${fmt(r.best)}):`);
+    for (const rig of r.rigs) {
+        if (rig.perHour === 0) continue;
+        out.push(`  ${rig.name.padEnd(22)} ${fmt(rig.perHour).padStart(5)}  x${(rig.perHour / r.bare).toFixed(2)}   ${rig.top}`);
+    }
+}
+
 out.push('', misses ? `${misses} outside their target range.` : 'Everything within its target range.');
 console.log(out.join('\n'));

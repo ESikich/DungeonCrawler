@@ -100,6 +100,9 @@ Game.Controller = (function() {
             } else if (Game.state.uiMode === 'fishing' && Game.state.current === 'playing' && Game.Fishing) {
                 // A cast is out: the clock runs while waiting and reeling in.
                 Game.Fishing.updateFishing(dt);
+            } else if (Game.state.uiMode === 'gather' && Game.state.current === 'playing' && Game.Tackle) {
+                // Gathering bait: the clock runs with it; then back to the tackle box.
+                if (Game.Tackle.updateGather(dt)) Game.state.uiMode = 'tackle';
             } else if (Game.state.uiMode === 'cleaning' && Game.state.current === 'playing' && Game.Fishing) {
                 // Cleaning fish: the clock runs with it, a fish at a time.
                 if (Game.Fishing.updateCleaning(dt) === 'done') {
@@ -402,6 +405,8 @@ Game.Controller = (function() {
             Game.state.stringer = null;
             Game.state.cleaning = null;
             Game.state.fishing = null;
+            Game.state.tackle = Game.Tackle ? Game.Tackle.fresh() : null;
+            Game.state.gather = null;
             Game.state.catch = null;
             Game.state.gameOver = false;
             Game.state.floor = 0;
@@ -521,6 +526,17 @@ Game.InputHandler = function(gameController) {
                 return;
             }
 
+            if (Game.state.uiMode === 'tackle') {
+                this.handleTackleInput(key, e);
+                return;
+            }
+
+            if (Game.state.uiMode === 'gather') {
+                e.preventDefault();
+                if (key === 'Escape') { Game.Tackle.finishGather(); Game.state.uiMode = 'tackle'; }   // stop early: keep what's found
+                return;
+            }
+
             if (Game.state.uiMode === 'cleaning') {
                 e.preventDefault();
                 if (key === 'Escape') this.controller.handleCleaningStop();
@@ -632,6 +648,19 @@ Game.InputHandler = function(gameController) {
         }
     };
 
+    // The tackle box: pick a rig, or gather bait.
+    this.handleTackleInput = function(key, e) {
+        e.preventDefault();
+        const back = () => { Game.state.uiMode = Game.state.cast ? 'cast' : 'game'; };
+        if (key === 'ArrowUp' || key === 'w' || key === 'W') Game.Tackle.moveRow(-1);
+        else if (key === 'ArrowDown' || key === 's' || key === 'S') Game.Tackle.moveRow(1);
+        else if (key === 'Enter' || this.isSpaceKey(e)) {
+            const done = Game.Tackle.choose();
+            if (done === 'gather') Game.state.uiMode = 'gather';
+            else if (done === 'rig') back();
+        } else if (key === 'Escape' || key === 't' || key === 'T') back();
+    };
+
     // Done fishing: clean or let go each fish on the stringer.
     this.handleStringerInput = function(key, e) {
         const s = Game.state.stringer;
@@ -664,6 +693,8 @@ Game.InputHandler = function(gameController) {
             this.controller.handleCastConfirm();
         } else if (key === 'Escape') {
             this.controller.handleCastCancel();
+        } else if ((key === 't' || key === 'T') && Game.Tackle && Game.Tackle.owned()) {
+            Game.state.uiMode = 'tackle';
         }
         e.preventDefault();
     };

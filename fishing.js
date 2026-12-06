@@ -454,7 +454,7 @@ Game.Fishing = (function() {
         return surface - layered * smooth((depth - 2.5) / 5);
     }
 
-    function factors(sp, env, h, pressure) {
+    function factors(sp, env, h, pressure, rig) {
         const where = h.ocean ? 'ocean' : 'lake';
         const water = tempAtDepth(env.water[where], h.depth, h.ocean);
         const iced = env.iced && !h.ocean;
@@ -508,15 +508,17 @@ Game.Fishing = (function() {
 
         const abundance = sp.abundance[where];
         const crowding = 1 / (1 + 0.3 * pressure);
-        return {abundance, habitat, depth, temp, light, weather: Math.max(0.05, weather), front, run, crowding};
+        // What's on the line (see Game.Tackle): 1 for a bare hook.
+        const tackle = rig && Game.Tackle ? Game.Tackle.factor(rig, sp, env, h, water, iced) : 1;
+        return {abundance, habitat, depth, temp, light, weather: Math.max(0.05, weather), front, run, crowding, tackle};
     }
 
     /** Bites per hour for each species at habitat `h` in conditions `env`, with fishing `pressure` on the spot. */
-    function rates(env, h, pressure = 0) {
+    function rates(env, h, pressure = 0, rig = null) {
         const out = [];
         for (const sp of SPECIES) {
-            const f = factors(sp, env, h, pressure);
-            const rate = RATE_SCALE * f.abundance * f.habitat * f.depth * f.temp * f.light * f.weather * f.front * f.run * f.crowding;
+            const f = factors(sp, env, h, pressure, rig);
+            const rate = RATE_SCALE * f.abundance * f.habitat * f.depth * f.temp * f.light * f.weather * f.front * f.run * f.crowding * f.tackle;
             if (rate > 0) out.push({id: sp.id, name: sp.name, rate, factors: f});
         }
         return out.sort((a, b) => b.rate - a.rate);
@@ -526,11 +528,11 @@ Game.Fishing = (function() {
      * The odds of a cast to (x, y) of the live grid now: bites per hour, the
      * chance of a bite within a cast, and each species' share of the bites.
      */
-    function odds(x, y, env) {
+    function odds(x, y, env, rig) {
         const h = habitatAt(Game.world.dungeonGrid, x, y);
         if (!h) return null;
         env = env || environment();
-        const list = rates(env, h, pressureHere(env.t, x, y));
+        const list = rates(env, h, pressureHere(env.t, x, y), rig || null);
         const perHour = list.reduce((sum, s) => sum + s.rate, 0);
         return {
             spot: describeSpot(h), habitat: h, perHour,
@@ -730,7 +732,7 @@ Game.Fishing = (function() {
      * done, else {ok: true, x, y, wait (minutes, Infinity for none), sp,
      * size}. Nothing happens to the clock yet.
      */
-    function planCast(x, y, rng) {
+    function planCast(x, y, rng, rig = null) {
         const eid = Game.world.playerEid;
         const p = Game.ECS.getComponent(eid, 'position');
         const grid = Game.world.dungeonGrid;
@@ -743,11 +745,23 @@ Game.Fishing = (function() {
             return {ok: false, reason: 'thunder'};
         }
         const iced = env.iced && !h.ocean;
-        const list = rates(env, h, pressureHere(env.t, x, y));
+        if (rig) {
+            const u = Game.Tackle.usable(rig, iced);
+            if (!u.ok) {
+                addMessage(rig.name + ': ' + u.why + '. Press T for your tackle box.');
+                return {ok: false, reason: 'rig', why: u.why};
+            }
+        }
+        const list = rates(env, h, pressureHere(env.t, x, y), rig);
         const perHour = list.reduce((sum, s) => sum + s.rate, 0);
         const wait = perHour > 0 ? -Math.log(Math.max(1e-9, rng())) / perHour * 60 : Infinity;
-        addMessage(iced ? 'You chip a hole in the ice and drop your line...' : 'You cast your line...');
-        if (wait > MAX_WAIT) return {ok: true, x, y, t: env.t, wait: Infinity};
+        addMessage(iced ? 'You chip a hole in the ice and drop your line...'
+            : rig ? 'You cast your ' + rig.name.toLowerCase() + '...' : 'You cast your line...');
+        // Snags: somewhere in the wait, rocks and weeds may catch the line first.
+        let snagAt = null;
+        if (rig && rng() < Game.Tackle.snagChance(rig, h)) snagAt = 1 + Math.floor(rng() * Math.min(MAX_WAIT, wait) * 0.999);
+        if (snagAt !== null && snagAt < Math.min(MAX_WAIT, wait)) return {ok: true, x, y, t: env.t, h, rig, snagAt, wait: snagAt, rng};
+        if (wait > MAX_WAIT) return {ok: true, x, y, t: env.t, h, rig, wait: Infinity};
         // Which fish: by its share of the bites.
         let pick = rng() * perHour;
         let chosen = list[list.length - 1];
@@ -756,7 +770,18 @@ Game.Fishing = (function() {
             if (pick <= 0) { chosen = s; break; }
         }
         const sp = BY_ID[chosen.id];
-        return {ok: true, x, y, t: env.t, wait: Math.max(1, Math.round(wait)), sp, size: rollSize(sp, rng)};
+        return {ok: true, x, y, t: env.t, h, rig, wait: Math.max(1, Math.round(wait)), sp, size: rollSize(sp, rng)};
+    }
+
+    /** The line snagged after plan.snagAt minutes (the clock already ran): maybe lost tackle. */
+    function snagged(plan) {
+        addMessage(Game.Tackle.snag(plan.rig, plan.h, plan.rng));
+        return {ok: true, waited: plan.snagAt, bite: false, snag: true};
+    }
+
+    /** A fish took the bait: live bait is gone whether it's hooked or not. */
+    function biteTakesBait(plan) {
+        if (plan.rig && Game.Tackle) Game.Tackle.spendBait(plan.rig);
     }
 
     /** A cast that waited MAX_WAIT minutes for nothing (the clock already ran). */
@@ -819,14 +844,19 @@ Game.Fishing = (function() {
      * {ok, reason} when it can't be done, else {waited, bite, species,
      * size, caught, item}.
      */
-    function cast(x, y, rng = Math.random) {
-        const plan = planCast(x, y, rng);
+    function cast(x, y, rng = Math.random, rig = null) {
+        const plan = planCast(x, y, rng, rig);
         if (!plan.ok) return plan;
+        if (plan.snagAt) {
+            Game.Clock.advance(plan.snagAt);
+            return snagged(plan);
+        }
         if (plan.wait === Infinity) {
             Game.Clock.advance(MAX_WAIT);
             return noBite(plan);
         }
         Game.Clock.advance(plan.wait);
+        biteTakesBait(plan);
         return rng() < landChance(plan.sp, plan.size) ? landBite(plan, true) : lostBite(plan);
     }
 
@@ -872,8 +902,8 @@ Game.Fishing = (function() {
      * Game.state.fishing holds it while it runs, in uiMode 'fishing'.
      * Returns planCast's result.
      */
-    function startCast(x, y, rng = Math.random) {
-        const plan = planCast(x, y, rng);
+    function startCast(x, y, rng = Math.random, rig = Game.Tackle ? Game.Tackle.current() : null) {
+        const plan = planCast(x, y, rng, rig);
         if (!plan.ok) return plan;
         Game.state.fishing = {phase: 'wait', plan, waited: 0, carry: 0,
             until: plan.wait === Infinity ? MAX_WAIT : plan.wait};
@@ -911,12 +941,18 @@ Game.Fishing = (function() {
         const dt = Math.max(0, seconds);
         if (f.phase === 'wait') {
             if (!runFor(f, dt, WAIT_MINUTES_PER_SECOND, f.until)) return 'wait';
+            if (f.plan.snagAt) {
+                snagged(f.plan);
+                endFishing();
+                return 'done';
+            }
             if (f.plan.wait === Infinity) {
                 noBite(f.plan);
                 endFishing();
                 return 'done';
             }
             f.phase = 'bite';
+            biteTakesBait(f.plan);
             f.hook = hooksetFor(f.plan.sp, f.plan.size);
             return 'bite';
         }
@@ -1016,7 +1052,8 @@ Game.Fishing = (function() {
                 title: 'New fish: ' + sp.name + '!',
                 sections: [
                     {heading: null, lines: wrapText(sp.desc, 56)},
-                    {heading: 'Where and when', lines: wrapText((guide.where || '') + ' ' + whenItBites(sp), 56)},
+                    {heading: 'Where and when', lines: wrapText((guide.where || '') + ' ' + whenItBites(sp)
+                        + (Game.Tackle && Game.Tackle.bestFor(sp.id) ? ' Takes ' + Game.Tackle.bestFor(sp.id) + ' best.' : ''), 56)},
                     {heading: 'Eating', lines: wrapText(guide.eating || '', 56)},
                     {heading: 'Minnesota rules', lines: [].concat(...rules.map(r => wrapText(r, 56)))}
                 ]

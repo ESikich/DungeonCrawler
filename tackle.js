@@ -1,0 +1,413 @@
+/** =========================
+ *  Tackle - how you fish, and what's on the hook.
+ *
+ *  Four ways to fish, each with its own baits or lures:
+ *  - Bobber: live bait (worm, leech, minnow) hung under a float, fished
+ *    shallow to mid-depth; fine over weeds. Panfish, perch, walleye.
+ *  - Bottom rig: a sinker holds live bait on the bottom. Bullhead, carp,
+ *    suckers, sturgeon, burbot; poor in thick weeds, snags in rocks.
+ *  - Jig: a weighted hook worked along the bottom, with a soft plastic or
+ *    tipped with live bait. Walleye, perch, crappie; best on drop-offs, in
+ *    cold water and through the ice.
+ *  - Casting lures (spinner, spoon, crankbait, topwater): cover water for
+ *    the hunters (pike, bass, muskie, trout and salmon). Poor in cold
+ *    water, impossible through ice; topwater wants calm, low light and
+ *    warm water.
+ *
+ *  Live bait is gathered (dig worms, net minnows, find leeches: each takes
+ *  time) and runs out: one goes on every bite and snag. Lures last, but a
+ *  snag in rocks or weeds can break one off. The starter tackle box has a
+ *  few worms, two jigs and a spinner; other lures turn up (lost ones in the
+ *  shallows, and in the dungeons).
+ *
+ *  Game.Fishing asks factor() for each species and rig in its odds, and
+ *  snagChance() for each cast.
+ *  ========================= */
+
+Game.Tackle = (function() {
+    'use strict';
+
+    const BAIT = {
+        worm: {name: 'Worms', one: 'worm'},
+        leech: {name: 'Leeches', one: 'leech'},
+        minnow: {name: 'Minnows', one: 'minnow'}
+    };
+    const LURES = {
+        jig: {name: 'Jigs', one: 'jig'},
+        spinner: {name: 'Spinners', one: 'spinner'},
+        spoon: {name: 'Spoons', one: 'spoon'},
+        crankbait: {name: 'Crankbaits', one: 'crankbait'},
+        topwater: {name: 'Topwater plugs', one: 'topwater plug'}
+    };
+
+    // What goes on the line. `offer` is what the fish sees (see LIKES).
+    const RIGS = [
+        {id: 'bobber-worm', method: 'bobber', bait: 'worm', offer: 'worm', name: 'Bobber + worm',
+            desc: 'A worm under a float. Panfish, perch and bullheads can\'t resist it.'},
+        {id: 'bobber-leech', method: 'bobber', bait: 'leech', offer: 'leech', name: 'Bobber + leech',
+            desc: 'A leech under a float: a walleye and smallmouth favourite.'},
+        {id: 'bobber-minnow', method: 'bobber', bait: 'minnow', offer: 'minnow', name: 'Bobber + minnow',
+            desc: 'A live minnow under a float, for crappie, walleye and pike.'},
+        {id: 'bottom-worm', method: 'bottom', bait: 'worm', offer: 'worm', name: 'Bottom rig + worm',
+            desc: 'A gob of worms on the bottom: bullheads, carp, suckers, sturgeon.'},
+        {id: 'bottom-minnow', method: 'bottom', bait: 'minnow', offer: 'minnow', name: 'Bottom rig + minnow',
+            desc: 'A minnow on the bottom, best at night: burbot and walleye.'},
+        {id: 'jig', method: 'jig', lure: 'jig', offer: 'plastic', name: 'Jig + plastic',
+            desc: 'A soft plastic on a jig, hopped along the bottom. Bass, walleye, crappie.'},
+        {id: 'jig-minnow', method: 'jig', lure: 'jig', bait: 'minnow', offer: 'minnow', name: 'Jig + minnow',
+            desc: 'A jig tipped with a minnow: the classic for walleye, and through the ice.'},
+        {id: 'jig-leech', method: 'jig', lure: 'jig', bait: 'leech', offer: 'leech', name: 'Jig + leech',
+            desc: 'A jig tipped with a leech, for summer walleye and smallmouth.'},
+        {id: 'spinner', method: 'cast', lure: 'spinner', offer: 'spinner', name: 'Spinner',
+            desc: 'Flash and thump. Pike, bass and almost anything that hunts.'},
+        {id: 'spoon', method: 'cast', lure: 'spoon', offer: 'spoon', name: 'Spoon',
+            desc: 'A wobbling spoon: pike, lake trout and salmon.'},
+        {id: 'crankbait', method: 'cast', lure: 'crankbait', offer: 'crankbait', name: 'Crankbait',
+            desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
+        {id: 'topwater', method: 'cast', lure: 'topwater', offer: 'topwater', name: 'Topwater plug',
+            desc: 'Walked across the surface. Explosive bass and pike strikes on calm, warm evenings.'}
+    ];
+    const RIG = Object.fromEntries(RIGS.map(r => [r.id, r]));
+
+    // How much each kind likes each offering (1 is ordinary).
+    const LIKES = {
+        bluegill:   {worm: 1.5, leech: 0.6, minnow: 0.2, plastic: 0.5, spinner: 0.4, spoon: 0.1, crankbait: 0.1, topwater: 0.3},
+        pumpkinseed:{worm: 1.5, leech: 0.6, minnow: 0.2, plastic: 0.5, spinner: 0.4, spoon: 0.1, crankbait: 0.1, topwater: 0.3},
+        rockbass:   {worm: 1.2, leech: 1.0, minnow: 1.0, plastic: 0.9, spinner: 0.8, spoon: 0.3, crankbait: 0.6, topwater: 0.4},
+        largemouth: {worm: 1.0, leech: 1.0, minnow: 1.1, plastic: 1.4, spinner: 1.2, spoon: 0.8, crankbait: 1.2, topwater: 1.4},
+        smallmouth: {worm: 0.8, leech: 1.3, minnow: 1.2, plastic: 1.3, spinner: 1.1, spoon: 0.6, crankbait: 1.3, topwater: 1.1},
+        bullhead:   {worm: 1.5, leech: 0.5, minnow: 0.8, plastic: 0.1, spinner: 0.05, spoon: 0.05, crankbait: 0.05, topwater: 0.02},
+        perch:      {worm: 1.3, leech: 1.0, minnow: 1.2, plastic: 1.0, spinner: 0.5, spoon: 0.4, crankbait: 0.2, topwater: 0.02},
+        crappie:    {worm: 0.5, leech: 0.6, minnow: 1.5, plastic: 1.2, spinner: 0.6, spoon: 0.2, crankbait: 0.2, topwater: 0.05},
+        pike:       {worm: 0.3, leech: 0.4, minnow: 1.4, plastic: 0.6, spinner: 1.3, spoon: 1.5, crankbait: 1.2, topwater: 1.0},
+        muskie:     {worm: 0.05, leech: 0.1, minnow: 1.0, plastic: 0.4, spinner: 1.4, spoon: 0.6, crankbait: 1.3, topwater: 1.2},
+        walleye:    {worm: 1.0, leech: 1.4, minnow: 1.4, plastic: 0.9, spinner: 0.7, spoon: 0.4, crankbait: 1.0, topwater: 0.02},
+        cisco:      {worm: 0.3, leech: 0.2, minnow: 0.6, plastic: 1.0, spinner: 0.3, spoon: 0.8, crankbait: 0.1, topwater: 0.02},
+        burbot:     {worm: 0.6, leech: 0.3, minnow: 1.5, plastic: 0.6, spinner: 0.05, spoon: 0.5, crankbait: 0.05, topwater: 0.01},
+        laketrout:  {worm: 0.2, leech: 0.2, minnow: 1.2, plastic: 1.0, spinner: 0.6, spoon: 1.4, crankbait: 0.9, topwater: 0.02},
+        coho:       {worm: 0.4, leech: 0.2, minnow: 1.0, plastic: 0.5, spinner: 1.3, spoon: 1.3, crankbait: 1.0, topwater: 0.05},
+        chinook:    {worm: 0.2, leech: 0.2, minnow: 1.1, plastic: 0.4, spinner: 1.0, spoon: 1.4, crankbait: 1.2, topwater: 0.02},
+        sturgeon:   {worm: 1.5, leech: 0.3, minnow: 0.6, plastic: 0.02, spinner: 0.02, spoon: 0.02, crankbait: 0.02, topwater: 0.01},
+        carp:       {worm: 1.3, leech: 0.2, minnow: 0.1, plastic: 0.05, spinner: 0.02, spoon: 0.02, crankbait: 0.02, topwater: 0.01},
+        sucker:     {worm: 1.5, leech: 0.2, minnow: 0.05, plastic: 0.05, spinner: 0.01, spoon: 0.01, crankbait: 0.01, topwater: 0.01}
+    };
+
+    // Who feeds where: on the bottom, suspended up in the water, or hunting.
+    const BOTTOM = new Set(['walleye', 'burbot', 'bullhead', 'sturgeon', 'carp', 'sucker', 'laketrout', 'perch']);
+    const SUSPENDED = new Set(['crappie', 'cisco', 'bluegill', 'pumpkinseed']);
+    const HUNTERS = new Set(['pike', 'muskie', 'largemouth', 'smallmouth', 'rockbass', 'coho', 'chinook', 'laketrout']);
+
+    const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+
+    /** The tackle in the game state (the starter box until changed). */
+    function state() {
+        if (!Game.state.tackle) Game.state.tackle = fresh();
+        return Game.state.tackle;
+    }
+
+    function fresh() {
+        return {rig: 'bobber-worm', bait: {worm: 6, leech: 0, minnow: 0},
+            lures: {jig: 2, spinner: 1, spoon: 0, crankbait: 0, topwater: 0}, row: 0};
+    }
+
+    /** Whether the player has a tackle box (without one, it's a bare hook: the plain odds). */
+    function owned() {
+        const inv = Game.world && Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        return !!inv && inv.items.some(it => it.effect === 'tackle');
+    }
+
+    /** The rig on the line now, or null without a tackle box. */
+    function current() {
+        return owned() ? RIG[state().rig] || RIG['bobber-worm'] : null;
+    }
+
+    /** Whether `rig` can be fished now ({ok} or {ok: false, why}); `iced`: the water's frozen over. */
+    function usable(rig, iced) {
+        const s = state();
+        if (rig.lure && !(s.lures[rig.lure] > 0)) return {ok: false, why: 'no ' + LURES[rig.lure].name.toLowerCase()};
+        if (rig.bait && !(s.bait[rig.bait] > 0)) return {ok: false, why: 'no ' + BAIT[rig.bait].name.toLowerCase()};
+        if (iced && rig.method === 'cast') return {ok: false, why: "can't cast through the ice"};
+        return {ok: true};
+    }
+
+    // --- The odds ---
+
+    /**
+     * How much `rig` changes the bite rate of species `sp` at habitat `h`
+     * in environment `env` (water: the temperature where it's fished, °F;
+     * iced: under ice). 1 is the plain odds.
+     */
+    function factor(rig, sp, env, h, water, iced) {
+        if (!rig) return 1;
+        const likes = (LIKES[sp.id] || {})[rig.offer];
+        let f = likes === undefined ? 0.5 : likes;
+        const feet = h.depth * (Game.Fishing ? Game.Fishing.FEET_PER_DEPTH : 3);
+        const weedy = h.layers.some(k => k === 'weeds' || k === 'lilyPad');
+        const structure = Game.Fishing ? Game.Fishing.structureOf(h) : 0;
+        if (rig.method === 'bobber') {
+            // Set shallow: bottom feeders in deep water swim under it.
+            if (feet > 12 && BOTTOM.has(sp.id)) f *= 0.35;
+            if (iced) f *= 0.8;   // a tip-up or a deadstick
+        } else if (rig.method === 'bottom') {
+            f *= BOTTOM.has(sp.id) ? 1.5 : SUSPENDED.has(sp.id) ? 0.4 : 0.8;
+            if (weedy) f *= 0.5;   // the bait sinks out of sight in the weeds
+            if (iced) f *= 0.6;
+        } else if (rig.method === 'jig') {
+            f *= 1 + 0.8 * structure;            // worked down a drop-off
+            if (water < 50) f *= 1.3;            // slow and close: what cold fish take
+            if (iced) f *= 1.2;                  // the way to fish through the ice
+            if (weedy) f *= 0.6;                 // it fouls in the weeds
+        } else if (rig.method === 'cast') {
+            if (iced) return 0;
+            f *= HUNTERS.has(sp.id) ? 1.3 * (1 + 0.5 * (h.edge || 0)) : 0.7;   // covering water, along the edges
+            f *= 0.25 + 0.75 * smooth((water - 40) / 15);                       // fish too cold to chase
+            if (weedy) f *= rig.offer === 'spinner' || rig.offer === 'topwater' ? 0.9 : 0.7;
+            if (rig.offer === 'topwater') {
+                const light = env.low + 0.6 * env.night + env.day * (0.25 + 0.4 * env.cover);
+                const calm = 1 - smooth((env.wind - 6) / 10);
+                f *= Math.min(1, light) * calm * smooth((water - 58) / 10) * (feet > 15 ? 0.5 : 1);
+            }
+        }
+        return f;
+    }
+
+    /** The chance a cast with `rig` at habitat `h` snags (in rocks or weeds). */
+    function snagChance(rig, h) {
+        if (!rig) return 0;
+        const rock = h.layers.includes('rock') ? 1 : 0;
+        const weeds = h.layers.some(k => k === 'weeds' || k === 'lilyPad' || k === 'reeds') ? 1 : 0;
+        if (rig.method === 'bobber') return 0.01 + 0.02 * weeds;
+        if (rig.method === 'bottom') return 0.03 + 0.15 * rock + 0.05 * weeds;
+        if (rig.method === 'jig') return 0.02 + 0.12 * rock + 0.06 * weeds;
+        if (rig.offer === 'topwater') return 0.005 + 0.03 * weeds;
+        return 0.02 + 0.08 * rock + 0.10 * weeds;
+    }
+
+    /** Use up the live bait on `rig` (a fish took it, or it snagged). */
+    function spendBait(rig) {
+        if (rig && rig.bait) state().bait[rig.bait] = Math.max(0, (state().bait[rig.bait] || 0) - 1);
+    }
+
+    /** A snag with `rig`: maybe it comes free; else the lure (and bait) is lost. Returns the message. */
+    function snag(rig, h, rng = Math.random) {
+        const where = h.layers.includes('rock') ? 'the rocks' : h.layers.some(k => k !== 'open') ? 'the weeds' : 'something on the bottom';
+        if (rng() < 0.3) return 'Snagged on ' + where + '... you work it free.';
+        spendBait(rig);
+        if (rig.lure) {
+            state().lures[rig.lure] = Math.max(0, state().lures[rig.lure] - 1);
+            return 'Snagged on ' + where + '! The line breaks and your ' + LURES[rig.lure].one + ' is gone.';
+        }
+        return 'Snagged on ' + where + '! You break off the hook' + (rig.bait ? ' and ' + BAIT[rig.bait].one : '') + '.';
+    }
+
+    /** For the field guide: what species `id` takes best, e.g. 'minnows, leeches and jigs'. */
+    function bestFor(id) {
+        const likes = LIKES[id];
+        if (!likes) return '';
+        const words = {worm: 'worms', leech: 'leeches', minnow: 'minnows', plastic: 'jigs and plastics', spinner: 'spinners',
+            spoon: 'spoons', crankbait: 'crankbaits', topwater: 'topwater plugs'};
+        const top = Object.keys(likes).filter(k => likes[k] >= 1.2).sort((a, b) => likes[b] - likes[a]).slice(0, 3).map(k => words[k]);
+        if (!top.length) return '';
+        return top.length === 1 ? top[0] : top.slice(0, -1).join(', ') + ' and ' + top[top.length - 1];
+    }
+
+    // --- Gathering live bait ---
+
+    const GATHER = {
+        worm: {name: 'Dig for worms', minutes: 20},
+        minnow: {name: 'Net minnows', minutes: 30},
+        leech: {name: 'Look for leeches', minutes: 30}
+    };
+    const GATHER_MINUTES_PER_SECOND = 2;
+    const LOST_LURE_CHANCE = 0.12;   // turning up a lost lure, netting or wading the shallows
+
+    function playerTile() {
+        const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const g = Game.world.dungeonGrid;
+        return p ? {p, tile: g[p.y] && g[p.y][p.x], grid: g} : null;
+    }
+
+    const isWater = (t) => !!t && (t.special === 'water' || t.special === 'ocean');
+
+    /** Water at or beside the player: {cover (0-1, rocks and weeds around), ocean} or null. */
+    function waterBy(at) {
+        let water = 0, cover = 0, ocean = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const t = at.grid[at.p.y + dy] && at.grid[at.p.y + dy][at.p.x + dx];
+            if (!isWater(t)) continue;
+            water++;
+            if (t.special === 'ocean') ocean = true;
+            if ((t.features || []).some(k => k === 'rock' || k === 'weeds' || k === 'lilyPad' || k === 'reeds')) cover++;
+        }
+        return water ? {cover: cover / water, ocean} : null;
+    }
+
+    function rainedLately(t) {
+        let wet = 0;
+        for (let h = 0; h <= 12; h += 2) wet = Math.max(wet, Game.Weather.rain(t - h * 60) * (1 - h / 16));
+        return wet;
+    }
+
+    /**
+     * What can be gathered where the player stands: each option with
+     * {id, name, minutes, ok, why, mean} (mean: how many a full go turns up).
+     */
+    function gatherOptions() {
+        const at = playerTile();
+        const env = Game.Fishing.environment();
+        const water = env.water.lake;
+        const out = [];
+        const add = (id, ok, why, mean) => out.push({id, name: GATHER[id].name, minutes: GATHER[id].minutes, ok, why: ok ? '' : why, mean: ok ? mean : 0});
+        if (!at || Game.state.area !== 'overworld') {
+            for (const id of Object.keys(GATHER)) add(id, false, 'only outdoors');
+            return out;
+        }
+        // Worms: dig in grass; more after rain, at night (nightcrawlers come up), in damp dark grass.
+        const grassy = !!at.tile && at.tile.walkable && (at.tile.special === 'grass' || (!at.tile.special && at.tile.glyph === ''));
+        const frozen = env.iced || water < 38;
+        const ground = !at.tile ? 0 : at.tile.color && at.tile.color[1] <= 110 ? 1.3 : at.tile.color && at.tile.color[1] >= 150 ? 0.8 : 1;
+        add('worm', grassy && !frozen, frozen ? 'the ground is frozen' : 'stand on grass',
+            5 * (1 + 1.5 * rainedLately(env.t)) * (1 + 0.6 * env.night) * ground);
+        // Minnows and leeches: in or beside the shallows, in open water.
+        const by = waterBy(at);
+        const ok = !!by && !env.iced && !by.ocean;
+        const why = !by ? 'stand by shallow water' : by.ocean ? 'not in the big water' : 'the water is frozen';
+        add('minnow', ok, why, 7 * (0.3 + 0.7 * smooth((water - 40) / 20)) * (1 + 0.3 * (by ? by.cover : 0)));
+        add('leech', ok && water >= 55, ok ? 'leeches hide when the water is cold' : why,
+            4 * (by && by.cover > 0 ? 1.4 : 0.6) * (1 + 0.5 * env.night));
+        return out;
+    }
+
+    /** Start gathering `id` (it plays out in real time: see updateGather). Returns whether it started. */
+    function startGather(id) {
+        const opt = gatherOptions().find(o => o.id === id);
+        if (!opt || !opt.ok) {
+            if (opt) addMessage("You can't " + opt.name.toLowerCase() + ' here: ' + opt.why + '.');
+            return false;
+        }
+        Game.state.gather = {id, name: opt.name, minutes: opt.minutes, mean: opt.mean, done: 0, carry: 0};
+        return true;
+    }
+
+    function poisson(mean, rng) {
+        let k = 0, p = Math.exp(-mean), sum = p;
+        const u = rng();
+        while (u > sum && k < 60) { k++; p *= mean / k; sum += p; }
+        return k;
+    }
+
+    /** Finish gathering (or stop partway): what turned up, for the time spent. */
+    function finishGather(rng = Math.random) {
+        const g = Game.state.gather;
+        if (!g) return null;
+        Game.state.gather = null;
+        const share = g.done / g.minutes;
+        const got = poisson(g.mean * share, rng);
+        state().bait[g.id] = (state().bait[g.id] || 0) + got;
+        const words = {worm: ['worm', 'worms'], minnow: ['minnow', 'minnows'], leech: ['leech', 'leeches']}[g.id];
+        addMessage(got ? 'After ' + g.done + ' minutes you have ' + got + ' more ' + words[got === 1 ? 0 : 1] + ' (' + state().bait[g.id] + ' in all).'
+            : 'After ' + g.done + ' minutes: not a single ' + words[0] + '.');
+        // Wading the shallows, now and then a lure someone lost.
+        let lure = null;
+        if (g.id !== 'worm' && rng() < LOST_LURE_CHANCE * share) {
+            lure = pickLostLure(rng);
+            state().lures[lure]++;
+            addMessage('In the shallows you find a lost ' + LURES[lure].one + '! Into the tackle box it goes.');
+        }
+        return {id: g.id, got, lure, minutes: g.done};
+    }
+
+    function pickLostLure(rng) {
+        const weights = [['jig', 3], ['spinner', 3], ['spoon', 2], ['crankbait', 2], ['topwater', 1]];
+        let r = rng() * weights.reduce((s, w) => s + w[1], 0);
+        for (const [id, w] of weights) { r -= w; if (r <= 0) return id; }
+        return 'jig';
+    }
+
+    /** Run gathering for `seconds` of real time (the clock runs). Returns the result when it's done, else null. */
+    function updateGather(seconds) {
+        const g = Game.state.gather;
+        if (!g) return null;
+        g.carry += Math.max(0, seconds) * GATHER_MINUTES_PER_SECOND;
+        const step = Math.min(Math.floor(g.carry), g.minutes - g.done);
+        if (step > 0) {
+            Game.Clock.advance(step);
+            g.done += step;
+            g.carry -= step;
+        }
+        return g.done >= g.minutes ? finishGather() : null;
+    }
+
+    // --- The tackle box screen ---
+
+    /** Rows of the tackle box screen: the rigs, then gathering. */
+    function rows() {
+        const iced = Game.Fishing.environment().iced && !(Game.Forest && Game.Forest.atShore() && nearOcean());
+        const s = state();
+        const out = RIGS.map(r => {
+            const u = usable(r, iced);
+            const count = r.bait ? s.bait[r.bait] : r.lure ? s.lures[r.lure] : null;
+            return {kind: 'rig', id: r.id, name: r.name, desc: r.desc, ok: u.ok, why: u.why || '', selected: s.rig === r.id, count};
+        });
+        for (const o of gatherOptions()) {
+            out.push({kind: 'gather', id: o.id, name: o.name + ' (' + o.minutes + ' min)', ok: o.ok, why: o.why,
+                desc: {worm: 'Dig in damp grass; best after rain, and at night when nightcrawlers come up.',
+                    minnow: 'Sweep the shallows with a net; slow when the water is cold.',
+                    leech: 'Turn over rocks and weeds in warm shallows; best at night.'}[o.id]});
+        }
+        return out;
+    }
+
+    function nearOcean() {
+        const at = playerTile();
+        const by = at && waterBy(at);
+        return !!by && by.ocean;
+    }
+
+    function card() {
+        const s = state();
+        const list = rows();
+        const row = Math.max(0, Math.min(s.row || 0, list.length - 1));
+        return {
+            title: 'Tackle box', rows: list, row,
+            bait: Object.keys(BAIT).map(k => BAIT[k].name + ' ' + (s.bait[k] || 0)).join('   '),
+            lures: Object.keys(LURES).map(k => LURES[k].name + ' ' + (s.lures[k] || 0)).join('   '),
+            rig: (RIG[s.rig] || RIGS[0]).name
+        };
+    }
+
+    /** Pick the row under the cursor: put that rig on, or start gathering. Returns 'rig', 'gather' or null. */
+    function choose() {
+        const list = rows();
+        const r = list[state().row || 0];
+        if (!r) return null;
+        if (!r.ok) {
+            addMessage(r.name.replace(/ \(.*/, '') + ': ' + r.why + '.');
+            return null;
+        }
+        if (r.kind === 'rig') {
+            state().rig = r.id;
+            addMessage('You tie on: ' + r.name + '.');
+            return 'rig';
+        }
+        return startGather(r.id) ? 'gather' : null;
+    }
+
+    function moveRow(d) {
+        const n = rows().length;
+        state().row = ((state().row || 0) + d + n) % n;
+    }
+
+    /** A found lure (an item of kind 'lure'): into the tackle box. */
+    function addLure(id, n = 1) {
+        if (!LURES[id]) return false;
+        state().lures[id] = (state().lures[id] || 0) + n;
+        return true;
+    }
+
+    return {
+        BAIT, LURES, RIGS, RIG, LIKES, GATHER, GATHER_MINUTES_PER_SECOND,
+        state, fresh, owned, current, usable, factor, snagChance, spendBait, snag, bestFor,
+        gatherOptions, startGather, updateGather, finishGather, rows, card, choose, moveRow, addLure
+    };
+})();

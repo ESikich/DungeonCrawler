@@ -3158,6 +3158,102 @@ function testShoreTime() {
     assert(result.sandTwo === 1, 'two steps on sand should take a minute (got ' + result.sandTwo + ')');
 }
 
+function testTackle() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const F = Game.Fishing, T = Game.Tackle;
+            const out = {};
+            const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            // Summer evening odds at a weedy edge and on a rocky drop-off.
+            Game.state.day = 300; Game.state.timeMinutes = 19 * 60; Game.Weather.force = 0;
+            const env = F.environment();
+            const weedEdge = {layers: ['weeds'], around: [['weeds'], ['open'], ['open'], ['weeds'], ['open'], ['weeds'], ['open'], ['open']], depth: 2, ocean: false, edge: 1, edgeOf: 'weeds', steep: 0.5};
+            const dropOff = {layers: ['rock'], around: [['rock'], ['open'], ['rock'], ['open'], ['open'], ['rock'], ['open'], ['open']], depth: 4, ocean: false, edge: 0.8, edgeOf: 'rocks', steep: 2.5};
+            const rate = (h, rigId, id, e = env) => (F.rates(e, h, 0, rigId ? T.RIG[rigId] : null).find(s => s.id === id) || {rate: 0}).rate;
+            out.pikeSpoon = rate(weedEdge, 'spoon', 'pike'); out.pikeWorm = rate(weedEdge, 'bobber-worm', 'pike');
+            out.gillWorm = rate(weedEdge, 'bobber-worm', 'bluegill'); out.gillSpoon = rate(weedEdge, 'spoon', 'bluegill');
+            out.walleyeJigDrop = rate(dropOff, 'jig-minnow', 'walleye'); out.walleyeJigFlat = rate(Object.assign({}, dropOff, {steep: 0.3}), 'jig-minnow', 'walleye');
+            const openBottom = {layers: ['open'], around: [['open'], ['open'], ['open'], ['open'], ['open'], ['open'], ['open'], ['open']], depth: 5, ocean: false, edge: 0, edgeOf: 'weeds', steep: 0.5};
+            out.bullheadBottom = rate(openBottom, 'bottom-worm', 'bullhead') / Math.max(1e-9, rate(openBottom, 'bobber-worm', 'bullhead'));
+            out.bottomInWeeds = rate(weedEdge, 'bottom-worm', 'bullhead') < rate(openBottom, 'bottom-worm', 'bullhead') * 10;
+            // Topwater: calm dusk beats bright calm midday.
+            const noonEnv = F.environment(Game.state.day * 1440 + 12 * 60);
+            out.topDusk = rate(weedEdge, 'topwater', 'largemouth'); out.topNoon = rate(weedEdge, 'topwater', 'largemouth', noonEnv);
+            // No casting lures through the ice.
+            out.iceCast = T.factor(T.RIG.spinner, F.BY_ID.pike, env, weedEdge, 34, true);
+            out.iceUsable = T.usable(T.RIG.spinner, true).ok;
+            out.iceJig = T.factor(T.RIG['jig-minnow'], F.BY_ID.walleye, env, dropOff, 34, true) > 0;
+            // In play: a tackle box makes the rig count; bait goes on a bite; none left, no cast.
+            const g = Game.world.dungeonGrid;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.water();
+            Game.Systems.World.saveCurrentOverworldSection();
+            out.noBoxRig = T.current();
+            inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
+            out.boxRig = T.current() && T.current().id;
+            Game.Forest.enterShore(1, 0, Tile.water());
+            Game.world.overworldTransition = null;
+            const water = F.startTarget();
+            const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
+            T.state().bait.worm = 2;
+            const before = T.state().bait.worm;
+            // (wait, snag check, species, size x4, landed)
+            const r1 = F.cast(water.x, water.y, seq([0.999, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]), T.current());
+            if (Game.state.catch) { Game.state.catch.page = 'choice'; F.decide(false); }
+            out.baitSpent = {bite: r1.bite, before, after: T.state().bait.worm};
+            T.state().bait.worm = 0;
+            const r2 = F.cast(water.x, water.y, seq([0.5]), T.current());
+            out.outOfBait = {ok: r2.ok, reason: r2.reason};
+            // A snag breaks off a lure.
+            T.state().rig = 'spinner'; T.state().lures.spinner = 1;
+            const snagRng = seq([0.02, 0.0, 0.0, 0.9]);   // a long wait, it snags, a minute in, and doesn't come free
+            const r3 = F.cast(water.x, water.y, snagRng, T.current());
+            out.snag = {snag: r3.snag, spinners: T.state().lures.spinner};
+            // Gathering: worms in the grass near the shore (in September).
+            const pos = Game.ECS.getComponent(eid, 'position');
+            Game.world.dungeonGrid[pos.y][pos.x] = Tile.darkGrass();
+            const opts = T.gatherOptions();
+            out.gatherOk = Object.fromEntries(opts.map(o => [o.id, o.ok]));
+            Game.world.dungeonGrid[pos.y][pos.x] = Tile.grass();
+            out.plainGrassWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
+            Game.world.dungeonGrid[pos.y][pos.x] = Tile.sand();
+            out.sandWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
+            Game.world.dungeonGrid[pos.y][pos.x] = Tile.darkGrass();
+            const worms = T.state().bait.worm;
+            const t0 = Game.Clock.totalMinutes();
+            T.startGather('worm');
+            let res = null; for (let i = 0; i < 100 && !res; i++) res = T.updateGather(0.5);
+            out.gathered = {res: !!res, took: Game.Clock.totalMinutes() - t0, minutes: T.GATHER.worm.minutes, more: T.state().bait.worm >= worms};
+            // A lure picked up goes in the tackle box, not the bag.
+            const n = inv.items.length, spoons = T.state().lures.spoon;
+            Game.Items.create('lureSpoon', pos.x, pos.y);
+            Game.Items.pickupAt ? Game.Items.pickupAt(pos.x, pos.y) : Game.Items.pickupItemsAt(pos.x, pos.y);
+            out.lurePickup = {bag: inv.items.length === n, spoons: T.state().lures.spoon - spoons};
+            out.guide = F.catchCard({species: 'walleye', size: {inches: 15, lb: 1}, item: F.fishItem(F.BY_ID.walleye, {inches: 15, lb: 1}), page: 'guide'})
+                .sections[1].lines.join(' ');
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert(r.pikeSpoon > 2 * r.pikeWorm, 'pike should take a spoon far better than a worm: ' + JSON.stringify(r));
+    assert(r.gillWorm > 3 * r.gillSpoon, 'bluegill should take a worm far better than a spoon');
+    assert(r.walleyeJigDrop > 1.3 * r.walleyeJigFlat, 'a jig should fish a drop-off best');
+    assert(r.bullheadBottom > 1.3, 'on an open bottom, a bottom rig should beat a bobber for bullheads: ' + r.bullheadBottom);
+    assert(r.topDusk > 1.5 * r.topNoon, 'topwater should work best in low light: ' + r.topDusk + ' vs ' + r.topNoon);
+    assert(r.iceCast === 0 && !r.iceUsable && r.iceJig, 'no casting lures through the ice, but jigging works');
+    assert(r.noBoxRig === null && r.boxRig === 'bobber-worm', 'without a tackle box it is a bare hook; with one, the starter rig');
+    assert(r.baitSpent.bite && r.baitSpent.after === r.baitSpent.before - 1, 'a bite should use up a worm: ' + JSON.stringify(r.baitSpent));
+    assert(!r.outOfBait.ok && r.outOfBait.reason === 'rig', 'with no worms left, the rig should not cast');
+    assert(r.snag.snag && r.snag.spinners === 0, 'a snag that does not come free should lose the spinner: ' + JSON.stringify(r.snag));
+    assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));
+    assert(r.gathered.res && r.gathered.took === r.gathered.minutes && r.gathered.more, 'gathering should take its time: ' + JSON.stringify(r.gathered));
+    assert(r.lurePickup.bag && r.lurePickup.spoons === 1, 'a found lure should go in the tackle box: ' + JSON.stringify(r.lurePickup));
+    assert(/Takes .* best\./.test(r.guide), 'the field guide should say what a fish takes: ' + r.guide);
+}
+
 function testFishingRules() {
     const result = run(`
         (function() {
@@ -3286,6 +3382,7 @@ testWaterFeatures();
 testFishing();
 testFishingRules();
 testShoreTime();
+testTackle();
 testMonsterCreatedEvent();
 
 console.log('Smoke tests passed');

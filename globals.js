@@ -43,7 +43,9 @@ const Game = {
         catch: null,            // in uiMode 'catch': the fish just landed, to keep or let go (see Game.Fishing.decide)
         stringer: null,
         fishing: null,          // in uiMode 'fishing': a cast playing out (wait, bite, reel; see Game.Fishing.startCast)
-        cleaning: null,         // in uiMode 'cleaning': cleaning the stringer's fish over time, {carry, cleaned, minutes}         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (uiMode 'stringer')
+        cleaning: null,
+        tackle: null,           // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
+        gather: null,           // in uiMode 'gather': gathering live bait over time         // in uiMode 'cleaning': cleaning the stringer's fish over time, {carry, cleaned, minutes}         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (uiMode 'stringer')
         fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
         fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
         fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)

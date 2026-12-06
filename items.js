@@ -578,6 +578,13 @@ const ItemEffects = {
         return true;
     },
 
+    // The tackle box: pick a rig, or gather bait (see Game.Tackle).
+    tackle(item, playerEid) {
+        if (!Game.Tackle) return false;
+        Game.state.uiMode = 'tackle';
+        return true;
+    },
+
     // A stack of fish fillets (see Game.Fishing): eat a serving to heal.
     // The stack stays until the last of it is eaten.
     eat(item, playerEid) {
@@ -1043,6 +1050,55 @@ const ItemRegistry = {
         effect: 'fish',
         reusable: true
     },
+    // Left beside the fishing pole: rigs, lures and live bait (see Game.Tackle).
+    'tackleBox': {
+        kind: 'gear',
+        name: 'Tackle Box',
+        glyph: '=',
+        color: 'green',
+        rarity: 'common',
+        desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. Use it to change rigs or gather bait.',
+        notice: {
+            title: 'You found a Tackle Box!',
+            lines: [
+                'Bobbers, sinkers and hooks, two jigs,',
+                'a spinner, and a few worms.',
+                '',
+                'Use it to pick how you fish: a bobber,',
+                'a bottom rig, a jig, or casting lures.',
+                'Different fish want different things.',
+                '',
+                'Live bait runs out. Use the box to dig',
+                'worms in grass, or net minnows and find',
+                'leeches in the shallows. Lures can snag.',
+                '',
+                'While casting, press T to open it.'
+            ]
+        },
+        effect: 'tackle',
+        reusable: true
+    },
+    // Lures go straight into the tackle box when picked up.
+    'lureSpoon': {
+        kind: 'lure', lure: 'spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
+        desc: 'A wobbling metal spoon. Pike, lake trout and salmon love it.'
+    },
+    'lureCrankbait': {
+        kind: 'lure', lure: 'crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
+        desc: 'A diving plug that wiggles like a baitfish.'
+    },
+    'lureTopwater': {
+        kind: 'lure', lure: 'topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
+        desc: 'A surface lure for calm, warm evenings.'
+    },
+    'lureSpinner': {
+        kind: 'lure', lure: 'spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare',
+        desc: 'A flashing inline spinner.'
+    },
+    'lureJig': {
+        kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare',
+        desc: 'A weighted jig head.'
+    },
 
     // === SPECIAL ===
     'gold': ItemHelpers.defineGold()
@@ -1117,7 +1173,8 @@ function spawnItemsAvoiding(px, py) {
                 'berserkerRage', 'bigBomb', 'ironSkin', 'fleetfoot',
                 'clarity', 'mending', 'focusElixir', 'graceElixir',
                 'guardianElixir', 'scrollMapping', 'scrollDetection',
-                'scrollBlink', 'scrollSilence'
+                'scrollBlink', 'scrollSilence',
+                'lureSpoon', 'lureCrankbait', 'lureTopwater'
             ];
             const epicItems = [
                 'vision', 'vitality', 'powerStone', 'eyeOfTruth',
@@ -1292,6 +1349,7 @@ function deliverFishingPole(sleep, playerEid) {
     if (!spot) return null;   // nowhere fitting: try again another night
     Game.state.fishingPoleGiven = true;
     sleep.fishingPoleLeft = true;
+    Game.Items.create('tackleBox', spot.x, spot.y);
     return Game.Items.create('fishingPole', spot.x, spot.y);
 }
 
@@ -1377,6 +1435,11 @@ function pickupItemsAt(x, y) {
 
                 addMessage('Picked up ' + amount + ' gold! (Total: ' + Game.state.playerGold + ')');
                 Game.ECS.destroyEntity(eid);
+            } else if (item.kind === 'lure' && Game.Tackle) {
+                // Lures don't take a slot: they go in the tackle box.
+                Game.Tackle.addLure(item.lure);
+                Game.ECS.destroyEntity(eid);
+                addMessage('Picked up a ' + item.name.toLowerCase() + ' for your tackle box.');
             } else {
                 if (inv.items.length >= inv.capacity) { 
                     addMessage('Inventory full!'); 
