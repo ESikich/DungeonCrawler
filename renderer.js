@@ -1423,10 +1423,13 @@ Game.Renderer = (function() {
             const height = Game.config.DUNGEON_PIXEL_HEIGHT;
             const dx = transition.direction.x;
             const dy = transition.direction.y;
-            const oldOffsetX = -dx * eased * width;
-            const oldOffsetY = -dy * eased * height;
-            const newOffsetX = dx * (1 - eased) * width;
-            const newOffsetY = dy * (1 - eased) * height;
+            // Whole pixels: at a fractional offset every tile edge is
+            // anti-aliased and the background shows through as grid lines.
+            // The new screen is placed from the old one so they stay butted.
+            const oldOffsetX = Math.round(-dx * eased * width);
+            const oldOffsetY = Math.round(-dy * eased * height);
+            const newOffsetX = oldOffsetX + dx * width;
+            const newOffsetY = oldOffsetY + dy * height;
 
             this.renderGrid(transition.fromGrid, vision, oldOffsetX, oldOffsetY);
             this.renderGrid(transition.toGrid, vision, newOffsetX, newOffsetY);
