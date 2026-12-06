@@ -14,7 +14,8 @@ const mimeTypes = {
 };
 
 function send(res, status, body, type = 'text/plain') {
-    res.writeHead(status, {'Content-Type': type});
+    // no-store: a plain reload always picks up edited files during development.
+    res.writeHead(status, {'Content-Type': type, 'Cache-Control': 'no-store'});
     res.end(body);
 }
 

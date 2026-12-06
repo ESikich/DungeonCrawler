@@ -87,10 +87,27 @@ Game.Clock = {
         return ((raw % this.MINUTES_PER_DAY) + this.MINUTES_PER_DAY) % this.MINUTES_PER_DAY;
     },
 
-    advance() {
-        const next = this.minutes() + this.MINUTES_PER_TURN;
-        if (next >= this.MINUTES_PER_DAY) Game.state.day = this.day() + 1;
+    advance(minutes = this.MINUTES_PER_TURN) {
+        const next = this.minutes() + minutes;
+        if (next >= this.MINUTES_PER_DAY) Game.state.day = this.day() + Math.floor(next / this.MINUTES_PER_DAY);
         Game.state.timeMinutes = next % this.MINUTES_PER_DAY;
+    },
+
+    // In daylight the clock also runs in real time, a game minute per real
+    // second, on top of each turn's advance. At night it moves only with turns.
+    REALTIME_MINUTES_PER_SECOND: 1,
+    _realtimeCarry: 0,
+    realtimeHeld: false,   // set by the dev panel while it's open with time paused
+
+    /** Run the clock for `seconds` of real time (whole minutes only; the rest carries over). */
+    tick(seconds) {
+        if (!(seconds > 0) || this.phase() !== 'day') { this._realtimeCarry = 0; return; }
+        this._realtimeCarry += seconds * this.REALTIME_MINUTES_PER_SECOND;
+        const whole = Math.floor(this._realtimeCarry);
+        if (whole > 0) {
+            this._realtimeCarry -= whole;
+            this.advance(whole);
+        }
     },
 
     /** Days elapsed since the game began (0 on the first day). */

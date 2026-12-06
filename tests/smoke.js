@@ -723,6 +723,16 @@ function testDayNightClock() {
             C.advance();
             const wrapped = C.text(), nextDate = C.dateText(), nextDay = C.day();
 
+            // Real time: a minute per second in daylight, carrying fractions; none at night.
+            at(0, 10 * 60);
+            C._realtimeCarry = 0;
+            C.tick(0.6); const tickPartial = Game.state.timeMinutes;
+            C.tick(0.6); const tickWhole = Game.state.timeMinutes;
+            C.tick(3); const tickMore = Game.state.timeMinutes;
+            at(0, 23 * 60);
+            C.tick(10); const tickNight = Game.state.timeMinutes;
+            const realtime = {tickPartial, tickWhole, tickMore, tickNight};
+
             // The real calendar: daylight saving ends Nov 1, 2020; solstices.
             const solarOn = (day) => { at(day, 12 * 60); return C.solarDay(); };
             const nov1 = solarOn(56), dec21 = solarOn(106), jun20 = solarOn(287);
@@ -787,7 +797,7 @@ function testDayNightClock() {
             };
 
             Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
-            return {shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
+            return {realtime, shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
                 beforeSunset, afterSunset, wrapped, nextDate, nextDay, nov1, dec21, jun20, dec21Date, seasonsSmooth, winterNoon};
         })();
     `);
@@ -796,6 +806,10 @@ function testDayNightClock() {
     assert(result.startText === '08:00' && result.startPhase === 'day', 'clock should start at 08:00 during the day');
     assert(result.startDate === 'Sun Sep 6, 2020', `the game should start on Sun Sep 6, 2020 (got ${result.startDate})`);
     assert(result.turnAdvanced && result.afterTurn === 8 * 60 + 5, 'each turn should advance the clock 5 minutes');
+    const rt = result.realtime;
+    assert(rt.tickPartial === 600 && rt.tickWhole === 601 && rt.tickMore === 604,
+        `in daylight the clock should run a minute per real second (got ${JSON.stringify(rt)})`);
+    assert(rt.tickNight === 23 * 60, 'at night the clock should not run in real time');
     const sol = result.solar;
     assert(sol.sunrise > 6 * 60 + 35 && sol.sunrise < 6 * 60 + 50, `Minneapolis sunrise on Sep 6, 2020 is about 6:41 (got ${hm(sol.sunrise)})`);
     assert(sol.sunset > 19 * 60 + 35 && sol.sunset < 19 * 60 + 50, `Minneapolis sunset on Sep 6, 2020 is about 7:43pm (got ${hm(sol.sunset)})`);

@@ -16,6 +16,7 @@ Game.Controller = (function() {
     // Private state
     let initialized = false;
     let gameLoop = null;
+    let lastUpdate = null;  // Date.now() of the last update, for the real-time clock
     
     return {
         // Initialize with dependencies
@@ -80,6 +81,18 @@ Game.Controller = (function() {
         
         // Update game state
         update() {
+            // Real-time daylight clock: only while actually playing outdoors -
+            // not on the start screen, paused, game over, in a menu (inventory,
+            // map), underground, or held by the dev panel. dt is capped so a
+            // hidden tab doesn't jump the clock when it comes back.
+            const now = Date.now();
+            const dt = lastUpdate === null ? 0 : Math.min(0.25, (now - lastUpdate) / 1000);
+            lastUpdate = now;
+            if (Game.Clock && !Game.Clock.realtimeHeld
+                && Game.state.current === 'playing' && !Game.state.gameOver
+                && Game.state.uiMode === 'game' && Game.state.area === 'overworld') {
+                Game.Clock.tick(dt);
+            }
             messageSystem.update();
             systems.Effects.update();
         },
