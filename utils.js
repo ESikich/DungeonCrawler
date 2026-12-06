@@ -679,22 +679,22 @@ Game.Leaves = {
 
 /**
  * Fireflies: gather in the trees after sunset, wander slowly near a home
- * tree and blink on their own rhythm. Like real fireflies they are busiest in
+ * tree and blink on their own rhythm. Only trees near water host them, in
+ * proportion to how much water is within WATER_RANGE (see waterCount). Like real fireflies they are busiest in
  * the first couple of hours after sunset, dwindle towards midnight and are
  * gone well before dawn (see SCHEDULE). Positions are pixels relative to the
  * active grid's top-left; the renderer draws them.
  */
 Game.Fireflies = {
-    MAX: 40,
-    PER_TREE: 0.3,        // fireflies per tree at peak activity (before the cap)
+    MAX: 160,
+    PER_WATER_TILE: 0.1,  // fireflies at peak activity (before the cap) per water tile near a tree, summed over trees
+    WATER_RANGE: 4,       // tiles: water this close to a tree counts towards its fireflies
     LIFE_MIN: 12,         // seconds each one lingers before fading away
     LIFE_MAX: 26,
     SPEED_MIN: 2,         // px/s
     SPEED_MAX: 5,
     HOME_RANGE: 0.42,     // tiles a firefly strays from its tree's canopy centre
     CANOPY_Y: 0.38,       // canopy centre, as a fraction of the tile height
-    CLUSTER_CHANCE: 0.7,  // chance a new firefly joins a tree that already has some
-    MAX_PER_TREE: 5,
     // Activity through the night: [minutes after sunset, share of the full swarm].
     // With sunset at 20:00: first ones 20:15, full 20:45-22:30, a few
     // stragglers at midnight, none from 01:00.
@@ -718,6 +718,7 @@ Game.Fireflies = {
         this.list = [];
         this.grid = null;
         this.lastSeconds = null;
+        this._treeCache = null;
     },
 
     /** Share of the full swarm (0-1) out at a given time, from SCHEDULE. */
@@ -738,19 +739,59 @@ Game.Fireflies = {
         return 0;
     },
 
+    /** Water tiles within WATER_RANGE tiles (straight-line) of (x, y). */
+    waterCount(grid, x, y) {
+        const r = this.WATER_RANGE;
+        const cols = gridWidth(grid), rows = gridHeight(grid);
+        let count = 0;
+        for (let dy = -r; dy <= r; dy++) {
+            const ty = y + dy;
+            if (ty < 0 || ty >= rows) continue;
+            for (let dx = -r; dx <= r; dx++) {
+                const tx = x + dx;
+                if (tx < 0 || tx >= cols || dx * dx + dy * dy > r * r) continue;
+                const special = grid[ty][tx].special;
+                if (special === 'water' || special === 'ocean') count++;
+            }
+        }
+        return count;
+    },
+
+    /** Trees that can host fireflies, each weighted by its water count (cached per grid). */
     treesIn(grid) {
+        if (this._treeCache && this._treeCache.grid === grid) return this._treeCache.trees;
         const trees = [];
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                if (grid[y][x].special === 'tree') trees.push({x, y});
+                if (grid[y][x].special !== 'tree') continue;
+                const weight = this.waterCount(grid, x, y);
+                if (weight > 0) trees.push({x, y, weight});
             }
         }
+        this._treeCache = {grid, trees};
         return trees;
+    },
+
+    /** Trees' total weight (a tree without one counts as 1). */
+    treeWeight(trees) {
+        let total = 0;
+        for (const t of trees) total += t.weight === undefined ? 1 : t.weight;
+        return total;
+    },
+
+    /** Pick a tree at random, in proportion to its weight. */
+    pickTree(trees) {
+        let r = this.random() * this.treeWeight(trees);
+        for (const t of trees) {
+            r -= t.weight === undefined ? 1 : t.weight;
+            if (r < 0) return t;
+        }
+        return trees[trees.length - 1];
     },
 
     /** How many should be out; `shelter` (0-1) is the share kept in by rain or cold. */
     targetCount(trees, minutes, shelter = 0) {
-        return Math.min(this.MAX, Math.round(trees.length * this.PER_TREE * this.activity(minutes) * clamp(1 - shelter, 0, 1)));
+        return Math.min(this.MAX, Math.round(this.treeWeight(trees) * this.PER_WATER_TILE * this.activity(minutes) * clamp(1 - shelter, 0, 1)));
     },
 
     /** Shelter from the weather: even a drizzle keeps most in; they don't fly below about 55°F. */
@@ -819,31 +860,16 @@ Game.Fireflies = {
         }
     },
 
-    /**
-     * Add one firefly in a canopy. Most join a tree that already has some
-     * (up to MAX_PER_TREE), so they gather in little clusters.
-     */
+    /** Add one firefly in a canopy, at a tree picked at random by its water (see pickTree). */
     spawn(grid, trees) {
         if (!trees.length) return null;
         const T = Game.config.TILE_SIZE;
         const cols = gridWidth(grid);
         const rows = gridHeight(grid);
 
-        let homeX, homeY;
-        const buddy = this.list.length > 0 && this.random() < this.CLUSTER_CHANCE
-            ? this.list[Math.floor(this.random() * this.list.length)]
-            : null;
-        const buddyTreeCount = buddy
-            ? this.list.filter(f => f.homeX === buddy.homeX && f.homeY === buddy.homeY).length
-            : 0;
-        if (buddy && buddyTreeCount < this.MAX_PER_TREE) {
-            homeX = buddy.homeX;
-            homeY = buddy.homeY;
-        } else {
-            const home = trees[Math.floor(this.random() * trees.length)];
-            homeX = (home.x + 0.5) * T;
-            homeY = (home.y + this.CANOPY_Y) * T;
-        }
+        const home = this.pickTree(trees);
+        const homeX = (home.x + 0.5) * T;
+        const homeY = (home.y + this.CANOPY_Y) * T;
         const angle = this.random() * Math.PI * 2;
         const dist = this.random() * this.HOME_RANGE * 0.8 * T;
         const firefly = {
@@ -855,6 +881,7 @@ Game.Fireflies = {
             phase: this.random() * Math.PI * 2,
             period: this.PERIOD_MIN + this.random() * (this.PERIOD_MAX - this.PERIOD_MIN),
             blinkOffset: this.random() * 10,
+            tree: home.x + ',' + home.y,
             age: 0,
             life: this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)
         };

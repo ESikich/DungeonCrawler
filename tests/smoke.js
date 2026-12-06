@@ -1471,8 +1471,9 @@ function testFireflies() {
             for (let y = 0; y < 17; y++) {
                 forest[y] = []; field[y] = [];
                 for (let x = 0; x < 25; x++) {
-                    forest[y][x] = (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
-                    field[y][x] = Tile.grass();
+                    // Streams every 8 columns keep the whole forest near water; the field is dry.
+                    forest[y][x] = x % 8 === 4 ? Tile.water() : (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
+                    field[y][x] = (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
                 }
             }
             const simulate = (grid, minutes, secondsLong) => {
@@ -1495,6 +1496,16 @@ function testFireflies() {
 
             const peakCount = simulate(forest, PEAK, 20);
 
+            // Over a few minutes the fireflies move around: most eligible trees get a turn.
+            const visited = new Set();
+            F.reset();
+            for (let t = 0; t < 240; t += 1 / 30) {
+                F.update(forest, t, PEAK);
+                for (const f of F.list) visited.add(f.homeX + ',' + f.homeY);
+            }
+            const coverage = visited.size / F.treesIn(forest).length;
+            simulate(forest, PEAK, 20);
+
             // While it's dark: they stay on the map and near their home tree.
             let inBounds = true, nearHome = true;
             for (const f of F.list) {
@@ -1516,7 +1527,30 @@ function testFireflies() {
             for (; s < 30; s += 1 / 30) F.update(forest, s, 1 * 60 + 30);
             const lateNight = F.list.length;
 
-            const noTrees = simulate(field, PEAK, 20);
+            const noWater = simulate(field, PEAK, 20);
+
+            // Each tree counts the water tiles within 4 tiles. A one-tile pond
+            // with trees 1-5 tiles away: the four in range count 1 each.
+            const pond = [];
+            for (let y = 0; y < 17; y++) { pond[y] = []; for (let x = 0; x < 25; x++) pond[y][x] = Tile.grass(); }
+            pond[8][2] = Tile.water();
+            for (const d of [1, 2, 3, 4, 5]) pond[8][2 + d] = Tile.tree();
+            F.reset();
+            const pondTrees = F.treesIn(pond);
+            const pondWeights = pondTrees.map(t => t.weight);
+            // A lake down the left edge, trees in every column right of it:
+            // trees nearer the shore see more water and are picked more often.
+            const lake = [];
+            for (let y = 0; y < 17; y++) { lake[y] = []; for (let x = 0; x < 25; x++) lake[y][x] = x < 3 ? Tile.water() : Tile.tree(); }
+            F.reset();
+            const lakeTrees = F.treesIn(lake);
+            const lakeWeights = [3, 4, 5, 6, 7].map(x => (lakeTrees.find(t => t.x === x && t.y === 8) || {weight: 0}).weight);
+            const homes = [0, 0, 0, 0, 0];
+            for (let i = 0; i < 20000; i++) {
+                const t = F.pickTree(lakeTrees);
+                if (t.x <= 7) homes[t.x - 3]++;
+            }
+            const water = {pondDistances: pondTrees.map(t => t.x - 2), pondWeights, lakeWeights, homes};
             const A = (h, m) => F.activity(h * 60 + m);
             const S = Game.Clock.sunset();
             const afterSunset = (m) => F.activity((S + m) % (24 * 60));
@@ -1528,7 +1562,7 @@ function testFireflies() {
 
             F.random = savedRandom;
             F.reset();
-            return {onArrival, expectedOnArrival, visibleOnArrival, noon, peakCount, inBounds, nearHome, blinks, lateNight, noTrees, activity, max: F.MAX};
+            return {onArrival, expectedOnArrival, visibleOnArrival, noon, peakCount, inBounds, nearHome, blinks, lateNight, noWater, water, coverage, activity, max: F.MAX};
         })();
     `);
 
@@ -1537,11 +1571,20 @@ function testFireflies() {
         `entering a screen at night should show its fireflies immediately (got ${result.onArrival}/${result.expectedOnArrival})`);
     assert(result.visibleOnArrival === result.onArrival, 'fireflies on a new screen should not all be fading in');
     assert(result.peakCount >= 10 && result.peakCount <= result.max, `fireflies should gather around trees in the evening (got ${result.peakCount})`);
+    assert(result.coverage > 0.6, `fireflies should move between trees over time, not stay in the same few (visited ${Math.round(result.coverage * 100)}%)`);
     assert(result.inBounds, 'fireflies should stay on the map');
     assert(result.nearHome, 'fireflies should stay near their tree');
     assert(result.blinks, 'fireflies should blink rather than glow constantly');
     assert(result.lateNight === 0, `fireflies should be gone in the small hours (got ${result.lateNight})`);
-    assert(result.noTrees === 0, 'fireflies should only appear where there are trees');
+    assert(result.noWater === 0, 'trees with no water nearby should have no fireflies');
+    const wt = result.water;
+    assert(JSON.stringify(wt.pondDistances) === '[1,2,3,4]', `only trees within 4 tiles of water should host fireflies (got ${wt.pondDistances})`);
+    assert(wt.pondWeights.every(w => w === 1), `a tree's weight should be the water tiles within 4 tiles (got ${wt.pondWeights})`);
+    const lw = wt.lakeWeights, hm = wt.homes;
+    assert(lw[0] > lw[1] && lw[1] > lw[2] && lw[2] > lw[3] && lw[3] > 0 && lw[4] === 0,
+        `trees nearer a lake should count more water, none beyond 4 tiles (got ${lw})`);
+    assert(hm[0] > hm[1] && hm[1] > hm[2] && hm[2] > hm[3] && hm[4] === 0,
+        `fireflies should pick trees with more water nearby more often (got ${hm})`);
     const a = result.activity;
     assert(a.noon === 0 && a.beforeSunset === 0 && a.justAfterSunset === 0, 'fireflies should wait until a little after sunset');
     assert(a.twilight > 0 && a.twilight < 1, 'fireflies should come out gradually during twilight');
