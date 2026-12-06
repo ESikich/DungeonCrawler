@@ -154,6 +154,44 @@ function testOverworldSeedChangesBetweenGames() {
     assert(result.firstSeed !== result.secondSeed, 'overworld seed should change between new games');
 }
 
+function testStartIsNeverStranded() {
+    const result = run(`
+        (function() {
+            let stranded = 0;
+            let tooSmall = 0;
+            const games = 40;
+            for (let i = 0; i < games; i++) {
+                Game.Controller.initGame();
+                const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+                const reach = startAreaReach(p.x, p.y);
+                if (!reach.touchesEdge) stranded++;
+                if (reach.size < MIN_START_LAND_TILES) tooSmall++;
+            }
+
+            // A sealed-off start (like an island in a lake) must be caught.
+            Game.Controller.initGame();
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
+                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+                    const onStrip = x === p.x && y >= 4 && y <= p.y;
+                    if (!onStrip) Game.world.dungeonGrid[y][x] = Tile.water();
+                }
+            }
+            const islandDetected = !startAreaIsPlayable(p);
+            carveStartEscapePath(p);
+            const escapeWorks = startAreaReach(p.x, p.y).touchesEdge;
+            Game.Controller.initGame();
+
+            return {stranded, tooSmall, games, islandDetected, escapeWorks};
+        })();
+    `);
+
+    assert(result.stranded === 0, `${result.stranded}/${result.games} new games started cut off from the section edges`);
+    assert(result.tooSmall === 0, `${result.tooSmall}/${result.games} new games started on too little land`);
+    assert(result.islandDetected, 'a start surrounded by water should be rejected');
+    assert(result.escapeWorks, 'the fallback escape path should reach a section edge');
+}
+
 function testStairsReachable() {
     const reachable = run(`
         (function() {
@@ -559,7 +597,14 @@ function testOverworldSectionTravelAndPersistence() {
             if (Game.state.area !== 'overworld') {
                 Game.Systems.World.exitDungeon();
             }
+            // Walking into a tree at a section edge enters the forest, so make
+            // sure the crossing points are open ground for this test.
+            const midY = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
+            Game.Systems.World.loadOverworldSection({x: 1, y: 0});
+            Game.world.dungeonGrid[midY][0] = Tile.grass();
+            Game.Systems.World.saveCurrentOverworldSection();
             Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.world.dungeonGrid[midY][Game.config.DUNGEON_WIDTH - 1] = Tile.grass();
 
             Game.world.dungeonGrid[1][1] = Tile.specialFloor([4, 5, 6]);
 
@@ -608,6 +653,383 @@ function testOverworldSectionTravelAndPersistence() {
     assert(result.returnedWest, 'walking off the west edge should return to the previous overworld section');
     assert(result.originPersisted, 'overworld origin section should persist changes');
     assert(result.eastPersisted, 'new overworld sections should persist after being visited');
+}
+
+function testDayNightClock() {
+    const result = run(`
+        (function() {
+            const saved = Game.state.timeMinutes;
+            Game.state.timeMinutes = 8 * 60;
+            const startText = Game.Clock.text();
+            const startPhase = Game.Clock.phase();
+            const turnBefore = Game.state.turnCount;
+            Game.Systems.TurnProcessor.process();
+            const afterTurn = Game.state.timeMinutes;
+            const turnAdvanced = Game.state.turnCount === turnBefore + 1;
+
+            Game.state.timeMinutes = Game.Clock.NIGHT_START - Game.Clock.MINUTES_PER_TURN;
+            Game.Clock.advance();
+            const nightText = Game.Clock.text();
+            const nightPhase = Game.Clock.phase();
+
+            Game.state.timeMinutes = 24 * 60 - Game.Clock.MINUTES_PER_TURN;
+            Game.Clock.advance();
+            const wrapped = Game.Clock.text();
+
+            const B = (m) => Game.Clock.brightness(Game.Clock.light(m));
+            const noonLight = Game.Clock.light(13 * 60);
+            const midnightLight = Game.Clock.light(0);
+            const sunsetLight = Game.Clock.light(19 * 60 + 45);
+
+            // Brightness must only fall from noon to midnight and only rise
+            // from pre-dawn to noon - never "lighter at dusk".
+            let fallsAfterNoon = true;
+            for (let m = 13 * 60; m < 24 * 60; m += 5) {
+                if (B(m + 5) > B(m) + 1e-9) fallsAfterNoon = false;
+            }
+            let risesBeforeNoon = true;
+            for (let m = 4 * 60 + 30; m < 13 * 60; m += 5) {
+                if (B(m + 5) < B(m) - 1e-9) risesBeforeNoon = false;
+            }
+            const lighting = {
+                noonUntouched: noonLight.every(c => c === 255),
+                neverBrighterThanWhite: Array.from({length: 288}, (_, i) => Game.Clock.light(i * 5))
+                    .every(c => c.every(v => v >= 0 && v <= 255)),
+                fallsAfterNoon,
+                risesBeforeNoon,
+                nightDark: B(0) < 0.4,
+                nightCool: midnightLight[2] > midnightLight[0] && midnightLight[2] > midnightLight[1],
+                sunsetWarm: sunsetLight[0] > sunsetLight[1] && sunsetLight[1] > sunsetLight[2],
+                morningCool: (() => { const c = Game.Clock.light(10 * 60); return c[2] > c[0]; })(),
+                afternoonWarm: (() => { const c = Game.Clock.light(16 * 60); return c[0] > c[2]; })(),
+                daytimeSubtle: [9, 10, 11, 12, 13, 14, 15, 16, 17].every(h => B(h * 60) > 0.95),
+                duskDarkerThanAfternoon: B(19 * 60) < B(15 * 60) && B(20 * 60 + 30) < B(19 * 60) && B(22 * 60) < B(20 * 60 + 30)
+            };
+
+            const morning = Game.Clock.sun(8 * 60);
+            const noonSun = Game.Clock.sun((Game.Clock.DAY_START + Game.Clock.NIGHT_START) / 2);
+            const evening = Game.Clock.sun(16 * 60);
+            const nightSun = Game.Clock.sun(22 * 60);
+            const dawnSun = Game.Clock.sun(6 * 60 + 15);
+            const shadows = {
+                morningWest: morning.dirX < -0.4,
+                eveningEast: evening.dirX > 0.4,
+                noonShortest: noonSun.length < morning.length && noonSun.length < evening.length,
+                noonCentered: Math.abs(noonSun.dirX) < 0.01,
+                nightNone: !nightSun.up && nightSun.strength === 0,
+                dawnFaint: dawnSun.strength > 0 && dawnSun.strength < 0.5,
+                middayFull: noonSun.strength === 1
+            };
+
+            Game.state.timeMinutes = saved;
+            return {shadows, lighting, startText, startPhase, afterTurn, turnAdvanced, nightText, nightPhase, wrapped};
+        })();
+    `);
+
+    assert(result.startText === '08:00' && result.startPhase === 'day', 'clock should start at 08:00 during the day');
+    assert(result.turnAdvanced && result.afterTurn === 8 * 60 + 5, 'each turn should advance the clock 5 minutes');
+    assert(result.nightText === '20:00' && result.nightPhase === 'night', 'night should begin at 20:00');
+    assert(result.wrapped === '00:00', 'clock should wrap at midnight');
+    for (const [name, ok] of Object.entries(result.lighting)) {
+        assert(ok, `day/night lighting check failed: ${name}`);
+    }
+    for (const [name, ok] of Object.entries(result.shadows)) {
+        assert(ok, `sun/shadow check failed: ${name}`);
+    }
+}
+
+function testWindSway() {
+    const result = run(`
+        (function() {
+            let bounded = true;
+            let maxLean = 0;
+            for (let t = 0; t < 30; t += 0.05) {
+                for (let x = 0; x < 25; x += 3) {
+                    const lean = Game.Wind.lean(x, 4, t);
+                    if (!(lean >= -1 && lean <= 1)) bounded = false;
+                    maxLean = Math.max(maxLean, lean);
+                }
+            }
+            const deterministic = Game.Wind.lean(5, 6, 12.34) === Game.Wind.lean(5, 6, 12.34);
+            const neighboursDiffer = Game.Wind.lean(5, 6, 3) !== Game.Wind.lean(6, 6, 3);
+
+            // A gust front should reach a western tree before an eastern one.
+            const peakTime = (x) => {
+                let best = 0, bestT = 0;
+                for (let t = 0; t < Game.Wind.GUST_INTERVAL; t += 0.01) {
+                    const g = Game.Wind.gust(x, 0, t);
+                    if (g > best) { best = g; bestT = t; }
+                }
+                return bestT;
+            };
+            const westPeak = peakTime(2);
+            const eastPeak = peakTime(12);
+            const travelsEast = eastPeak > westPeak &&
+                Math.abs((eastPeak - westPeak) - 10 / Game.Wind.GUST_SPEED) < 0.05;
+
+            // Within one gust, trees should react with different strengths
+            // (no single block of trees moving together like jelly).
+            let patchy = 0;
+            for (let x = 0; x < 25; x++) {
+                const responses = [];
+                for (let y = 0; y < 17; y++) responses.push(Game.Wind.response(x, y, 3));
+                if (Math.max(...responses) - Math.min(...responses) > 0.2) patchy++;
+            }
+            const gustsPatchy = patchy >= 20;
+
+            return {bounded, maxLean, deterministic, neighboursDiffer, travelsEast, gustsPatchy};
+        })();
+    `);
+
+    assert(result.bounded, 'wind lean should stay within -1..1');
+    assert(result.maxLean > 0.8, 'gusts should bend trees noticeably');
+    assert(result.deterministic, 'wind should be a pure function of position and time');
+    assert(result.neighboursDiffer, 'neighbouring trees should sway out of step');
+    assert(result.travelsEast, 'gusts should roll across the map from west to east');
+    assert(result.gustsPatchy, 'trees in the same gust should react with different strengths');
+}
+
+function testFallingLeaves() {
+    const result = run(`
+        (function() {
+            const L = Game.Leaves;
+            const savedRandom = L.random;
+            let seed = 12345;
+            L.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+            // A field of trees.
+            const grid = [];
+            for (let y = 0; y < 17; y++) {
+                grid[y] = [];
+                for (let x = 0; x < 25; x++) grid[y][x] = (x + y) % 2 ? Tile.tree() : Tile.grass();
+            }
+
+            // Leaves shaken loose in one second of calm air vs. a full gust.
+            const realGust = Game.Wind.gust;
+            const countFor = (strength) => {
+                Game.Wind.gust = () => strength;
+                L.reset();
+                L.update(grid, 50);
+                for (let s = 50; s < 51; s += 1 / 60) L.update(grid, s);
+                return L.list.length;
+            };
+            const calmCount = countFor(0);
+            const gustCount = countFor(1);
+            Game.Wind.gust = realGust;
+
+            // Through real gusts, the cap must hold.
+            L.reset();
+            let peak = 0;
+            L.update(grid, 100);
+            for (let s = 100; s < 100 + Game.Wind.GUST_INTERVAL; s += 1 / 60) {
+                L.update(grid, s);
+                peak = Math.max(peak, L.list.length);
+            }
+
+            // Track one leaf: it should drift east and eventually disappear.
+            const leaf = L.list[0];
+            const startX = leaf ? leaf.x : 0;
+            let s = 100 + Game.Wind.GUST_INTERVAL;
+            for (let i = 0; i < 30; i++) { s += 1 / 60; L.update(grid, s); }
+            const driftedEast = leaf && leaf.x > startX;
+            for (let i = 0; i < 60 * 5; i++) { s += 1 / 60; L.update(grid, s); }
+            const leafGone = !L.list.includes(leaf);
+
+            // Changing area clears leaves.
+            const otherGrid = grid.map(row => row.slice());
+            L.update(otherGrid, s + 0.016);
+            const clearedOnAreaChange = L.list.length === 0;
+
+            L.random = savedRandom;
+            L.reset();
+            return {calmCount, gustCount, peak, max: L.MAX, driftedEast, leafGone, clearedOnAreaChange};
+        })();
+    `);
+
+    assert(result.calmCount <= 5, `calm air should only drop the odd leaf (got ${result.calmCount})`);
+    assert(result.gustCount > result.calmCount * 4 && result.gustCount >= 10,
+        `gusts should shake many leaves loose (calm ${result.calmCount}, gust ${result.gustCount})`);
+    assert(result.peak <= result.max, 'leaf count should respect the cap');
+    assert(result.driftedEast, 'leaves should drift downwind (east)');
+    assert(result.leafGone, 'leaves should fade out and be removed');
+    assert(result.clearedOnAreaChange, 'leaves should clear when the area changes');
+}
+
+function testFireflies() {
+    const result = run(`
+        (function() {
+            const F = Game.Fireflies;
+            const savedRandom = F.random;
+            let seed = 777;
+            F.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+            const forest = [];
+            const field = [];
+            for (let y = 0; y < 17; y++) {
+                forest[y] = []; field[y] = [];
+                for (let x = 0; x < 25; x++) {
+                    forest[y][x] = (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
+                    field[y][x] = Tile.grass();
+                }
+            }
+            const simulate = (grid, minutes, secondsLong) => {
+                F.reset();
+                F.update(grid, 0, minutes);
+                for (let s = 0; s < secondsLong; s += 1 / 30) F.update(grid, s, minutes);
+                return F.list.length;
+            };
+
+            const noon = simulate(forest, 12 * 60, 20);
+
+            // Arriving on a screen at night: the fireflies are already out,
+            // and visible within a moment (not all fading in from zero).
+            const PEAK = 21 * 60 + 30;
+            F.reset();
+            F.update(forest, 0, PEAK);
+            const onArrival = F.list.length;
+            const expectedOnArrival = F.targetCount(F.treesIn(forest), PEAK);
+            const visibleOnArrival = F.list.filter(f => f.age >= 1.5).length;
+
+            const peakCount = simulate(forest, PEAK, 20);
+
+            // While it's dark: they stay on the map and near their home tree.
+            let inBounds = true, nearHome = true;
+            for (const f of F.list) {
+                if (f.x < 0 || f.y < 0 || f.x > 25 * 32 || f.y > 17 * 32) inBounds = false;
+                if (Math.hypot(f.x - f.homeX, f.y - f.homeY) > (F.HOME_RANGE + 1.5) * 32) nearHome = false;
+            }
+
+            // They blink: dark most of the time, bright now and then.
+            const f0 = {period: 3, blinkOffset: 0.4, age: 6, life: 20};
+            let litFrames = 0, frames = 0, peak = 0;
+            for (let s = 30; s < 40; s += 1 / 30) {
+                const g = F.glow(f0, s);
+                frames++; if (g > 0.05) litFrames++; peak = Math.max(peak, g);
+            }
+            const blinks = peak > 0.9 && litFrames / frames < 0.5 && litFrames > 0;
+
+            // After midnight the swarm dwindles away.
+            let s = 20;
+            for (; s < 30; s += 1 / 30) F.update(forest, s, 1 * 60 + 30);
+            const lateNight = F.list.length;
+
+            const noTrees = simulate(field, PEAK, 20);
+            const A = (h, m) => F.activity(h * 60 + m);
+            const activity = {
+                noon: A(12, 0), beforeSunset: A(19, 30), justAfterSunset: A(20, 10),
+                twilight: A(20, 30), peakStart: A(20, 45), peakEnd: A(22, 30),
+                midnight: A(0, 0), oneAm: A(1, 0), preDawn: A(4, 30), dawn: A(6, 0)
+            };
+
+            F.random = savedRandom;
+            F.reset();
+            return {onArrival, expectedOnArrival, visibleOnArrival, noon, peakCount, inBounds, nearHome, blinks, lateNight, noTrees, activity, max: F.MAX};
+        })();
+    `);
+
+    assert(result.noon === 0, 'there should be no fireflies at midday');
+    assert(result.expectedOnArrival >= 10 && result.onArrival === result.expectedOnArrival,
+        `entering a screen at night should show its fireflies immediately (got ${result.onArrival}/${result.expectedOnArrival})`);
+    assert(result.visibleOnArrival === result.onArrival, 'fireflies on a new screen should not all be fading in');
+    assert(result.peakCount >= 10 && result.peakCount <= result.max, `fireflies should gather around trees in the evening (got ${result.peakCount})`);
+    assert(result.inBounds, 'fireflies should stay on the map');
+    assert(result.nearHome, 'fireflies should stay near their tree');
+    assert(result.blinks, 'fireflies should blink rather than glow constantly');
+    assert(result.lateNight === 0, `fireflies should be gone in the small hours (got ${result.lateNight})`);
+    assert(result.noTrees === 0, 'fireflies should only appear where there are trees');
+    const a = result.activity;
+    assert(a.noon === 0 && a.beforeSunset === 0 && a.justAfterSunset === 0, 'fireflies should wait until a little after sunset');
+    assert(a.twilight > 0 && a.twilight < 1, 'fireflies should come out gradually during twilight');
+    assert(a.peakStart === 1 && a.peakEnd === 1, 'the full swarm should be out from about 20:45 to 22:30');
+    assert(a.midnight > 0 && a.midnight < 0.3, 'only a few stragglers should remain at midnight');
+    assert(a.oneAm === 0 && a.preDawn === 0 && a.dawn === 0, 'fireflies should be gone from 01:00 and absent at dawn');
+}
+
+function testForestChunks() {
+    const result = run(`
+        (function() {
+            if (Game.state.area !== 'overworld') Game.Systems.World.exitDungeon();
+            Game.world.forestPath = [];
+            Game.world.forestSections = {};
+            Game.world.overworldTransition = null;
+            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+
+            const W = Game.config.DUNGEON_WIDTH;
+            const H = Game.config.DUNGEON_HEIGHT;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const origin = Game.world.overworldSections['0,0'];
+
+            // A tree with open grass to its west, in the middle of the section.
+            const tx = 12, ty = 8;
+            Game.world.dungeonGrid[ty][tx] = Tile.tree();
+            Game.world.dungeonGrid[ty][tx - 1] = Tile.grass();
+            p.x = tx - 1; p.y = ty;
+            Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
+            Game.world.overworldTransition = null;
+
+            const depth1 = Game.Forest.depth();
+            const grid1 = Game.world.dungeonGrid;
+            const size1 = {w: grid1[0].length, h: grid1.length};
+            const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
+            const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].special === 'tree';
+            grid1[2][2] = Tile.specialFloor([1, 2, 3]);
+
+            // Go one level deeper through a tree inside the chunk.
+            Game.world.dungeonGrid[p.y][1] = Tile.tree();
+            Game.Systems.Movement.handleMove(Game.world.playerEid, 1, p.y);
+            Game.world.overworldTransition = null;
+            const depth2 = Game.Forest.depth();
+            const size2 = {w: Game.world.dungeonGrid[0].length, h: Game.world.dungeonGrid.length};
+
+            // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
+            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.world.overworldTransition = null;
+            const backToDepth1 = Game.Forest.depth() === 1 && p.x === 0;
+            const markerKept = Game.world.dungeonGrid[2][2].color[0] === 1;
+
+            // Walk west again: leaves the chunk and lands beside the original tree.
+            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.world.overworldTransition = null;
+            const emerged = Game.Forest.depth() === 0 &&
+                Game.world.overworldSection.x === 0 && Game.world.overworldSection.y === 0 &&
+                p.x === tx - 1 && p.y === ty;
+
+            // Re-entering the same tree restores the same chunk.
+            Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
+            Game.world.overworldTransition = null;
+            const persisted = Game.Forest.depth() === 1 && Game.world.dungeonGrid[2][2].color[0] === 1;
+            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.world.overworldTransition = null;
+
+            // Depth limit.
+            Game.world.forestPath = [{key: 'a', treeX: 1, treeY: 1}, {key: 'b', treeX: 1, treeY: 1},
+                {key: 'c', treeX: 1, treeY: 1}, {key: 'd', treeX: 1, treeY: 1}];
+            const blockedAtMax = Game.Forest.enter(1, 1, 1, 0) === false;
+            Game.world.forestPath = [];
+            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+
+            return {
+                depth1, size1, enteredWestEdge, overworldUntouched, depth2, size2,
+                backToDepth1, markerKept, emerged, persisted, blockedAtMax,
+                sizes: [1, 2, 3, 4].map(d => Game.Forest.sizeForDepth(d)),
+                W, H
+            };
+        })();
+    `);
+
+    assert(result.depth1 === 1, 'walking into a tree should enter a forest chunk');
+    assert(result.size1.w === result.W && result.size1.h === result.H, 'the first forest level should be full size');
+    assert(result.enteredWestEdge, 'player should arrive on a walkable tile at the edge they walked in from');
+    assert(result.overworldUntouched, 'entering a forest should not overwrite the overworld section');
+    assert(result.depth2 === 2 && result.size2.w < result.size1.w && result.size2.h < result.size1.h,
+        'trees inside a forest should lead to a smaller, deeper chunk');
+    assert(result.backToDepth1, 'walking off a deeper chunk should return beside its tree');
+    assert(result.markerKept, 'forest chunks should keep their changes');
+    assert(result.emerged, 'walking off the first chunk should return to the overworld beside the tree');
+    assert(result.persisted, 're-entering a tree should restore the same chunk');
+    assert(result.blockedAtMax, 'forests should not go deeper than the maximum depth');
+    assert(result.sizes.every(s => s.width % 2 === 1 && s.height % 2 === 1 && s.width >= 3 && s.height >= 3),
+        'forest chunk sizes should be odd and at least 3x3');
 }
 
 function testOverworldWaterAndBridgeShapes() {
@@ -932,6 +1354,7 @@ testNamespaceAliases();
 initializeSession();
 testGeneratedDungeon();
 testOverworldSeedChangesBetweenGames();
+testStartIsNeverStranded();
 testStairsReachable();
 testTurnProcessing();
 testOverworldMapToggle();
@@ -943,6 +1366,11 @@ testOldDungeonDepthDoesNotIncreaseAfterLevelUp();
 testAdditionalDungeonEntrancePersistence();
 testOverworldSectionTravelAndPersistence();
 testOverworldWaterAndBridgeShapes();
+testDayNightClock();
+testWindSway();
+testFallingLeaves();
+testFireflies();
+testForestChunks();
 testCombatDamageEvent();
 testItemCreatedEvent();
 testItemTaxonomy();

@@ -20,6 +20,7 @@ const Game = {
         uiMode: 'game',   // 'game', 'inventory', 'map'
         invSelIndex: 0,
         turnCount: 0,
+        timeMinutes: 8 * 60,
         gameOver: false,
         floor: 0,
         playerGold: 0,
@@ -41,6 +42,8 @@ const Game = {
         overworldSection: { x: 0, y: 0 },
         overworldTransition: null,
         overworldSeed: 0,
+        forestSections: {},
+        forestPath: [],
         dungeonLevels: {},
         dungeons: {},
         activeDungeonId: null,
@@ -58,6 +61,8 @@ const Game = {
             this.overworldSection = { x: 0, y: 0 };
             this.overworldTransition = null;
             this.overworldSeed = Math.floor(Math.random() * 1000000000);
+            this.forestSections = {};
+            this.forestPath = [];
             this.dungeonLevels = {};
             this.dungeons = {};
             this.activeDungeonId = null;
@@ -188,6 +193,7 @@ const Game = {
         this.state.uiMode = 'game';
         this.state.invSelIndex = 0;
         this.state.turnCount = 0;
+        this.state.timeMinutes = 8 * 60;
         this.state.gameOver = false;
         this.state.floor = 0;
         this.state.playerGold = 0;

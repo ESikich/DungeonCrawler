@@ -7,6 +7,7 @@ const browserScripts = [
     'items.js',
     'monsters.js',
     'systems.js',
+    'forest.js',
     'hud.js',
     'renderer.js',
     'visual-effects.js',
@@ -26,6 +27,7 @@ const smokeScripts = [
     'items.js',
     'monsters.js',
     'systems.js',
+    'forest.js',
     'main.js'
 ];
 

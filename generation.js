@@ -1134,8 +1134,8 @@ function applyShorelineSand() {
     const toSand = [];
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-    for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-        for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+    for (let y = 0; y < gridHeight(Game.world.dungeonGrid); y++) {
+        for (let x = 0; x < gridWidth(Game.world.dungeonGrid); x++) {
             const tile = Game.world.dungeonGrid[y][x];
             if (!canBecomeShorelineSand(tile)) continue;
 
@@ -1185,16 +1185,16 @@ function applyGrassTones() {
     const forestSources = [];
     const shoreSources = [];
 
-    for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-        for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+    for (let y = 0; y < gridHeight(Game.world.dungeonGrid); y++) {
+        for (let x = 0; x < gridWidth(Game.world.dungeonGrid); x++) {
             const special = Game.world.dungeonGrid[y][x].special;
             if (special === 'tree') forestSources.push({x, y});
             if (special === 'sand' || special === 'water' || special === 'ocean') shoreSources.push({x, y});
         }
     }
 
-    for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-        for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+    for (let y = 0; y < gridHeight(Game.world.dungeonGrid); y++) {
+        for (let x = 0; x < gridWidth(Game.world.dungeonGrid); x++) {
             if (!isGrassLikeTile(Game.world.dungeonGrid[y][x])) continue;
 
             const forestDistance = nearestDistance(x, y, forestSources, 8);
@@ -1218,16 +1218,16 @@ function isWaterToneSource(tile) {
 function applyWaterTones() {
     const landSources = [];
 
-    for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-        for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+    for (let y = 0; y < gridHeight(Game.world.dungeonGrid); y++) {
+        for (let x = 0; x < gridWidth(Game.world.dungeonGrid); x++) {
             if (isWaterToneSource(Game.world.dungeonGrid[y][x])) {
                 landSources.push({x, y});
             }
         }
     }
 
-    for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-        for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+    for (let y = 0; y < gridHeight(Game.world.dungeonGrid); y++) {
+        for (let x = 0; x < gridWidth(Game.world.dungeonGrid); x++) {
             const special = Game.world.dungeonGrid[y][x].special;
             if (special !== 'water' && special !== 'ocean') continue;
 
@@ -1371,7 +1371,82 @@ function generateOverworldSection(section) {
     return { x: midX, y: midY };
 }
 
+const MIN_START_LAND_TILES = 60;
+const MAX_START_ATTEMPTS = 25;
+
+/**
+ * Walkable tiles reachable from (sx, sy) in the live grid, and whether that
+ * area reaches a section edge (so the player can travel on).
+ */
+function startAreaReach(sx, sy) {
+    const width = gridWidth(Game.world.dungeonGrid);
+    const height = gridHeight(Game.world.dungeonGrid);
+    const seen = new Set([sx + ',' + sy]);
+    const queue = [{x: sx, y: sy}];
+    let touchesEdge = false;
+
+    while (queue.length > 0) {
+        const cell = queue.shift();
+        if (cell.x === 0 || cell.y === 0 || cell.x === width - 1 || cell.y === height - 1) touchesEdge = true;
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (let i = 0; i < dirs.length; i++) {
+            const nx = cell.x + dirs[i][0];
+            const ny = cell.y + dirs[i][1];
+            const key = nx + ',' + ny;
+            if (seen.has(key) || !inBounds(nx, ny) || !Game.world.dungeonGrid[ny][nx].walkable) continue;
+            seen.add(key);
+            queue.push({x: nx, y: ny});
+        }
+    }
+    return {size: seen.size, touchesEdge};
+}
+
+function startAreaIsPlayable(spawn) {
+    const reach = startAreaReach(spawn.x, spawn.y);
+    return reach.touchesEdge && reach.size >= MIN_START_LAND_TILES;
+}
+
+// Last resort: lay a straight path (bridge over water, grass otherwise) from
+// the spawn to the nearest section edge.
+function carveStartEscapePath(spawn) {
+    const width = Game.config.DUNGEON_WIDTH;
+    const height = Game.config.DUNGEON_HEIGHT;
+    const options = [
+        {dx: -1, dy: 0, distance: spawn.x},
+        {dx: 1, dy: 0, distance: width - 1 - spawn.x},
+        {dx: 0, dy: 1, distance: height - 1 - spawn.y}
+    ].sort((a, b) => a.distance - b.distance);
+    const dir = options[0];
+
+    for (let step = 1; step <= dir.distance; step++) {
+        const x = spawn.x + dir.dx * step;
+        const y = spawn.y + dir.dy * step;
+        const tile = Game.world.dungeonGrid[y][x];
+        if (tile.walkable) continue;
+        const isWater = tile.special === 'water' || tile.special === 'ocean';
+        applyOverworldTile(x, y, isWater ? Tile.bridge() : Tile.grass());
+    }
+}
+
 function generateOverworld() {
+    for (let attempt = 1; attempt <= MAX_START_ATTEMPTS; attempt++) {
+        const spawn = generateStartSection();
+        if (startAreaIsPlayable(spawn)) return spawn;
+        if (attempt === MAX_START_ATTEMPTS) {
+            carveStartEscapePath(spawn);
+            return spawn;
+        }
+
+        // The start is cut off (e.g. an island in a lake): reroll the world.
+        Game.world.overworldSeed = Math.floor(Math.random() * 1000000000);
+        Game.world.overworldSections = {};
+        Game.world.dungeons = {};
+        Game.world.forestSections = {};
+        Game.world.forestPath = [];
+    }
+}
+
+function generateStartSection() {
     const section = { x: 0, y: 0 };
     generateOverworldSection(section);
 

@@ -22,13 +22,25 @@ Game.Systems = (function() {
                 if (!pos) return;
                 if (eid === Game.world.playerEid && Game.world.overworldTransition) return;
 
-                if (!inBounds(toX, toY)) { 
-                    if (eid === Game.world.playerEid && Game.state.area === 'overworld') {
-                        Game.Systems.World.changeOverworldSection(toX, toY);
+                const playerOutdoors = eid === Game.world.playerEid && Game.state.area === 'overworld';
+                const stepX = Math.sign(toX - pos.x);
+                const stepY = Math.sign(toY - pos.y);
+
+                if (!inBounds(toX, toY)) {
+                    if (playerOutdoors) {
+                        if (Game.Forest && Game.Forest.isActive()) {
+                            Game.Forest.exit(stepX, stepY);
+                        } else {
+                            Game.Systems.World.changeOverworldSection(toX, toY);
+                        }
                         return;
                     }
                     if (eid === Game.world.playerEid) addMessage("Can't go that way!"); 
-                    return; 
+                    return;
+                }
+                if (playerOutdoors && Game.Forest && Game.world.dungeonGrid[toY][toX].special === 'tree') {
+                    Game.Forest.enter(toX, toY, stepX, stepY);
+                    return;
                 }
                 if (!Game.world.dungeonGrid[toY][toX].walkable) return;
                 const fromX = pos.x;
@@ -656,6 +668,10 @@ Game.Systems = (function() {
 
             saveCurrentOverworldSection() {
                 if (Game.state.area !== 'overworld') return;
+                if (Game.Forest && Game.Forest.isActive()) {
+                    Game.Forest.saveCurrent();
+                    return;
+                }
 
                 const section = Game.world.overworldSection || {x: 0, y: 0};
                 const key = overworldSectionKey(section);
@@ -743,6 +759,11 @@ Game.Systems = (function() {
                 p.y = Math.min(Math.max(p.y, 0), Game.config.DUNGEON_HEIGHT - 1);
 
                 this.loadOverworldSection(nextSection);
+
+                if (Game.Forest && Game.world.dungeonGrid[p.y][p.x].special === 'tree') {
+                    // Arriving straight into a tree: walk into its forest instead.
+                    if (Game.Forest.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
+                }
 
                 if (!Game.world.dungeonGrid[p.y][p.x].walkable) {
                     Game.world.dungeonGrid[p.y][p.x] = Tile.grass();
@@ -1002,7 +1023,8 @@ Game.Systems = (function() {
                         Game.Systems.StatusEffects.update();
                         Game.state.justDescended = false;
                         Game.state.turnCount++;
-                        
+                        Game.Clock.advance();
+
                         return false; // End of full speed turn
                     } else {
                         // Player gets another action, don't process enemies yet
@@ -1029,7 +1051,8 @@ Game.Systems = (function() {
                     Game.Systems.StatusEffects.update();
                     Game.state.justDescended = false;
                     Game.state.turnCount++;
-                    
+                    Game.Clock.advance();
+
                     return false;
                 }
             }

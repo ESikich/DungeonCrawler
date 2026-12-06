@@ -156,6 +156,17 @@ Game.HUD = (function() {
             return 56;
         },
 
+        renderClock(ctx, rightX, y) {
+            if (!Game.Clock) return;
+            const isDay = Game.Clock.phase() === 'day';
+            ctx.save();
+            ctx.textAlign = 'right';
+            ctx.font = '16px "Share Tech Mono", monospace';
+            ctx.fillStyle = isDay ? 'rgb(255, 218, 128)' : 'rgb(142, 170, 255)';
+            ctx.fillText(`${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`, rightX, y);
+            ctx.restore();
+        },
+
         renderControls(ctx, x, y, width) {
             ctx.font = '20px "Share Tech Mono", monospace';
             ctx.fillStyle = COLORS.textDim;
@@ -258,6 +269,7 @@ Game.HUD = (function() {
             const statusHeight = Sections.renderStatus(ctx, infoX, contentY, infoWidth, components);
             const updatesY = contentY + statusHeight;
             Sections.renderUpdates(ctx, infoX, updatesY, infoWidth, Game.world.messages, controlsY - 16);
+            Sections.renderClock(ctx, infoX + infoWidth, contentY);
             Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
 
             if (components.health && components.health.hp / components.health.maxHp < 0.3) {

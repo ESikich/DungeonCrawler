@@ -256,6 +256,7 @@ Game.Controller = (function() {
             Game.state.current = 'playing';
             Game.state.uiMode = 'game';
             Game.state.turnCount = 0;
+            Game.state.timeMinutes = 8 * 60;
             Game.state.gameOver = false;
             Game.state.floor = 0;
             Game.state.justDescended = false;

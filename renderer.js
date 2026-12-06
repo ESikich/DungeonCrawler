@@ -51,6 +51,62 @@ Game.Renderer = (function() {
         return true;
     }
 
+    // Seconds for wind animation (kept small so sin() stays precise).
+    function windSeconds() {
+        return (Date.now() % 10000000) / 1000;
+    }
+
+    // Draw a tree swaying in the wind: the trunk stays put and the canopy
+    // shifts as one solid piece, in whole pixels, tipping from the top of the
+    // trunk. A smooth per-row shear looked like jelly.
+    const SWAY_STRIPS = 8;
+    const SWAY_CANOPY_END = 0.56;  // canopy moves fully above this (fraction of tile)
+    const SWAY_TRUNK_START = 0.72; // trunk stays fixed below this
+
+    function renderSwayingImage(image, x, y, lean) {
+        const T = Game.config.TILE_SIZE;
+        const shift = Math.round(lean * Game.Wind.MAX_SHIFT);
+        if (shift === 0) {
+            ctx.drawImage(image, x, y, T, T);
+            return;
+        }
+        const srcW = image.naturalWidth;
+        const srcH = image.naturalHeight;
+        for (let i = 0; i < SWAY_STRIPS; i++) {
+            const top = i / SWAY_STRIPS;
+            const bottom = (i + 1) / SWAY_STRIPS;
+            const middle = (top + bottom) / 2;
+            const bend = clamp((SWAY_TRUNK_START - middle) / (SWAY_TRUNK_START - SWAY_CANOPY_END), 0, 1);
+            const offset = Math.round(shift * bend);
+            // Overlap strips by a pixel so no seams show between them.
+            const overlap = i < SWAY_STRIPS - 1 ? 1 : 0;
+            ctx.drawImage(
+                image,
+                0, top * srcH, srcW, (bottom - top) * srcH + overlap * srcH / T,
+                x + offset, y + top * T, T, (bottom - top) * T + overlap
+            );
+        }
+    }
+
+    function renderCaster(tile, x, y, screenX, screenY, seconds) {
+        const image = tileImages[tile.special];
+        const loaded = image && image.complete && image.naturalWidth > 0;
+        if (tile.special === 'tree' && Game.Wind) {
+            const lean = Game.Wind.lean(x, y, seconds);
+            if (loaded) {
+                renderSwayingImage(image, screenX, screenY, lean);
+            } else {
+                renderGlyph(tile.glyph, screenX + lean * Game.Wind.MAX_SHIFT * 0.5, screenY, getTileGlyphColor(tile));
+            }
+            return;
+        }
+        if (loaded) {
+            ctx.drawImage(image, screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
+        } else if (tile.glyph && tile.glyph !== '.') {
+            renderGlyph(tile.glyph, screenX, screenY, getTileGlyphColor(tile));
+        }
+    }
+
     function renderEntityImage(desc, x, y) {
         const image = desc.sprite ? tileImages[desc.sprite] : null;
         if (!image || !image.complete || image.naturalWidth === 0) return false;
@@ -76,6 +132,108 @@ Game.Renderer = (function() {
         if (tile.glyph === '<' || tile.glyph === '>') return '#f6d365';
         if (!tile.walkable) return '#33343a';
         return `rgb(${tile.color.join(',')})`;
+    }
+
+    // Forest chunks can be smaller than the play area; center them in it.
+    function gridOrigin(grid) {
+        const cols = gridWidth(grid);
+        const rows = gridHeight(grid);
+        return {
+            x: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_WIDTH - cols * Game.config.TILE_SIZE) / 2)),
+            y: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_HEIGHT - rows * Game.config.TILE_SIZE) / 2))
+        };
+    }
+
+    // Things that cast shadows outdoors. height scales shadow length; width is
+    // the shadow's breadth in tiles, matched to the sprite so a shadow is never
+    // thinner than what casts it; groundY is where the shadow starts (tile units).
+    const SHADOW_CASTERS = {
+        tree: { height: 1, width: 0.86, groundY: 0.62 },
+        rock: { height: 0.55, width: 0.8, groundY: 0.6 }
+    };
+    const SHADOW_OPACITY = 0.36;
+    let shadowCanvas = null;
+    let shadowCtx = null;
+
+    function shadowsActive() {
+        return Game.state.area === 'overworld' && Game.Clock && Game.Clock.sun(Game.Clock.minutes()).strength > 0.01;
+    }
+
+    // Draw every caster's shadow into one layer, then composite it once so
+    // overlapping shadows don't stack darker.
+    function renderShadows(grid, originX, originY) {
+        const sun = Game.Clock.sun(Game.Clock.minutes());
+        if (!sun.up || sun.strength <= 0.01) return;
+
+        const T = Game.config.TILE_SIZE;
+        const W = Game.config.DUNGEON_PIXEL_WIDTH;
+        const H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        if (!shadowCanvas) {
+            shadowCanvas = document.createElement('canvas');
+            shadowCtx = shadowCanvas.getContext('2d');
+        }
+        if (shadowCanvas.width !== W || shadowCanvas.height !== H) {
+            shadowCanvas.width = W;
+            shadowCanvas.height = H;
+        }
+        shadowCtx.clearRect(0, 0, W, H);
+
+        const rows = gridHeight(grid);
+        const cols = gridWidth(grid);
+        shadowCtx.save();
+        shadowCtx.beginPath();
+        shadowCtx.rect(originX, originY, cols * T, rows * T);
+        shadowCtx.clip();
+
+        // Mostly east/west with a slight southward lean so noon shadows sit just below.
+        const dirLength = Math.hypot(sun.dirX, 0.35);
+        const dirX = sun.dirX / dirLength;
+        const dirY = 0.35 / dirLength;
+
+        // Each shadow is a band as wide as the caster, stretched away from the
+        // sun with rounded ends (a round canopy's shadow). A round-capped
+        // stroke draws exactly that; at noon it shrinks to a disc underneath.
+        shadowCtx.strokeStyle = 'rgb(0, 12, 28)';
+        shadowCtx.lineCap = 'round';
+        const seconds = windSeconds();
+        for (const kind in SHADOW_CASTERS) {
+            const caster = SHADOW_CASTERS[kind];
+            const length = sun.length * caster.height * T;
+            shadowCtx.lineWidth = caster.width * T;
+            shadowCtx.beginPath();
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    if (grid[y][x].special !== kind) continue;
+                    const startX = originX + x * T + T / 2;
+                    const startY = originY + y * T + T * caster.groundY;
+                    // The far end of a tree's shadow sways with its canopy.
+                    const sway = kind === 'tree' && Game.Wind
+                        ? Game.Wind.lean(x, y, seconds) * Game.Wind.MAX_SHIFT * 0.8
+                        : 0;
+                    shadowCtx.moveTo(startX, startY);
+                    shadowCtx.lineTo(startX + dirX * length + sway, startY + dirY * length);
+                }
+            }
+            shadowCtx.stroke();
+        }
+        shadowCtx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = SHADOW_OPACITY * sun.strength;
+        ctx.drawImage(shadowCanvas, 0, 0);
+        ctx.restore();
+    }
+
+    function renderTimeOfDayTint() {
+        if (Game.state.area !== 'overworld' || !Game.Clock) return;
+        const light = Game.Clock.light(Game.Clock.minutes());
+        if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
+        // Multiply = coloured light falling on the scene; it can only darken.
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = `rgb(${light.join(',')})`;
+        ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+        ctx.restore();
     }
 
     function parseSectionKey(key) {
@@ -169,10 +327,13 @@ Game.Renderer = (function() {
                 this.renderOverworldTransition(world, playerEid);
             } else {
                 this.renderDungeon(world, playerEid);
-                this.renderEntities(playerEid);
+                this.renderEntities(playerEid, gridOrigin(world.dungeonGrid));
                 this.renderExplosions(Game.effects.explosions);
                 this.renderLighting(playerEid);
             }
+            renderTimeOfDayTint();
+            // Fireflies glow, so they go on top of the night lighting.
+            if (!world.overworldTransition) this.renderFireflies(world);
             ctx.restore();
             
             // UI rendering (delegated to HUD module)
@@ -218,20 +379,111 @@ Game.Renderer = (function() {
         renderDungeon(world, playerEid) {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!vision) return;
-            
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                    this.renderTile(world.dungeonGrid[y][x], x, y, vision, 0, 0);
+
+            this.renderGrid(world.dungeonGrid, vision, 0, 0);
+        },
+
+        renderGrid(grid, vision, offsetX, offsetY) {
+            const origin = gridOrigin(grid);
+            const rows = gridHeight(grid);
+            const cols = gridWidth(grid);
+            if (origin.x > 0 || origin.y > 0) {
+                ctx.fillStyle = 'rgb(12,12,18)';
+                ctx.fillRect(offsetX, offsetY, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            }
+            const left = offsetX + origin.x;
+            const top = offsetY + origin.y;
+            const outdoors = Game.state.area === 'overworld';
+
+            // Outdoors: ground first, then shadows, then trees/rocks on top
+            // (trees swaying in the wind). Indoors tiles draw in one pass.
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    this.renderTile(grid[y][x], x, y, vision, left, top, outdoors);
+                }
+            }
+
+            if (!outdoors) return;
+            if (shadowsActive()) renderShadows(grid, left, top);
+            // Falling leaves go between the ground and the trees, so canopies
+            // cover them. Only for the live grid (not the slide transition).
+            if (grid === Game.world.dungeonGrid && !Game.world.overworldTransition) {
+                this.renderLeaves(Game.world);
+            }
+            const seconds = windSeconds();
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const tile = grid[y][x];
+                    if (!SHADOW_CASTERS[tile.special]) continue;
+                    renderCaster(tile, x, y,
+                        left + x * Game.config.TILE_SIZE,
+                        top + y * Game.config.TILE_SIZE,
+                        seconds);
                 }
             }
         },
 
-        renderGrid(grid, vision, offsetX, offsetY) {
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                    this.renderTile(grid[y][x], x, y, vision, offsetX, offsetY);
-                }
+        renderLeaves(world) {
+            if (!Game.Leaves) return;
+            if (Game.state.area !== 'overworld') {
+                if (Game.Leaves.list.length) Game.Leaves.reset();
+                return;
             }
+            const seconds = windSeconds();
+            Game.Leaves.update(world.dungeonGrid, seconds);
+            const origin = gridOrigin(world.dungeonGrid);
+
+            ctx.save();
+            for (const leaf of Game.Leaves.list) {
+                const alpha = Game.Leaves.opacity(leaf);
+                if (alpha <= 0) continue;
+                // Tumbling: the leaf flips between edge-on and face-on.
+                const tumble = Math.abs(Math.sin(seconds * 7 + leaf.phase));
+                const w = tumble > 0.66 ? 5 : tumble > 0.33 ? 4 : 2;
+                const h = 4;
+                const px = Math.round(origin.x + leaf.x);
+                const py = Math.round(origin.y + leaf.y);
+                // Shadow on the ground below the leaf: separates it from the
+                // grass and makes it read as airborne.
+                ctx.globalAlpha = alpha * 0.45;
+                ctx.fillStyle = 'rgb(0, 24, 8)';
+                ctx.fillRect(px + 3, py + 6, w, 2);
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = `rgb(${leaf.color.join(',')})`;
+                ctx.fillRect(px, py, w, h);
+                // Highlight and darker edge give the fleck some shape.
+                ctx.fillStyle = `rgb(${leaf.color.map(c => Math.min(255, Math.floor(c * 1.15 + 20))).join(',')})`;
+                ctx.fillRect(px, py, Math.max(1, w - 2), 1);
+                ctx.fillStyle = `rgb(${leaf.color.map(c => Math.floor(c * 0.6)).join(',')})`;
+                ctx.fillRect(px + w - 1, py + h - 1, 1, 1);
+            }
+            ctx.restore();
+        },
+
+        renderFireflies(world) {
+            if (!Game.Fireflies || Game.state.area !== 'overworld') return;
+            const seconds = windSeconds();
+            Game.Fireflies.update(world.dungeonGrid, seconds, Game.Clock.minutes());
+            if (Game.Fireflies.list.length === 0) return;
+            const origin = gridOrigin(world.dungeonGrid);
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (const f of Game.Fireflies.list) {
+                const glow = Game.Fireflies.glow(f, seconds);
+                if (glow <= 0.02) continue;
+                const cx = Math.round(origin.x + f.x);
+                const cy = Math.round(origin.y + f.y);
+
+                // A faint glow a few pixels across...
+                ctx.fillStyle = `rgba(170, 240, 80, ${0.35 * glow})`;
+                ctx.fillRect(cx - 1, cy - 2, 3, 5);
+                ctx.fillRect(cx - 2, cy - 1, 5, 3);
+                // ...around a tiny bright core.
+                ctx.fillStyle = `rgba(250, 255, 190, ${glow})`;
+                ctx.fillRect(cx, cy, glow > 0.6 ? 2 : 1, glow > 0.6 ? 2 : 1);
+            }
+            ctx.restore();
         },
 
         renderOverworldTransition(world, playerEid) {
@@ -253,25 +505,30 @@ Game.Renderer = (function() {
 
             this.renderGrid(transition.fromGrid, vision, oldOffsetX, oldOffsetY);
             this.renderGrid(transition.toGrid, vision, newOffsetX, newOffsetY);
-            this.renderEntities(playerEid, {x: newOffsetX, y: newOffsetY});
+            const toOrigin = gridOrigin(transition.toGrid);
+            this.renderEntities(playerEid, {x: newOffsetX + toOrigin.x, y: newOffsetY + toOrigin.y});
 
             if (progress >= 1) {
                 world.overworldTransition = null;
             }
         },
         
-        renderTile(tile, x, y, vision, offsetX = 0, offsetY = 0) {
+        renderTile(tile, x, y, vision, offsetX = 0, offsetY = 0, deferCasterImage = false) {
             const screenX = x * Game.config.TILE_SIZE + offsetX;
             const screenY = y * Game.config.TILE_SIZE + offsetY;
             const isOverworld = Game.state.area === 'overworld';
             const isVisible = isOverworld || vision.visible.has(`${x},${y}`);
             const isSeen = isOverworld || vision.seen.has(`${x},${y}`);
-            
+
             if (isVisible) {
                 // Fully visible
                 ctx.fillStyle = `rgb(${tile.color.join(',')})`;
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
-                
+
+                if (deferCasterImage && SHADOW_CASTERS[tile.special]) {
+                    return;
+                }
+
                 if (renderTileImage(tile, screenX, screenY)) {
                     return;
                 }
@@ -812,7 +1069,7 @@ Game.Renderer = (function() {
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             const panelWidth = 520;
-            const panelHeight = 360;
+            const panelHeight = 390;
             const panelX = (canvas.width - panelWidth) / 2;
             const panelY = (canvas.height - panelHeight) / 2;
             const health = Game.ECS.getComponent(playerEid, 'health');
@@ -821,7 +1078,10 @@ Game.Renderer = (function() {
             const inventory = Game.ECS.getComponent(playerEid, 'inventory');
             const status = Game.ECS.getComponent(playerEid, 'status');
             const effects = getActiveEffects(status);
-            const area = gameState.area === 'overworld' ? 'Overworld' : `Floor ${gameState.floor}`;
+            const forestDepth = Game.Forest ? Game.Forest.depth() : 0;
+            const area = gameState.area !== 'overworld'
+                ? `Floor ${gameState.floor}`
+                : (forestDepth > 0 ? `Forest (L${forestDepth})` : 'Overworld');
 
             ctx.fillStyle = 'rgba(20,20,40,0.96)';
             ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
@@ -854,6 +1114,10 @@ Game.Renderer = (function() {
 
             ctx.fillText(`Turn: ${gameState.turnCount}`, leftX, y);
             if (stats) ctx.fillText(`AGI: ${stats.agility}`, rightX, y);
+            y += 28;
+
+            const phase = Game.Clock.phase();
+            ctx.fillText(`Time: ${Game.Clock.text()} ${phase === 'day' ? 'Day' : 'Night'}`, leftX, y);
             y += 28;
 
             ctx.fillText(`Gold: ${gameState.playerGold}`, leftX, y);
