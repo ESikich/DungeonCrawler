@@ -218,9 +218,138 @@ Game.Renderer = (function() {
         }
         shadowCtx.restore();
 
+        // A cloud blocks the sun, so cast shadows fade out beneath it instead
+        // of stacking with the cloud's shade: erase the shadow layer by the
+        // cloud density (mask alpha = density).
+        if (updateCloudField()) {
+            shadowCtx.save();
+            shadowCtx.globalCompositeOperation = 'destination-out';
+            shadowCtx.imageSmoothingEnabled = true;
+            shadowCtx.drawImage(cloudMaskCanvas, 0, 0, cloudMaskCanvas.width * CLOUD_CELL, cloudMaskCanvas.height * CLOUD_CELL);
+            shadowCtx.restore();
+        }
+
         ctx.save();
         ctx.globalAlpha = SHADOW_OPACITY * sun.strength;
         ctx.drawImage(shadowCanvas, 0, 0);
+        ctx.restore();
+    }
+
+    // Cloud shadows are computed on a coarse grid (one sample per CLOUD_CELL
+    // pixels) and stretched over the play area with smoothing, which keeps
+    // them soft and cheap. Multiply, so they only ever darken.
+    const CLOUD_CELL = 10;
+    const CLOUD_UPDATES_PER_SECOND = 15; // the field drifts slowly; no need to rebuild it every frame
+    let cloudCanvas = null;      // multiply layer: how much light reaches the ground
+    let cloudCtx = null;
+    let cloudImage = null;
+    let cloudMaskCanvas = null;  // alpha = cloud density, used to fade cast shadows
+    let cloudMaskCtx = null;
+    let cloudMaskImage = null;
+    let cloudKey = null;
+    let cloudVisible = false;
+
+    // The cloud map is one continuous field over the whole world, seen
+    // through a camera (in tiles). Every screen slide moves the camera one
+    // screen the same way the terrain moves, and during the slide the field is
+    // sampled through the moving view, so clouds glide with the ground and
+    // stay where they were when you slide back.
+    let cloudCamera = null;
+    let cloudCameraSeed = null;
+    let cloudLastTransition = null;
+
+    function slideEase(transition) {
+        const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
+        return progress * progress * (3 - 2 * progress);
+    }
+
+    /** Top-left of the visible play area in world tiles, for the cloud map. */
+    function cloudView() {
+        const w = Game.config.DUNGEON_WIDTH, h = Game.config.DUNGEON_HEIGHT;
+        if (!cloudCamera || cloudCameraSeed !== Game.world.overworldSeed) {
+            const section = Game.world.overworldSection || {x: 0, y: 0};
+            cloudCamera = {x: section.x * w, y: section.y * h};
+            cloudCameraSeed = Game.world.overworldSeed;
+            cloudLastTransition = Game.world.overworldTransition;
+        }
+        const transition = Game.world.overworldTransition;
+        if (transition && transition !== cloudLastTransition) {
+            cloudCamera.x += transition.direction.x * w;
+            cloudCamera.y += transition.direction.y * h;
+        }
+        cloudLastTransition = transition;
+        if (!transition) return {x: cloudCamera.x, y: cloudCamera.y};
+        // Mid-slide the new screen sits (1 - eased) of a screen away.
+        const remaining = 1 - slideEase(transition);
+        return {
+            x: cloudCamera.x - transition.direction.x * remaining * w,
+            y: cloudCamera.y - transition.direction.y * remaining * h
+        };
+    }
+
+    /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
+    function updateCloudField() {
+        if (Game.state.area !== 'overworld' || !Game.Clouds || !Game.Clock) return false;
+        const sun = Game.Clock.sun(Game.Clock.minutes());
+        if (!sun.up || sun.strength <= 0.01) return false;
+
+        const T = Game.config.TILE_SIZE;
+        const cols = Math.ceil(Game.config.DUNGEON_PIXEL_WIDTH / CLOUD_CELL) + 1;
+        const rows = Math.ceil(Game.config.DUNGEON_PIXEL_HEIGHT / CLOUD_CELL) + 1;
+        if (!cloudCanvas) {
+            cloudCanvas = document.createElement('canvas');
+            cloudCtx = cloudCanvas.getContext('2d');
+            cloudMaskCanvas = document.createElement('canvas');
+            cloudMaskCtx = cloudMaskCanvas.getContext('2d');
+        }
+        if (cloudCanvas.width !== cols || cloudCanvas.height !== rows || !cloudImage) {
+            cloudCanvas.width = cloudMaskCanvas.width = cols;
+            cloudCanvas.height = cloudMaskCanvas.height = rows;
+            cloudImage = cloudCtx.createImageData(cols, rows);
+            cloudMaskImage = cloudMaskCtx.createImageData(cols, rows);
+            cloudKey = null;
+        }
+
+        const view = cloudView();
+        const originX = view.x;
+        const originY = view.y;
+        const seconds = Math.floor(windSeconds() * CLOUD_UPDATES_PER_SECOND) / CLOUD_UPDATES_PER_SECOND;
+        const darken = Game.Clouds.MAX_DARKEN * sun.strength;
+        const key = seconds + '|' + originX.toFixed(3) + ',' + originY.toFixed(3) + '|' + darken.toFixed(3) + '|' + Game.world.overworldSeed;
+        if (key === cloudKey) return cloudVisible;
+
+        cloudKey = key;
+        const data = cloudImage.data;
+        const mask = cloudMaskImage.data;
+        let any = false;
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const d = Game.Clouds.density(originX + x * CLOUD_CELL / T, originY + y * CLOUD_CELL / T, seconds);
+                if (d > 0) any = true;
+                const v = Math.round(255 * (1 - darken * d));
+                const i = (y * cols + x) * 4;
+                data[i] = v;
+                data[i + 1] = v;
+                data[i + 2] = Math.min(255, v + Math.round(6 * d * sun.strength)); // a hint of sky blue
+                data[i + 3] = 255;
+                mask[i] = mask[i + 1] = mask[i + 2] = 0;
+                mask[i + 3] = Math.round(255 * d);
+            }
+        }
+        cloudVisible = any;
+        if (any) {
+            cloudCtx.putImageData(cloudImage, 0, 0);
+            cloudMaskCtx.putImageData(cloudMaskImage, 0, 0);
+        }
+        return cloudVisible;
+    }
+
+    function renderCloudShadows() {
+        if (!updateCloudField()) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(cloudCanvas, 0, 0, cloudCanvas.width * CLOUD_CELL, cloudCanvas.height * CLOUD_CELL);
         ctx.restore();
     }
 
@@ -331,6 +460,7 @@ Game.Renderer = (function() {
                 this.renderExplosions(Game.effects.explosions);
                 this.renderLighting(playerEid);
             }
+            renderCloudShadows();
             renderTimeOfDayTint();
             // Fireflies glow, so they go on top of the night lighting.
             if (!world.overworldTransition) this.renderFireflies(world);
@@ -491,9 +621,8 @@ Game.Renderer = (function() {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!transition || !vision) return;
 
-            const elapsed = Date.now() - transition.startTime;
-            const progress = Math.min(1, elapsed / transition.duration);
-            const eased = progress * progress * (3 - 2 * progress);
+            const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
+            const eased = slideEase(transition);
             const width = Game.config.DUNGEON_PIXEL_WIDTH;
             const height = Game.config.DUNGEON_PIXEL_HEIGHT;
             const dx = transition.direction.x;

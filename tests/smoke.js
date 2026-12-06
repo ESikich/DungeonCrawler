@@ -789,6 +789,44 @@ function testWindSway() {
     assert(result.gustsPatchy, 'trees in the same gust should react with different strengths');
 }
 
+function testCloudShadows() {
+    const result = run(`
+        (function() {
+            const C = Game.Clouds;
+            let bounded = true, covered = 0, samples = 0, maxStep = 0;
+            for (let y = 0; y < 60; y += 0.5) {
+                let prev = null;
+                for (let x = 0; x < 120; x += 0.5) {
+                    const d = C.density(x, y, 0);
+                    if (!(d >= 0 && d <= 1)) bounded = false;
+                    if (d > 0.05) covered++;
+                    samples++;
+                    if (prev !== null) maxStep = Math.max(maxStep, Math.abs(d - prev));
+                    prev = d;
+                }
+            }
+            // The pattern drifts with the wind without changing shape.
+            let drifts = true;
+            for (let i = 0; i < 50; i++) {
+                const x = i * 1.7, y = i * 0.9, t = 3 + i;
+                const later = C.density(x + C.SPEED_X * 10, y + C.SPEED_Y * 10, t + 10);
+                if (Math.abs(C.density(x, y, t) - later) > 1e-9) drifts = false;
+            }
+            // And it actually moves: a spot's shadow changes over half a minute.
+            let changes = 0;
+            for (let i = 0; i < 50; i++) if (Math.abs(C.density(i * 2, 5, 0) - C.density(i * 2, 5, 30)) > 0.1) changes++;
+            return {bounded, coverage: covered / samples, maxStep, drifts, changes};
+        })();
+    `);
+
+    assert(result.bounded, 'cloud density should stay within 0..1');
+    assert(result.coverage > 0.15 && result.coverage < 0.6,
+        `clouds should cover part of the sky with clear gaps (coverage ${result.coverage.toFixed(2)})`);
+    assert(result.maxStep < 0.8, 'cloud shadow edges should have a soft fringe, not a hard cut');
+    assert(result.drifts, 'cloud shadows should drift with the wind, keeping their shape');
+    assert(result.changes >= 10, 'cloud shadows should visibly move over time');
+}
+
 function testFallingLeaves() {
     const result = run(`
         (function() {
@@ -1368,6 +1406,7 @@ testOverworldSectionTravelAndPersistence();
 testOverworldWaterAndBridgeShapes();
 testDayNightClock();
 testWindSway();
+testCloudShadows();
 testFallingLeaves();
 testFireflies();
 testForestChunks();

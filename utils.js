@@ -199,6 +199,73 @@ Game.Wind = {
 };
 
 /**
+ * Cloud shadows: cumulus-like patches drifting east with the wind.
+ * density() returns 0 (clear sky) to 1 (full shadow) at a tile position and
+ * time. The shape is layered noise (big lumps plus smaller billows, gently
+ * warped and stretched along the wind) cut at a threshold, so outlines are
+ * irregular with a short soft fringe, and thick cores shade a little darker
+ * than thin edges. The whole field translates with the wind, so clouds keep
+ * their shape as they move.
+ */
+Game.Clouds = {
+    SPEED_X: 0.8,         // tiles per second (east, with the wind)
+    SPEED_Y: 0.2,
+    SCALE: 14,            // tiles per base noise cell (roughly cloud size)
+    STRETCH: 1.5,         // clouds are this much longer along the wind
+    OCTAVES: 4,           // more = more billowy detail on the outline
+    WARP: 0.35,           // how much the shapes are twisted and torn
+    COVER: 0.6,          // noise level where cloud begins (higher = less cloud)
+    EDGE: 0.05,           // fringe width in noise units (smaller = harsher edge)
+    THIN: 0.7,            // shadow strength at a cloud's thin edge (cores reach 1)
+    MAX_DARKEN: 0.42,     // fraction of light a cloud removes at full sun
+
+    hash(ix, iy) {
+        // Integer hash (much cheaper than a sin hash; this runs ~100k times a rebuild).
+        let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul((Game.world && Game.world.overworldSeed) | 0, 2246822519);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        h ^= h >>> 16;
+        return (h >>> 0) / 4294967296;
+    },
+
+    // Smooth value noise.
+    noise(x, y) {
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const fx = x - ix, fy = y - iy;
+        const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+        const a = this.hash(ix, iy), b = this.hash(ix + 1, iy);
+        const c = this.hash(ix, iy + 1), d = this.hash(ix + 1, iy + 1);
+        return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+    },
+
+    // Fractal noise, normalised to roughly 0-1.
+    fbm(x, y) {
+        let sum = 0, amp = 0.5, total = 0;
+        for (let o = 0; o < this.OCTAVES; o++) {
+            sum += this.noise(x, y) * amp;
+            total += amp;
+            x = x * 2.07 + 13.7;
+            y = y * 2.07 + 7.1;
+            amp *= 0.5;
+        }
+        return sum / total;
+    },
+
+    /** Shadow strength 0-1 at tile position (x, y) at `seconds`. */
+    density(x, y, seconds) {
+        let wx = (x - seconds * this.SPEED_X) / (this.SCALE * this.STRETCH);
+        let wy = (y - seconds * this.SPEED_Y) / this.SCALE;
+        // Warp the coordinates with a slower noise so outlines curl and tear.
+        wx += (this.noise(wx * 0.7 + 31.3, wy * 0.7) - 0.5) * this.WARP * 2;
+        wy += (this.noise(wx * 0.7, wy * 0.7 + 47.9) - 0.5) * this.WARP * 2;
+        const n = this.fbm(wx, wy);
+        if (n <= this.COVER - this.EDGE) return 0;
+        const edge = clamp((n - this.COVER + this.EDGE) / (2 * this.EDGE), 0, 1);
+        const core = clamp((n - this.COVER) / 0.12, 0, 1);
+        return edge * edge * (3 - 2 * edge) * (this.THIN + (1 - this.THIN) * core);
+    }
+};
+
+/**
  * Falling leaves. Trees occasionally drop a leaf; gusts shake many more loose.
  * Leaves ride the wind east, flutter, drift down and fade. Positions are in
  * pixels relative to the active grid's top-left corner. Pure simulation; the
