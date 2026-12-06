@@ -669,6 +669,28 @@ Game.Systems = (function() {
                 };
             },
 
+            // Key of the outdoor screen the player is on: an overworld section
+            // or a forest chunk inside one.
+            outdoorPlaceKey() {
+                const path = Game.world.forestPath;
+                if (Array.isArray(path) && path.length > 0) return path[path.length - 1].key;
+                return 'ow:' + overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
+            },
+
+            // Items lying on the ground belong to their screen: save them with
+            // it, and swap them out when the player moves to another one.
+            saveOutdoorEntities() {
+                if (Game.state.area !== 'overworld') return;
+                if (!Game.world.outdoorEntities) Game.world.outdoorEntities = {};
+                Game.world.outdoorEntities[this.outdoorPlaceKey()] = this.snapshotNonPlayerEntities();
+            },
+
+            loadOutdoorEntities() {
+                this.clearNonPlayerEntities();
+                const saved = Game.world.outdoorEntities && Game.world.outdoorEntities[this.outdoorPlaceKey()];
+                this.restoreNonPlayerEntities(saved);
+            },
+
             saveCurrentOverworldSection() {
                 if (Game.state.area !== 'overworld') return;
                 if (Game.Forest && Game.Forest.isActive()) {
@@ -679,6 +701,7 @@ Game.Systems = (function() {
                 const section = Game.world.overworldSection || {x: 0, y: 0};
                 const key = overworldSectionKey(section);
                 Game.world.overworldSections[key] = this.cloneGrid(Game.world.dungeonGrid);
+                this.saveOutdoorEntities();
 
                 if (section.x === 0 && section.y === 0) {
                     Game.world.overworldGrid = Game.world.overworldSections[key];
@@ -719,6 +742,7 @@ Game.Systems = (function() {
                     pruneWideBridgeComponents();
                     cleanupTinyWater();
                     this.syncCurrentSectionDungeonEntrance();
+                    this.loadOutdoorEntities();
                     return;
                 }
 
@@ -726,6 +750,7 @@ Game.Systems = (function() {
                 matchOverworldSeams(section);
                 Game.world.overworldSections[key] = this.cloneGrid(Game.world.dungeonGrid);
                 this.syncCurrentSectionDungeonEntrance();
+                this.loadOutdoorEntities();
             },
 
             changeOverworldSection(toX, toY) {

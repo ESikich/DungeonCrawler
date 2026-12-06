@@ -37,6 +37,23 @@ Game.Renderer = (function() {
         return 'white';
     }
 
+    // Break text into lines no wider than maxWidth (in the current font), at spaces.
+    function wrapLines(text, maxWidth) {
+        const lines = [];
+        let line = '';
+        for (const word of String(text).split(' ')) {
+            const next = line ? line + ' ' + word : word;
+            if (line && ctx.measureText(next).width > maxWidth) {
+                lines.push(line);
+                line = word;
+            } else {
+                line = next;
+            }
+        }
+        if (line) lines.push(line);
+        return lines;
+    }
+
     function loadTileImage(name, src) {
         const image = new Image();
         image.src = src;
@@ -1107,6 +1124,7 @@ Game.Renderer = (function() {
             loadTileImage('skeletonWarrior', 'assets/sprites/monsters/skeletonWarrior.png');
             loadTileImage('giantSpider', 'assets/sprites/monsters/giantSpider.png');
             loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
+            loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             
             return true;
         },
@@ -1158,6 +1176,8 @@ Game.Renderer = (function() {
             if (!world.overworldTransition) this.renderFireflies(world);
             ctx.restore();
             
+            if (gameState.uiMode === 'game' && !gameState.sleep) this.renderCampHint(playerEid);
+
             // UI rendering (delegated to HUD module)
             Game.HUD.render(ctx, gameState, playerEid);
             Game.HUD.renderMessages(ctx, world.messages);
@@ -1172,6 +1192,8 @@ Game.Renderer = (function() {
             } else if (gameState.uiMode === 'map') {
                 this.renderOverworldMapOverlay(gameState, world);
             }
+            if (gameState.uiMode === 'notice' && gameState.notice) this.renderNoticeOverlay(gameState.notice);
+            if (gameState.sleep) this.renderSleepOverlay(gameState.sleep);
             if (gameState.current === 'paused') {
                 this.renderMenuOverlay(gameState, playerEid);
             } else if (gameState.current === 'gameOver') {
@@ -1689,7 +1711,7 @@ Game.Renderer = (function() {
             
             // Inventory panel
             const panelWidth = 620;
-            const panelHeight = 520;
+            const panelHeight = 590;
             const panelX = (canvas.width - panelWidth) / 2;
             const panelY = (canvas.height - panelHeight) / 2;
             
@@ -1738,17 +1760,33 @@ Game.Renderer = (function() {
                     ctx.fillText(`${(i + 1)}. ${item.name || 'Item'}`, panelX + 24, itemY);
                 }
                 
+                // Why the selected item couldn't be used just now, where the
+                // player is looking (it's in the HUD updates too).
+                const notice = gameState.invNotice;
+                if (notice && notice.index === selectedIndex) {
+                    ctx.font = '17px monospace';
+                    ctx.textBaseline = 'top';
+                    const lines = wrapLines(notice.text, panelWidth - 68).slice(0, 3);
+                    const boxY = panelY + 414;
+                    const boxH = 16 + lines.length * 21;
+                    ctx.fillStyle = 'rgba(90,60,10,0.9)';
+                    ctx.fillRect(panelX + 16, boxY, panelWidth - 32, boxH);
+                    ctx.strokeStyle = '#fc6';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(panelX + 16, boxY, panelWidth - 32, boxH);
+                    ctx.fillStyle = '#ffe9b0';
+                    lines.forEach((line, i) => ctx.fillText(line, panelX + 30, boxY + 9 + i * 21));
+                }
+
                 // Description at the very bottom - just above instructions
                 const selectedItem = inventory.items[selectedIndex];
                 if (selectedItem) {
                     ctx.font = '16px monospace';
                     ctx.fillStyle = '#9cf';
                     ctx.textBaseline = 'top';
-                    
-                    const desc = selectedItem.desc || 'No description.';
-                    const maxChars = Math.floor((panelWidth - 44) / 9);
-                    const displayDesc = desc.length > maxChars ? desc.substring(0, maxChars - 3) + '...' : desc;
-                    ctx.fillText(displayDesc, panelX + 22, panelY + panelHeight - 58);
+                    const lines = wrapLines(selectedItem.desc || 'No description.', panelWidth - 44);
+                    if (lines.length > 2) lines.splice(2, lines.length, lines[1] + '...');
+                    lines.forEach((line, i) => ctx.fillText(line, panelX + 22, panelY + panelHeight - 82 + i * 20));
                 }
             }
             
@@ -1968,6 +2006,109 @@ Game.Renderer = (function() {
             ctx.textAlign = 'left';
         },
         
+        // While carrying the bedroll outdoors, a small badge says when the
+        // player is standing somewhere it would work.
+        renderCampHint(playerEid) {
+            const text = Game.Items.campHint ? Game.Items.campHint(playerEid) : null;
+            if (!text) return;
+            ctx.save();
+            ctx.font = '16px monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            const icon = tileImages.bedroll;
+            const hasIcon = icon && icon.complete && icon.naturalWidth > 0;
+            const w = ctx.measureText(text).width + (hasIcon ? 44 : 20);
+            const h = 30;
+            const x = 10;
+            const y = Game.config.DUNGEON_PIXEL_HEIGHT - h - 10;
+            ctx.fillStyle = 'rgba(10,40,20,0.85)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = '#7f7';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, w, h);
+            if (hasIcon) {
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(icon, x + 6, y + 3, 24, 24);
+            }
+            ctx.fillStyle = '#cfc';
+            ctx.fillText(text, x + (hasIcon ? 36 : 10), y + h / 2 + 1);
+            ctx.restore();
+        },
+
+        // A popup explaining something new (e.g. a core item when first found).
+        renderNoticeOverlay(state) {
+            const page = state.pages[state.page] || state.pages[0];
+            const notice = {title: page.title, lines: page.lines, sprite: state.sprite};
+            const last = state.page >= state.pages.length - 1;
+            ctx.fillStyle = 'rgba(0,0,0,0.6)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const lineHeight = 22;
+            const panelWidth = 520;
+            const panelHeight = 130 + notice.lines.length * lineHeight;
+            const panelX = Math.round((canvas.width - panelWidth) / 2);
+            const panelY = Math.round((canvas.height - panelHeight) / 2);
+            ctx.fillStyle = 'rgba(20,20,40,0.96)';
+            ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+            ctx.strokeStyle = '#88f';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+
+            const image = notice.sprite ? tileImages[notice.sprite] : null;
+            const hasImage = image && image.complete && image.naturalWidth > 0;
+            if (hasImage) {
+                ctx.save();
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(image, panelX + 24, panelY + 18, 48, 48);
+                ctx.restore();
+            }
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.font = '28px monospace';
+            ctx.fillStyle = 'yellow';
+            ctx.fillText(notice.title, panelX + (hasImage ? 88 : 24), panelY + 42);
+
+            ctx.font = '17px monospace';
+            ctx.fillStyle = '#e8e8f0';
+            for (let i = 0; i < notice.lines.length; i++) {
+                ctx.fillText(notice.lines[i], panelX + 24, panelY + 92 + i * lineHeight);
+            }
+
+            ctx.textAlign = 'center';
+            ctx.font = '16px monospace';
+            ctx.fillStyle = 'lime';
+            const pageText = state.pages.length > 1 ? `  (${state.page + 1}/${state.pages.length})` : '';
+            ctx.fillText((last ? '[Enter] Got it' : '[Enter] Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+        },
+
+        // Asleep on the bedroll: the world stays visible (so night can be seen
+        // turning to dawn) under a dark band with the clock racing ahead.
+        renderSleepOverlay(sleep) {
+            const t = Math.min(1, Math.max(0, (Date.now() - sleep.startMs) / sleep.durationMs));
+            const fade = Math.min(1, t * 6, (1 - t) * 6);   // dim in, then out at the end
+            ctx.fillStyle = `rgba(0,0,0,${0.35 * fade})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const y = canvas.height / 2;
+            ctx.fillStyle = `rgba(0,0,0,${0.6 * fade})`;
+            ctx.fillRect(0, y - 40, canvas.width, 80);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
+            ctx.font = '28px monospace';
+            ctx.fillStyle = `rgba(200,210,255,${fade})`;
+            const label = sleep.kind === 'shelter' ? 'Waiting out the storm' : 'Sleeping';
+            ctx.fillText(label + dots.padEnd(3, ' '), canvas.width / 2, y - 12);
+            ctx.font = '18px monospace';
+            ctx.fillStyle = `rgba(255,230,170,${fade})`;
+            const healed = sleep.healed > 0 ? `   +${sleep.healed} HP` : '';
+            ctx.fillText(Game.Clock.text() + healed, canvas.width / 2, y + 18);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+        },
+
         renderMenuOverlay(gameState, playerEid) {
             ctx.fillStyle = 'rgba(0,0,0,0.8)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);

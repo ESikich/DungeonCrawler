@@ -110,6 +110,88 @@ Game.Clock = {
         }
     },
 
+    // Sleeping (the bedroll) fast-forwards the clock to dawn over a few real
+    // seconds; Game.state.sleep holds it while it runs, and input is ignored.
+    SLEEP_SECONDS: 5,
+
+    /**
+     * Minutes from now until `done()` is true, stepping the clock `step`
+     * minutes at a time, at most `cap`. Leaves the clock as it was.
+     */
+    minutesUntil(done, step = 1, cap = this.MINUTES_PER_DAY) {
+        const saved = {minutes: Game.state.timeMinutes, day: Game.state.day};
+        let minutes = 0;
+        while (!done() && minutes < cap) {
+            this.advance(step);
+            minutes += step;
+        }
+        Game.state.timeMinutes = saved.minutes;
+        Game.state.day = saved.day;
+        return minutes;
+    },
+
+    /** Minutes from now until the sun is up (0 in daylight). */
+    minutesUntilMorning() {
+        return this.minutesUntil(() => this.phase() === 'day');
+    },
+
+    // Sheltering waits out a storm, but never past nightfall or this long.
+    SHELTER_MAX_MINUTES: 12 * 60,
+
+    /** Minutes from now until the bad weather clears, or night falls. */
+    minutesUntilWeatherClears() {
+        return this.minutesUntil(
+            () => !Game.Weather || !Game.Weather.isStormy() || this.phase() !== 'day',
+            5, this.SHELTER_MAX_MINUTES);
+    },
+
+    // Minutes before sunset to warn the player that night is coming.
+    SUNSET_WARNING_MINUTES: 30,
+
+    /** True in the last SUNSET_WARNING_MINUTES of daylight. */
+    isNearSunset() {
+        const sunset = this.sunset();
+        if (sunset === null || this.phase() !== 'day') return false;
+        const m = this.minutes();
+        return m >= sunset - this.SUNSET_WARNING_MINUTES && m < sunset;
+    },
+
+    /** Absolute minutes since the game began. */
+    totalMinutes() {
+        return this.day() * this.MINUTES_PER_DAY + this.minutes();
+    },
+
+    isSleeping() {
+        return !!Game.state.sleep;
+    },
+
+    /**
+     * Start sleeping (now = real ms): kind 'night' sleeps until dawn, kind
+     * 'shelter' waits out bad weather. Returns the minutes it will skip.
+     */
+    startSleep(now = Date.now(), kind = 'night') {
+        const minutes = kind === 'shelter' ? this.minutesUntilWeatherClears() : this.minutesUntilMorning();
+        const from = this.totalMinutes();
+        Game.state.sleep = {kind, from, to: from + minutes, startMs: now, durationMs: this.SLEEP_SECONDS * 1000};
+        this._realtimeCarry = 0;
+        return minutes;
+    },
+
+    /** Move a running sleep along to real time `now`. Returns its kind on the step it finishes, else false. */
+    updateSleep(now = Date.now()) {
+        const sleep = Game.state.sleep;
+        if (!sleep) return false;
+        const t = Math.min(1, Math.max(0, (now - sleep.startMs) / sleep.durationMs));
+        const eased = t * t * (3 - 2 * t);   // ease in and out
+        const target = t >= 1 ? sleep.to : Math.round(sleep.from + (sleep.to - sleep.from) * eased);
+        const ahead = target - this.totalMinutes();
+        if (ahead > 0) this.advance(ahead);
+        if (t < 1) return false;
+        Game.state.sleep = null;
+        this._realtimeCarry = 0;
+        return sleep.kind || 'night';
+    },
+
     /** Days elapsed since the game began (0 on the first day). */
     day() {
         return Number.isFinite(Game.state.day) ? Game.state.day : 0;

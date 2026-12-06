@@ -498,6 +498,55 @@ const ItemEffects = {
         return true;
     },
 
+    // The bedroll does two things. At night, camped by water and a tree or
+    // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter
+    // under a tree until it clears (or night falls).
+    sleep(item, playerEid) {
+        if (Game.state.area !== 'overworld') {
+            addMessage("You can't camp down here! Head back outside.");
+            return false;
+        }
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        const spot = pos ? campSiteAt(pos.x, pos.y) : {tree: false, rock: false, water: false};
+        const night = Game.Clock.isNight();
+        const stormy = !night && Game.Weather && Game.Weather.isStormy();
+
+        if (!night && !stormy) {
+            addMessage("It's still daytime! Your bedroll is for nighttime, or for hiding from storms.");
+            return false;
+        }
+        if (night && !(spot.water && (spot.tree || spot.rock))) {
+            const find = !spot.water && !(spot.tree || spot.rock) ? 'water and a tree or rock'
+                : (!spot.water ? 'water' : 'a tree or rock');
+            addMessage('To camp, you need WATER and a TREE or ROCK right next to you. Go find ' + find + '!');
+            return false;
+        }
+        if (stormy && !spot.tree) {
+            const what = Game.Weather.precipType() || 'storm';
+            addMessage('Stand right next to a TREE to take shelter from the ' + (what === 'mix' ? 'sleet' : what) + '!');
+            return false;
+        }
+        const vision = Game.ECS.getComponent(playerEid, 'vision');
+        const threat = Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
+            const p = Game.ECS.getComponent(eid, 'position');
+            const hp = Game.ECS.getComponent(eid, 'health');
+            return (!hp || hp.hp > 0) && (!vision || vision.visible.has(p.x + ',' + p.y));
+        });
+        if (threat) {
+            addMessage('Too dangerous! Monsters are close by.');
+            return false;
+        }
+        const kind = night ? 'night' : 'shelter';
+        const minutes = Game.Clock.startSleep(Date.now(), kind);
+        const hp = Game.ECS.getComponent(playerEid, 'health');
+        Game.state.sleep.missingHp = hp ? Math.max(0, hp.maxHp - hp.hp) : 0;
+        Game.state.sleep.healed = 0;
+        addMessage(night ? 'You roll out your bedroll and snuggle in...'
+            : 'You curl up under the tree and wait for the storm to pass...');
+        Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
+        return true;
+    },
+
     // Helper to ensure status component exists
     ensureStatus(playerEid) {
         let status = Game.ECS.getComponent(playerEid, 'status');
@@ -886,6 +935,38 @@ const ItemRegistry = {
     'bomb': ItemHelpers.explosive('Bomb', 18, 1, 'red', 'common'),
     'bigBomb': ItemHelpers.explosive('Greater Bomb', 25, 2, 'orange', 'rare'),
 
+    // === GEAR (kept after use) ===
+    'bedroll': {
+        kind: 'gear',
+        name: 'Bedroll',
+        glyph: '=',
+        color: 'green',
+        sprite: 'bedroll',
+        rarity: 'common',
+        desc: 'Sleep safely through the night, or rest until a storm passes.',
+        // A general welcome only: the rules (where you can camp, when it
+        // works) are learned from the messages when you try to use it.
+        notice: {
+            title: 'You found a Bedroll!',
+            lines: [
+                'Nighttime is dangerous out here, and',
+                'storms can be rough too.',
+                '',
+                'Your bedroll can help! Use it to sleep',
+                'safely through the night, or to rest',
+                'until a storm passes.',
+                '',
+                'Not every place is a good spot.',
+                'Try it out and see!',
+                '',
+                'Press I to open your bag, pick the',
+                'bedroll, and press Enter.'
+            ]
+        },
+        effect: 'sleep',
+        reusable: true
+    },
+
     // === SPECIAL ===
     'gold': ItemHelpers.defineGold()
 };
@@ -921,7 +1002,7 @@ function createItemFromData(data, x, y) {
     const eid = createEntity();
     addComponent(eid, 'position', {x: x, y: y});
     addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
-    addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color});
+    addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite});
     addComponent(eid, 'blocker', {passable: true});
 
     Game.Events.emit('item.created', {
@@ -981,6 +1062,113 @@ function spawnItemsAvoiding(px, py) {
             Game.Items.create(itemType, x, y);
         }
     }
+}
+
+/**
+ * What's around (x, y) for camping: whether a tree, rock or water is among
+ * its 8 neighbours.
+ */
+function campSiteAt(x, y) {
+    const grid = Game.world.dungeonGrid;
+    const camp = {tree: false, rock: false, water: false};
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if ((dx === 0 && dy === 0) || !inBounds(x + dx, y + dy)) continue;
+            const special = grid[y + dy][x + dx].special;
+            if (special === 'tree') camp.tree = true;
+            if (special === 'rock') camp.rock = true;
+            if (special === 'water' || special === 'ocean') camp.water = true;
+        }
+    }
+    return camp;
+}
+
+/**
+ * While carrying the bedroll outdoors: a hint when the player is standing
+ * where it would work (shown as a badge on screen), else null.
+ */
+function campHint(playerEid) {
+    if (Game.state.area !== 'overworld') return null;
+    const inv = Game.ECS.getComponent(playerEid, 'inventory');
+    if (!inv || !inv.items.some(item => item.effect === 'sleep')) return null;
+    const pos = Game.ECS.getComponent(playerEid, 'position');
+    if (!pos) return null;
+    const spot = campSiteAt(pos.x, pos.y);
+    if (spot.tree && !Game.Clock.isNight() && Game.Weather && Game.Weather.isStormy()) {
+        return 'Good spot to wait out the storm!';
+    }
+    if (spot.water && (spot.tree || spot.rock)) return 'Good camping spot!';
+    return null;
+}
+
+// Sleep heals at a steady rate: this long heals half the health that was
+// missing at bedtime. Shorter sleeps heal less and longer ones more (long
+// winter nights heal more, to balance the harder winter), never past max HP.
+const HALF_HEAL_SLEEP_MINUTES = 8 * 60;
+
+/** HP a night's sleep has healed after `minutesSlept`, for `missingHp` missing at bedtime. */
+function sleepHealing(missingHp, minutesSlept) {
+    const share = Math.max(0, minutesSlept) / HALF_HEAL_SLEEP_MINUTES;
+    return Math.min(missingHp, Math.ceil(missingHp / 2 * share - 1e-9));
+}
+
+/**
+ * While a night's sleep runs, raise health along with the clock (call after
+ * each Game.Clock.updateSleep with the sleep it was given).
+ */
+function healWhileSleeping(sleep, playerEid) {
+    if (!sleep || sleep.kind !== 'night' || !sleep.missingHp) return;
+    const slept = Math.min(Game.Clock.totalMinutes(), sleep.to) - sleep.from;
+    const target = sleepHealing(sleep.missingHp, slept);
+    const hp = Game.ECS.getComponent(playerEid, 'health');
+    if (!hp || target <= (sleep.healed || 0)) return;
+    const before = hp.hp;
+    hp.hp = Math.min(hp.maxHp, hp.hp + target - (sleep.healed || 0));
+    sleep.healed = target;
+    const pos = Game.ECS.getComponent(playerEid, 'position');
+    if (pos && hp.hp > before) {
+        Game.Events.emit('player.healed', {
+            entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: hp.hp - before, source: 'sleep'
+        });
+    }
+}
+
+/** When a bedroll sleep ends (kind 'night' or 'shelter'). */
+function wakeUp(kind, playerEid, sleep) {
+    if (kind === 'shelter') {
+        addMessage(Game.Clock.isNight()
+            ? "It's getting dark! Time to find a camping spot."
+            : (Game.Weather && Game.Weather.isStormy()
+                ? 'The storm is still going. Time to move on!'
+                : 'The storm is over. You pack up your bedroll.'));
+        Game.Events.emit('player.slept', {entityId: playerEid, kind, healed: 0});
+        return;
+    }
+    const healed = sleep && sleep.healed || 0;
+    addMessage(healed > 0
+        ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
+        : 'Good morning! You made it through the night.');
+    Game.Events.emit('player.slept', {entityId: playerEid, kind, healed});
+}
+
+/**
+ * Put the bedroll on the ground a couple of steps from the start spawn, off
+ * the trail to the dungeon (which runs straight up from the spawn).
+ */
+function placeStartBedroll(spawn) {
+    const grid = Game.world.dungeonGrid;
+    let best = null;
+    for (let y = spawn.y - 3; y <= spawn.y + 3; y++) {
+        for (let x = spawn.x - 3; x <= spawn.x + 3; x++) {
+            if (!inBounds(x, y) || x === spawn.x || !grid[y][x].walkable) continue;
+            if (grid[y][x].special === 'dungeonEntrance') continue;
+            const d = Math.abs(x - spawn.x) + Math.abs(y - spawn.y);
+            const score = Math.abs(d - 2) * 10 + (x < spawn.x ? 1 : 0);  // 2 steps away, east first
+            if (!best || score < best.score) best = {x, y, score};
+        }
+    }
+    if (!best) best = {x: spawn.x, y: Math.max(0, spawn.y - 1)};
+    return Game.Items.create('bedroll', best.x, best.y);
 }
 
 /**
@@ -1057,9 +1245,20 @@ function pickupItemsAt(x, y) {
                 Game.ECS.destroyEntity(eid);
                 addMessage('Picked up ' + color + name + '.');
                 Game.stats.itemsPickedUp++;
+                // Core items explain themselves the first time they're found.
+                if (item.notice) showItemNotice(item);
             }
         }
     }
+}
+
+function showItemNotice(item) {
+    if (!Game.state.noticesSeen) Game.state.noticesSeen = {};
+    if (Game.state.noticesSeen[item.name]) return;
+    Game.state.noticesSeen[item.name] = true;
+    const pages = item.notice.pages || [item.notice];
+    Game.state.notice = {pages: JSON.parse(JSON.stringify(pages)), page: 0, sprite: item.sprite};
+    Game.state.uiMode = 'notice';
 }
 
 /**
@@ -1081,8 +1280,8 @@ function useInventoryItem(index) {
         used = true;
     }
     
-    if (used) { 
-        inv.items.splice(index, 1); 
+    if (used && !item.reusable) {
+        inv.items.splice(index, 1);
     }
     return used;
 }
@@ -1111,6 +1310,12 @@ Game.Items = {
     createFromData: createItemFromData,
     create: createItem,
     spawnAvoiding: spawnItemsAvoiding,
+    placeStartBedroll,
+    campSiteAt,
+    campHint,
+    sleepHealing,
+    healWhileSleeping,
+    wakeUp,
     dropLoot,
     pickupAt: pickupItemsAt,
     useInventoryItem,

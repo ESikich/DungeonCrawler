@@ -170,6 +170,11 @@ Game.Weather = {
         return s > 0.75 ? 'snow' : s < 0.25 ? 'rain' : 'mix';
     },
 
+    /** Rain, snow or thunder now (or at `t`): weather worth taking shelter from. */
+    isStormy(t) {
+        return this.precipType(t) !== null || this.storminess(t) > 0.2;
+    },
+
     /** Words for the weather now (or at `t`). */
     label(t) {
         const r = this.rain(t);

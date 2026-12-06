@@ -76,6 +76,24 @@ Game.HUD = (function() {
         return fitted + '...';
     }
 
+    // Break text into lines no wider than maxWidth, at spaces.
+    function wrapText(ctx, text, maxWidth) {
+        const words = String(text).split(' ');
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+            const next = line ? line + ' ' + word : word;
+            if (line && ctx.measureText(next).width > maxWidth) {
+                lines.push(line);
+                line = word;
+            } else {
+                line = next;
+            }
+        }
+        if (line) lines.push(line);
+        return lines;
+    }
+
     function getHealthColor(hp, maxHp) {
         const ratio = hp / maxHp;
         if (ratio > 0.6) return COLORS.healthFill;
@@ -236,21 +254,36 @@ Game.HUD = (function() {
                 return;
             }
 
-            const lineHeight = 22;
-            const maxLines = Math.max(1, Math.floor((bottomY - (y + 30)) / lineHeight));
-            const messagesToShow = Math.min(CONFIG.maxMessages, maxLines);
-            const startIndex = Math.max(0, messages.length - messagesToShow);
-            let lineY = y + 30;
-            for (let i = startIndex; i < messages.length; i++) {
-                const message = messages[i];
-                const age = Date.now() - message.time;
-                const alpha = Math.max(0.45, 1 - (age / CONFIG.messageLifetime));
+            // Long messages wrap. The newest gets room first; older ones fill
+            // what's left above it, and drop out when there isn't any.
+            ctx.font = '17px "Share Tech Mono", monospace';
+            const lineHeight = 20;
+            const maxLines = Math.max(1, Math.floor((bottomY - (y + 28)) / lineHeight));
+            const blocks = [];
+            let used = 0;
+            for (let i = messages.length - 1; i >= 0 && blocks.length < CONFIG.maxMessages && used < maxLines; i--) {
+                let lines = wrapText(ctx, messages[i].text, width);
+                if (used + lines.length > maxLines) {
+                    if (blocks.length > 0) break;
+                    lines = lines.slice(0, maxLines);
+                    lines[maxLines - 1] = fitText(ctx, lines[maxLines - 1] + '...', width);
+                }
+                blocks.unshift({index: i, lines});
+                used += lines.length;
+            }
 
-                ctx.globalAlpha = alpha;
-                ctx.fillStyle = i === messages.length - 1 ? '#fff' : '#bbb';
-                ctx.fillText(fitText(ctx, message.text, width), x, lineY);
+            let lineY = y + 28;
+            for (const block of blocks) {
+                const message = messages[block.index];
+                const age = Date.now() - message.time;
+                const lifetime = message.lifetime || CONFIG.messageLifetime;
+                ctx.globalAlpha = Math.max(0.45, 1 - (age / lifetime));
+                ctx.fillStyle = block.index === messages.length - 1 ? '#fff' : '#bbb';
+                for (const line of block.lines) {
+                    ctx.fillText(line, x, lineY);
+                    lineY += lineHeight;
+                }
                 ctx.globalAlpha = 1;
-                lineY += lineHeight;
             }
         }
     };

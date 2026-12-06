@@ -2,7 +2,7 @@
 
 All game art lives here, in two places:
 
-- **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, and so on). Files are 32×32 PNGs named after the tile or monster they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path.
+- **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, `items/`, and so on). Files are 32×32 PNGs named after the tile or monster they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path.
 - **`source/`** holds art the game does not load: inputs to build scripts, and palettes or reference sheets that code was matched against. It is sorted by topic (`foliage/`), and names are camelCase too.
 
 Rules:

@@ -1558,6 +1558,7 @@ function generateOverworld() {
         Game.world.dungeons = {};
         Game.world.forestSections = {};
         Game.world.forestPath = [];
+        Game.world.outdoorEntities = {};
     }
 }
 

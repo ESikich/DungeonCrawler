@@ -88,13 +88,32 @@ Game.Controller = (function() {
             const now = Date.now();
             const dt = lastUpdate === null ? 0 : Math.min(0.25, (now - lastUpdate) / 1000);
             lastUpdate = now;
-            if (Game.Clock && !Game.Clock.realtimeHeld
+            if (Game.Clock && Game.Clock.isSleeping() && Game.state.current === 'playing') {
+                const sleep = Game.state.sleep;
+                const woke = Game.Clock.updateSleep(now);
+                Game.Items.healWhileSleeping(sleep, Game.world.playerEid);
+                if (woke) Game.Items.wakeUp(woke, Game.world.playerEid, sleep);
+            } else if (Game.Clock && !Game.Clock.realtimeHeld
                 && Game.state.current === 'playing' && !Game.state.gameOver
                 && Game.state.uiMode === 'game' && Game.state.area === 'overworld') {
                 Game.Clock.tick(dt);
             }
+            this.checkSunsetWarning();
             messageSystem.update();
             systems.Effects.update();
+        },
+
+        // Once a day, outdoors, shortly before dark: warn that night is coming.
+        checkSunsetWarning() {
+            if (!Game.Clock || Game.state.current !== 'playing' || Game.state.area !== 'overworld') return;
+            if (Game.Clock.isSleeping() || Game.state.sunsetWarnedDay === Game.Clock.day()) return;
+            if (!Game.Clock.isNearSunset()) return;
+            Game.state.sunsetWarnedDay = Game.Clock.day();
+            const inv = ecs.getComponent(Game.world.playerEid, 'inventory');
+            const hasBedroll = inv && inv.items.some(item => item.effect === 'sleep');
+            addMessage(hasBedroll
+                ? 'The sun is getting low! Find a camping spot soon.'
+                : 'The sun is getting low. Night is coming!');
         },
         
         // Render game
@@ -124,6 +143,7 @@ Game.Controller = (function() {
         },
         
         handleInventoryToggle() {
+            Game.state.invNotice = null;
             if (Game.state.uiMode === 'inventory') {
                 Game.state.uiMode = 'game';
             } else {
@@ -227,6 +247,7 @@ Game.Controller = (function() {
             const inv = ecs.getComponent(Game.world.playerEid, 'inventory');
             const n = inv ? inv.items.length : 0;
             if (n > 0) {
+                Game.state.invNotice = null;
                 if (direction === 'up') {
                     Game.state.invSelIndex = (Game.state.invSelIndex - 1 + n) % n;
                 } else if (direction === 'down') {
@@ -236,9 +257,19 @@ Game.Controller = (function() {
         },
         
         handleInventoryUse() {
+            const messages = Game.world.messages;
+            const lastBefore = messages[messages.length - 1];
+            Game.state.invNotice = null;
             if (Game.Items.useInventoryItem(Game.state.invSelIndex)) {
                 Game.state.uiMode = 'game';
                 systems.TurnProcessor.process();
+            } else {
+                // It couldn't be used: show why in the inventory, under the
+                // item (the message is in the HUD updates as well).
+                const newest = Game.world.messages[Game.world.messages.length - 1];
+                if (newest && newest !== lastBefore) {
+                    Game.state.invNotice = {text: newest.text, index: Game.state.invSelIndex};
+                }
             }
         },
         
@@ -272,6 +303,11 @@ Game.Controller = (function() {
             Game.state.turnCount = 0;
             Game.state.timeMinutes = 8 * 60;
             Game.state.day = 0;
+            Game.state.sleep = null;
+            Game.state.notice = null;
+            Game.state.noticesSeen = {};
+            Game.state.invNotice = null;
+            Game.state.sunsetWarnedDay = null;
             Game.state.gameOver = false;
             Game.state.floor = 0;
             Game.state.justDescended = false;
@@ -288,6 +324,8 @@ Game.Controller = (function() {
 
             const spawn = generateOverworld();
             Game.world.playerEid = createPlayer(spawn.x, spawn.y);
+            Game.Items.placeStartBedroll(spawn);
+            systems.World.saveCurrentOverworldSection();
 
             const p = ecs.getComponent(Game.world.playerEid, 'position');
             const vision = ecs.getComponent(Game.world.playerEid, 'vision');
@@ -346,6 +384,12 @@ Game.InputHandler = function(gameController) {
             
             if (Game.state.current !== 'playing' || Game.state.gameOver) return;
 
+            // Asleep on the bedroll: no moving or anything else until dawn.
+            if (Game.state.sleep) {
+                e.preventDefault();
+                return;
+            }
+
             // Inventory mode
             if (Game.state.uiMode === 'inventory') {
                 this.handleInventoryInput(key, e);
@@ -354,6 +398,25 @@ Game.InputHandler = function(gameController) {
 
             if (Game.state.uiMode === 'map') {
                 this.handleMapInput(key, e);
+                return;
+            }
+
+            // A notice popup: Enter or Space turns the page (closing after the last), Esc closes it.
+            if (Game.state.uiMode === 'notice') {
+                const notice = Game.state.notice;
+                if (key === 'Escape' || !notice) {
+                    Game.state.notice = null;
+                    Game.state.uiMode = 'game';
+                } else if (key === 'Enter' || this.isSpaceKey(e)) {
+                    // Next page, or close after the last one.
+                    if (notice.page < notice.pages.length - 1) {
+                        notice.page++;
+                    } else {
+                        Game.state.notice = null;
+                        Game.state.uiMode = 'game';
+                    }
+                }
+                e.preventDefault();
                 return;
             }
 

@@ -301,6 +301,7 @@ Game.Forest = (function() {
                 return;
             }
             sections()[path()[depth() - 1].key] = World().cloneGrid(Game.world.dungeonGrid);
+            World().saveOutdoorEntities();
         },
 
         /**
@@ -324,6 +325,7 @@ Game.Forest = (function() {
 
             const cached = sections()[key];
             Game.world.dungeonGrid = cached ? World().cloneGrid(cached) : generate(index, key, treeX, treeY);
+            World().loadOutdoorEntities();
 
             const parent = parentGridAt(index);
             const width = gridWidth(Game.world.dungeonGrid);
@@ -392,6 +394,7 @@ Game.Forest = (function() {
 
             if (depth() > 0) {
                 Game.world.dungeonGrid = World().cloneGrid(sections()[path()[depth() - 1].key]);
+                World().loadOutdoorEntities();
             } else {
                 World().loadOverworldSection(nextSection || Game.world.overworldSection || {x: 0, y: 0});
             }
@@ -408,6 +411,7 @@ Game.Forest = (function() {
                 Game.world.dungeonGrid = snapshot.grid;
                 p.x = snapshot.x;
                 p.y = snapshot.y;
+                World().loadOutdoorEntities();
                 addMessage('That way is blocked.');
                 return false;
             }

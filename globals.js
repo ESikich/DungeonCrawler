@@ -17,7 +17,7 @@ const Game = {
     // --- Game State ---
     state: {
         current: 'start', // 'start', 'playing', 'paused', 'gameOver'
-        uiMode: 'game',   // 'game', 'inventory', 'map'
+        uiMode: 'game',   // 'game', 'inventory', 'map', 'notice'
         invSelIndex: 0,
         turnCount: 0,
         timeMinutes: 8 * 60,
@@ -32,7 +32,12 @@ const Game = {
         goldMultiplier: 1,
         xpMultiplier: 1,
         mapView: { x: 0, y: 0 },
-        mapTransition: null
+        mapTransition: null,
+        sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep
+        notice: null,     // popup shown in uiMode 'notice': {pages: [{title, lines}], page, sprite}
+        noticesSeen: {},  // item names whose notice has been shown this game
+        invNotice: null,  // why the selected inventory item couldn't be used: {text, index}
+        sunsetWarnedDay: null  // the day the "sun is getting low" warning was last given
     },
 
     // --- World Data ---
@@ -46,6 +51,7 @@ const Game = {
         overworldSeed: 0,
         forestSections: {},
         forestPath: [],
+        outdoorEntities: {},    // items on the ground, by outdoor screen (see World.outdoorPlaceKey)
         dungeonLevels: {},
         dungeons: {},
         activeDungeonId: null,
@@ -66,6 +72,7 @@ const Game = {
             this.overworldSeed = Math.floor(Math.random() * 1000000000);
             this.forestSections = {};
             this.forestPath = [];
+            this.outdoorEntities = {};
             this.dungeonLevels = {};
             this.dungeons = {};
             this.activeDungeonId = null;

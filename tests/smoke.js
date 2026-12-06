@@ -2219,6 +2219,217 @@ function testFallFoliage() {
     assert(ratio > 0.2 && ratio < 0.5, 'A sprite with a third of the leaves should drop about a third as many (got ' + ratio.toFixed(2) + ')');
 }
 
+function testBedroll() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const W = Game.Systems.World;
+            const bedrolls = () => Game.ECS.getEntitiesWith(['item', 'position'])
+                .filter(eid => Game.ECS.getComponent(eid, 'item').effect === 'sleep');
+            const start = bedrolls();
+            const pos = start.length ? Game.ECS.getComponent(start[0], 'position') : null;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const near = pos && Math.abs(pos.x - p.x) + Math.abs(pos.y - p.y) <= 6;
+            const onWalkable = pos && Game.world.dungeonGrid[pos.y][pos.x].walkable;
+
+            // It stays on the first screen when the player travels away and back.
+            W.saveCurrentOverworldSection();
+            W.loadOverworldSection({x: 1, y: 0});
+            const awayCount = bedrolls().length;
+            W.saveCurrentOverworldSection();
+            W.loadOverworldSection({x: 0, y: 0});
+            const backCount = bedrolls().length;
+
+            // Pick it up and sleep with it.
+            const b = bedrolls()[0];
+            const bp = Game.ECS.getComponent(b, 'position');
+            Game.Items.pickupAt(bp.x, bp.y);
+            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            const index = inv.items.findIndex(item => item.effect === 'sleep');
+            // Finding it explains it, once.
+            const pages = Game.state.notice ? Game.state.notice.pages : [];
+            const notice = {mode: Game.state.uiMode, pageCount: pages.length, title: pages[0] && pages[0].title,
+                mentionsNight: !!(pages[0] && pages[0].lines.join(' ').match(/night/)),
+                mentionsStorm: !!(pages[0] && pages[0].lines.join(' ').match(/storm/))};
+            Game.state.notice = null; Game.state.uiMode = 'game';
+            Game.Items.create('bedroll', bp.x, bp.y);
+            Game.Items.pickupAt(bp.x, bp.y);
+            notice.again = Game.state.uiMode === 'notice';
+            inv.items.splice(inv.items.findIndex((item, i) => item.effect === 'sleep' && i !== index), 1);
+
+            // Make camp beside the player only when the test wants it.
+            const grid = Game.world.dungeonGrid;
+            const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+                .filter(([dx, dy]) => inBounds(p.x + dx, p.y + dy));
+            const setRing = (make) => ring.forEach(([dx, dy]) => { grid[p.y + dy][p.x + dx] = make(); });
+            setRing(Tile.grass);
+
+            Game.Weather.force = 0;   // clear skies
+            Game.state.timeMinutes = 12 * 60;
+            const dayUse = Game.Items.useInventoryItem(index);
+            const dayTime = Game.state.timeMinutes;
+            // From the inventory screen: it stays open and shows why.
+            Game.state.uiMode = 'inventory';
+            Game.state.invSelIndex = index;
+            Game.Controller.handleInventoryUse();
+            const invFail = {mode: Game.state.uiMode, notice: Game.state.invNotice};
+            Game.Controller.handleInventorySelect('down');
+            invFail.clearedOnMove = Game.state.invNotice === null;
+            Game.state.uiMode = 'game';
+
+            // Storm shelter: in the day, in rain, a tree is enough (no water).
+            Game.Weather.force = 0.6;
+            const stormNoTree = Game.Items.useInventoryItem(index);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            const stormUse = Game.Items.useInventoryItem(index);
+            const shelter = Game.state.sleep;
+            Game.Clock.updateSleep(shelter.startMs + Game.Clock.SLEEP_SECONDS * 1000);
+            // Forced rain never clears, so it waits until nightfall.
+            const storm = {noTree: stormNoTree, used: stormUse, kind: shelter && shelter.kind,
+                endedAtNight: Game.Clock.isNight(), sleeping: Game.Clock.isSleeping()};
+            Game.Weather.force = 0.6; Game.state.timeMinutes = 12 * 60;
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.rock();
+            storm.rockOnly = Game.Items.useInventoryItem(index);
+            Game.state.sleep = null;
+            Game.Weather.force = 0;
+            setRing(Tile.grass);
+
+            Game.state.timeMinutes = 23 * 60;
+            const noCampUse = Game.Items.useInventoryItem(index);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            const treeOnlyUse = Game.Items.useInventoryItem(index);
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            const camp = Game.Items.campSiteAt(p.x, p.y);
+            const noSleepYet = !Game.state.sleep;
+            // A rock does as well as a tree for a night camp.
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.rock();
+            const rockCamp = Game.Items.useInventoryItem(index) && Game.state.sleep && Game.state.sleep.kind === 'night';
+            Game.state.sleep = null;
+            Game.state.timeMinutes = 23 * 60;
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            const dayBefore = Game.Clock.day();
+            const nightUse = Game.Items.useInventoryItem(index);
+            // It fast-forwards over SLEEP_SECONDS of real time, not all at once.
+            const sleep = Game.state.sleep;
+            const startedAt = Game.state.timeMinutes;
+            const ms = Game.Clock.SLEEP_SECONDS * 1000;
+            const doneEarly = Game.Clock.updateSleep(sleep.startMs + ms / 2);
+            const midway = {phase: Game.Clock.phase(), total: Game.Clock.totalMinutes(), sleeping: Game.Clock.isSleeping()};
+            const doneEnd = Game.Clock.updateSleep(sleep.startMs + ms);
+            const after = {phase: Game.Clock.phase(), minutes: Game.state.timeMinutes, day: Game.Clock.day(),
+                sleeping: Game.Clock.isSleeping(), startedAt, midway, doneEarly, doneEnd,
+                midwayBetween: midway.total > sleep.from && midway.total < sleep.to};
+            const kept = inv.items.some(item => item.effect === 'sleep');
+
+            // Health rises during a night's sleep at a steady rate: 8 hours heals
+            // half the missing HP (rounded up), less heals less, more heals more.
+            const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
+            setRing(Tile.grass);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            function sleepFrom(minutes, missing) {
+                Game.state.timeMinutes = minutes;
+                hp.hp = hp.maxHp - missing;
+                Game.Items.useInventoryItem(index);
+                const sl = Game.state.sleep, ms = Game.Clock.SLEEP_SECONDS * 1000;
+                const startHp = hp.hp;
+                Game.Clock.updateSleep(sl.startMs + ms / 2);
+                Game.Items.healWhileSleeping(sl, Game.world.playerEid);
+                const midHp = hp.hp;
+                Game.Clock.updateSleep(sl.startMs + ms);
+                Game.Items.healWhileSleeping(sl, Game.world.playerEid);
+                const slept = sl.to - sl.from;
+                const r = {slept, healed: hp.hp - startHp, midway: midHp - startHp,
+                    expected: Math.min(missing, Math.ceil(missing / 2 * slept / 480 - 1e-9))};
+                hp.hp = hp.maxHp;
+                return r;
+            }
+            const heal = {long: sleepFrom(22 * 60, 41), short: sleepFrom(5 * 60 + 30, 41),
+                full: sleepFrom(22 * 60, 0), eight: Game.Items.sleepHealing(41, 8 * 60),
+                twelve: Game.Items.sleepHealing(41, 12 * 60), twenty: Game.Items.sleepHealing(41, 20 * 60)};
+
+            // The camping-spot badge: a camp site (water + tree), then a plain spot.
+            setRing(Tile.grass);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            const hint = {camp: Game.Items.campHint(Game.world.playerEid)};
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.grass();
+            hint.none = Game.Items.campHint(Game.world.playerEid);
+            Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0.6;
+            hint.storm = Game.Items.campHint(Game.world.playerEid);
+            Game.Weather.force = null;
+
+            // Sunset warning: once, in the last half hour of daylight.
+            Game.world.messages = [];
+            Game.state.sunsetWarnedDay = null;
+            Game.state.timeMinutes = Math.round(Game.Clock.sunset()) - 15;
+            Game.Controller.checkSunsetWarning();
+            Game.Controller.checkSunsetWarning();
+            const sunsetWarnings = Game.world.messages.filter(m => /sun is getting low/.test(m.text)).length;
+
+            // Underground there's nowhere to camp.
+            Game.state.area = 'dungeon';
+            Game.state.timeMinutes = 23 * 60;
+            Game.world.messages = [];
+            const dungeonUse = Game.Items.useInventoryItem(index);
+            const dungeonMsg = (Game.world.messages[Game.world.messages.length - 1] || {}).text || '';
+            Game.state.area = 'overworld';
+
+            // Picked up, it's gone from the screen for good.
+            W.saveCurrentOverworldSection();
+            W.loadOverworldSection({x: 1, y: 0});
+            W.saveCurrentOverworldSection();
+            W.loadOverworldSection({x: 0, y: 0});
+            const leftBehind = bedrolls().length;
+
+            return {startCount: start.length, near, onWalkable, awayCount, backCount, index, notice,
+                noCampUse, treeOnlyUse, camp, noSleepYet, storm, rockCamp, invFail,
+                hint, sunsetWarnings, dungeonUse, dungeonMsg, heal,
+                dayUse, dayTime, nightUse, after, dayBefore, kept, leftBehind};
+        })();
+    `);
+
+    assert(result.startCount === 1, 'the start screen should have one bedroll (got ' + result.startCount + ')');
+    assert(result.near && result.onWalkable, 'the bedroll should lie on open ground near the spawn');
+    assert(result.awayCount === 0 && result.backCount === 1, 'ground items should stay on their own screen');
+    assert(result.index >= 0, 'the bedroll should be picked up into the inventory');
+    assert(result.notice.mode === 'notice' && /Bedroll/.test(result.notice.title) && result.notice.pageCount === 1
+        && result.notice.mentionsNight && result.notice.mentionsStorm,
+        'picking up the bedroll should open one notice about sleeping at night and storms');
+    assert(!result.notice.again, 'the bedroll notice should only show the first time');
+    assert(!result.storm.noTree && result.storm.used && result.storm.kind === 'shelter',
+        'in a daytime storm, the bedroll should work next to a tree without water');
+    assert(result.storm.endedAtNight && !result.storm.sleeping, 'storm shelter should end by nightfall if the storm does not clear');
+    assert(!result.storm.rockOnly, 'storm shelter should need a tree, not a rock');
+    assert(result.rockCamp, 'at night, water and a rock should make a camp site');
+    assert(!result.dayUse && result.dayTime === 12 * 60, 'the bedroll should not work during the day');
+    assert(result.invFail.mode === 'inventory' && result.invFail.notice && /daytime/.test(result.invFail.notice.text),
+        'a failed use should keep the inventory open and show why in it');
+    assert(result.invFail.clearedOnMove, 'moving the selection should clear the inventory message');
+    assert(!result.noCampUse && !result.treeOnlyUse && result.noSleepYet,
+        'at night the bedroll should need water and a tree or rock beside the player');
+    assert(result.camp.tree && result.camp.water, 'a tree and water beside the player should make a camp site');
+    assert(result.nightUse && result.after.startedAt === 23 * 60, 'starting to sleep should not jump the clock');
+    assert(!result.after.doneEarly && result.after.midway.sleeping && result.after.midwayBetween,
+        'halfway through, the clock should be partway to dawn and still sleeping');
+    assert(result.after.doneEnd && !result.after.sleeping && result.after.phase === 'day', 'sleeping at night should end at morning');
+    assert(result.after.day === result.dayBefore + 1 && result.after.minutes < 9 * 60, 'sleeping from 23:00 should wake around dawn the next day');
+    assert(result.kept, 'the bedroll should be kept after sleeping');
+    const h = result.heal;
+    assert(h.long.healed === h.long.expected && h.short.healed === h.short.expected,
+        'sleep should heal half the missing HP per 8 hours, in proportion to the time slept (got ' + JSON.stringify(h) + ')');
+    assert(h.long.midway > 0 && h.long.midway < h.long.healed, 'health should rise during sleep, not all at the end');
+    assert(h.short.slept < h.long.slept && h.short.healed < h.long.healed, 'a short sleep should heal less than a long one');
+    assert(h.full.healed === 0, 'sleeping at full health should not overheal');
+    assert(h.eight === 21, '8 hours of sleep should heal half the missing HP, rounded up');
+    assert(h.twelve === 31 && h.twenty === 41, 'longer sleeps should keep healing (no cap), but never past full');
+    assert(result.hint.camp === 'Good camping spot!' && result.hint.none === null && /storm/.test(result.hint.storm || ''),
+        'the camping badge should show at camp sites, and at trees in a storm (got ' + JSON.stringify(result.hint) + ')');
+    assert(result.sunsetWarnings === 1, 'the sunset warning should be given once (got ' + result.sunsetWarnings + ')');
+    assert(!result.dungeonUse && /can't camp down here/.test(result.dungeonMsg), 'underground the bedroll should say to go outside');
+    assert(result.leftBehind === 0, 'a picked-up bedroll should not reappear on its screen');
+}
+
 testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
 testNamespaceAliases();
@@ -2253,6 +2464,7 @@ testCombatDamageEvent();
 testItemCreatedEvent();
 testItemTaxonomy();
 testNewItemEffects();
+testBedroll();
 testMonsterCreatedEvent();
 
 console.log('Smoke tests passed');

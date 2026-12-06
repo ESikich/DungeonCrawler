@@ -23,6 +23,13 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 - `Esc`: open menu or close inventory
 - `` ` `` (backquote): weather and date dev panel
 
+A bedroll lies near the start; picking it up shows a short welcome, and the rules below are learned from the messages when you try to use it. It has two uses, from the inventory:
+
+- **Camp at night:** standing next to water and a tree or rock (any of the 8 surrounding tiles), sleep until dawn. Health rises steadily while you sleep: 8 hours heals half the health you were missing at bedtime (rounded up). Shorter sleeps heal less and longer ones more, so long winter nights heal more.
+- **Shelter from a storm:** in the day, in rain, snow or thunder, standing next to a tree is enough; rest until the weather clears, or until nightfall at the latest.
+
+Either way the clock fast-forwards over 5 seconds and you can't act until it's done. It can't be used with an enemy in sight or underground, and you keep it after use. While you carry it, a badge in the corner tells you when you're standing in a spot where it works, and half an hour before sunset you're warned that night is coming.
+
 ## Validate
 
 ```powershell
