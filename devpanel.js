@@ -306,7 +306,7 @@
         const dt = Math.min(0.5, (now - last) / 1000);
         last = now;
         const perSecond = Number(speed.value);
-        // Open and set to Paused: hold the game's real-time daylight clock too,
+        // Open and set to Paused: hold the game's real-time clock too,
         // so a time picked here stays put while tuning the sky.
         if (Game.Clock) Game.Clock.realtimeHeld = perSecond === 0 && panel.classList.contains('open');
         if (perSecond > 0 && Game.state.current !== 'start') {

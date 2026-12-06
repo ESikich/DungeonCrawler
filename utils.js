@@ -40,7 +40,8 @@ function gridHeight(grid) {
  */
 Game.Clock = {
     MINUTES_PER_DAY: 24 * 60,
-    MINUTES_PER_TURN: 5,
+    MINUTES_PER_TURN: 5,              // outdoors
+    DUNGEON_MINUTES_PER_TURN: 1,      // underground, where the clock also runs in real time
     START: 8 * 60,
     SUNRISE_ALTITUDE: -0.833,  // degrees: the sun's upper edge on the horizon, with refraction
 
@@ -87,22 +88,63 @@ Game.Clock = {
         return ((raw % this.MINUTES_PER_DAY) + this.MINUTES_PER_DAY) % this.MINUTES_PER_DAY;
     },
 
-    advance(minutes = this.MINUTES_PER_TURN) {
+    /**
+     * Minutes one turn takes where the player is. In a forest each level is
+     * the inside of one tile of the level above, so a step there is that
+     * tile's time split across the chunk's width: crossing a level-1 chunk
+     * takes as long as one overworld step.
+     */
+    minutesPerTurn() {
+        if (Game.state.area === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
+        return this.MINUTES_PER_TURN * this.forestTimeScale();
+    },
+
+    /**
+     * How fast time runs where the player is, relative to the overworld (1).
+     * Each forest level divides it by the chunk's width, for steps and the
+     * real-time clock alike: time slows the deeper you go.
+     */
+    forestTimeScale() {
+        let scale = 1;
+        const depth = Game.Forest && Game.state.area !== 'dungeon' ? Game.Forest.depth() : 0;
+        for (let level = 1; level <= depth; level++) {
+            scale /= Game.Forest.sizeForDepth(level).width;
+        }
+        return scale;
+    },
+
+    _stepCarry: 0,   // fractions of a minute from short forest steps
+
+    advance(minutes = this.minutesPerTurn()) {
+        // The clock shows whole minutes; fractions add up until they make one.
+        this._stepCarry += minutes;
+        minutes = Math.floor(this._stepCarry + 1e-9);
+        this._stepCarry = Math.max(0, this._stepCarry - minutes);
+        if (minutes <= 0) return;
         const next = this.minutes() + minutes;
         if (next >= this.MINUTES_PER_DAY) Game.state.day = this.day() + Math.floor(next / this.MINUTES_PER_DAY);
         Game.state.timeMinutes = next % this.MINUTES_PER_DAY;
     },
 
-    // In daylight the clock also runs in real time, a game minute per real
-    // second, on top of each turn's advance. At night it moves only with turns.
+    // On top of each turn's advance the clock also runs by itself: outdoors in
+    // daylight a game minute per real second (outdoors at night it moves only
+    // with turns; in a forest, slowed by forestTimeScale), and underground at
+    // true real time, any hour.
     REALTIME_MINUTES_PER_SECOND: 1,
+    DUNGEON_MINUTES_PER_SECOND: 1 / 60,
     _realtimeCarry: 0,
     realtimeHeld: false,   // set by the dev panel while it's open with time paused
 
-    /** Run the clock for `seconds` of real time (whole minutes only; the rest carries over). */
-    tick(seconds) {
-        if (!(seconds > 0) || this.phase() !== 'day') { this._realtimeCarry = 0; return; }
-        this._realtimeCarry += seconds * this.REALTIME_MINUTES_PER_SECOND;
+    /**
+     * Run the clock for `seconds` of real time (whole minutes only; the rest
+     * carries over). Outdoors only in daylight; `underground` runs at true
+     * real time at any hour.
+     */
+    tick(seconds, underground = false) {
+        if (!(seconds > 0) || (!underground && this.phase() !== 'day')) { this._realtimeCarry = 0; return; }
+        const rate = underground ? this.DUNGEON_MINUTES_PER_SECOND
+            : this.REALTIME_MINUTES_PER_SECOND * this.forestTimeScale();
+        this._realtimeCarry += seconds * rate;
         const whole = Math.floor(this._realtimeCarry);
         if (whole > 0) {
             this._realtimeCarry -= whole;

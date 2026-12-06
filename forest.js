@@ -7,7 +7,7 @@
 Game.Forest = (function() {
     'use strict';
 
-    const MAX_DEPTH = 4;
+    const MAX_DEPTH = 3;   // time slows by each level's width (Game.Clock.forestTimeScale)
     const TRANSITION_MS = 430;
 
     function World() {

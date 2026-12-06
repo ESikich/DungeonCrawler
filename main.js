@@ -81,10 +81,10 @@ Game.Controller = (function() {
         
         // Update game state
         update() {
-            // Real-time daylight clock: only while actually playing outdoors -
-            // not on the start screen, paused, game over, in a menu (inventory,
-            // map), underground, or held by the dev panel. dt is capped so a
-            // hidden tab doesn't jump the clock when it comes back.
+            // Real-time clock: only while actually playing - not on the start
+            // screen, paused, game over, in a menu (inventory, map), or held by
+            // the dev panel. dt is capped so a hidden tab doesn't jump the
+            // clock when it comes back.
             const now = Date.now();
             const dt = lastUpdate === null ? 0 : Math.min(0.25, (now - lastUpdate) / 1000);
             lastUpdate = now;
@@ -95,8 +95,10 @@ Game.Controller = (function() {
                 if (woke) Game.Items.wakeUp(woke, Game.world.playerEid, sleep);
             } else if (Game.Clock && !Game.Clock.realtimeHeld
                 && Game.state.current === 'playing' && !Game.state.gameOver
-                && Game.state.uiMode === 'game' && Game.state.area === 'overworld') {
-                Game.Clock.tick(dt);
+                && Game.state.uiMode === 'game') {
+                // Outdoors fast and only in daylight; underground (no sky) at
+                // true real time, any hour.
+                Game.Clock.tick(dt, Game.state.area === 'dungeon');
             }
             this.checkSunsetWarning();
             messageSystem.update();
