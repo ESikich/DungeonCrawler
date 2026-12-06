@@ -1024,6 +1024,7 @@ Game.Systems = (function() {
                         Game.state.justDescended = false;
                         Game.state.turnCount++;
                         Game.Clock.advance();
+                        if (Game.Weather) Game.Weather.afterTurn();
 
                         return false; // End of full speed turn
                     } else {
@@ -1052,6 +1053,7 @@ Game.Systems = (function() {
                     Game.state.justDescended = false;
                     Game.state.turnCount++;
                     Game.Clock.advance();
+                    if (Game.Weather) Game.Weather.afterTurn();
 
                     return false;
                 }

@@ -872,11 +872,15 @@ function testCloudShadows() {
     const result = run(`
         (function() {
             const C = Game.Clouds;
+            // A fixed world, so the patch of sky measured is always the same.
+            const savedSeed = Game.world.overworldSeed;
+            Game.world.overworldSeed = 424242;
+            const th = C.threshold(0.35);
             let bounded = true, covered = 0, samples = 0, maxStep = 0;
             for (let y = 0; y < 60; y += 0.5) {
                 let prev = null;
                 for (let x = 0; x < 120; x += 0.5) {
-                    const d = C.density(x, y, 0);
+                    const d = C.density(x, y, 0, th);
                     if (!(d >= 0 && d <= 1)) bounded = false;
                     if (d > 0.05) covered++;
                     samples++;
@@ -888,13 +892,22 @@ function testCloudShadows() {
             let drifts = true;
             for (let i = 0; i < 50; i++) {
                 const x = i * 1.7, y = i * 0.9, t = 3 + i;
-                const later = C.density(x + C.SPEED_X * 10, y + C.SPEED_Y * 10, t + 10);
-                if (Math.abs(C.density(x, y, t) - later) > 1e-9) drifts = false;
+                const later = C.density(x + C.SPEED_X * 10, y + C.SPEED_Y * 10, t + 10, th);
+                if (Math.abs(C.density(x, y, t, th) - later) > 1e-9) drifts = false;
             }
             // And it actually moves: a spot's shadow changes over half a minute.
             let changes = 0;
-            for (let i = 0; i < 50; i++) if (Math.abs(C.density(i * 2, 5, 0) - C.density(i * 2, 5, 30)) > 0.1) changes++;
-            return {bounded, coverage: covered / samples, maxStep, drifts, changes};
+            for (let i = 0; i < 50; i++) if (Math.abs(C.density(i * 2, 5, 0, th) - C.density(i * 2, 5, 30, th)) > 0.1) changes++;
+            // The weather picks the cover: a share asked for is the share that's clouded.
+            const coverFor = (share) => {
+                const t = C.threshold(share);
+                let c = 0, m = 0;
+                for (let y = 1000; y < 1600; y += 3.1) for (let x = 1000; x < 1600; x += 3.1) { m++; if (C.density(x, y, 11, t) >= C.THIN * 0.5) c++; }  // inside the outline (mid-fringe)
+                return c / m;
+            };
+            const shares = [0, 0.2, 0.5, 0.8, 1].map(coverFor);
+            Game.world.overworldSeed = savedSeed;
+            return {bounded, coverage: covered / samples, maxStep, drifts, changes, shares};
         })();
     `);
 
@@ -904,6 +917,465 @@ function testCloudShadows() {
     assert(result.maxStep < 0.8, 'cloud shadow edges should have a soft fringe, not a hard cut');
     assert(result.drifts, 'cloud shadows should drift with the wind, keeping their shape');
     assert(result.changes >= 10, 'cloud shadows should visibly move over time');
+    const [none, fifth, half, most, all] = result.shares;
+    assert(none === 0 && all === 1, `no cloud at cover 0, all cloud at cover 1 (${none}, ${all})`);
+    assert(Math.abs(fifth - 0.2) < 0.1 && Math.abs(half - 0.5) < 0.1 && Math.abs(most - 0.8) < 0.1,
+        `clouds should cover the share of sky asked for (${result.shares.map(s => s.toFixed(2)).join(', ')})`);
+}
+
+function testWeatherRain() {
+    const result = run(`
+        (function() {
+            const W = Game.Weather, R = Game.Rain;
+            const savedSeed = Game.world.overworldSeed;
+            const savedDay = Game.state.day, savedTime = Game.state.timeMinutes, savedArea = Game.state.area;
+            W.force = null;
+            // Rain over 30 days on a few worlds: some, not constant, in spells.
+            let raining = 0, samples = 0, spells = 0, bounded = true, overcastWhenRaining = true, deterministic = true;
+            for (let seed = 1; seed <= 4; seed++) {
+                Game.world.overworldSeed = seed * 104729;
+                let prev = false;
+                for (let t = 0; t < 30 * 1440; t += 5) {
+                    const r = W.rain(t);
+                    if (!(r >= 0 && r <= 1)) bounded = false;
+                    if (r > 0 && W.cover(t) < 0.85) overcastWhenRaining = false;
+                    if (r > 0) raining++;
+                    if (r > 0 && !prev) spells++;
+                    prev = r > 0;
+                    samples++;
+                }
+                if (W.rain(12345) !== W.rain(12345)) deterministic = false;
+            }
+            // Clouds build before the rain: over every rain that follows a dry
+            // half day, the sky an hour before is cloudier than half a day before.
+            Game.world.overworldSeed = 104729;
+            let onsets = 0, coverEarly = 0, coverLate = 0;
+            for (let t = 720; t < 120 * 1440; t += 15) {
+                if (W.rain(t) === 0 || W.rain(t - 15) > 0) continue;
+                let dry = true;
+                for (let k = 15; k <= 720; k += 15) if (W.rain(t - k) > 0) { dry = false; break; }
+                if (!dry) continue;
+                onsets++;
+                coverEarly += W.cover(t - 720);
+                coverLate += W.cover(t - 60);
+            }
+            const buildsUp = onsets >= 5 && coverLate / onsets > coverEarly / onsets + 0.15;
+            // The ground stays wet for a while after rain stops.
+            let staysWet = null;
+            for (let t = 60; t < 30 * 1440 && staysWet === null; t += 5) {
+                if (W.rain(t - 5) > 0 && W.rain(t) === 0 && W.wetness(t - 5) > 0.5) {
+                    let dryAfter = true;
+                    for (let k = 0; k <= 600; k += 5) if (W.rain(t + k) > 0) dryAfter = false;
+                    if (!dryAfter) continue;
+                    staysWet = W.wetness(t + 30) > 0.3 && W.wetness(t + 30) < W.wetness(t - 5) && W.wetness(t + 600) < 0.05;
+                }
+            }
+
+            // The weather drives the clouds: clear sky, no cloud; rain, full cover with rain cells.
+            Game.state.day = 26; Game.state.timeMinutes = 13 * 60;
+            W.force = 0;
+            const clearSky = W.sky();
+            const clearBright = Game.Clock.brightness(W.ambient(13 * 60));
+            const clearLabel = W.label();
+            W.forceCover = 0.3;
+            const partlyLabel = W.label(), partlyCover = W.sky().cover;
+            W.forceCover = null;
+            W.force = 1;
+            const rainSky = W.sky();
+            const rainBright = Game.Clock.brightness(W.ambient(13 * 60));
+            const rainLabel = W.label();
+            W.force = 0.2;
+            const drizzleCells = W.sky().rainCells;
+            // Labels follow the cover the weather gives the clouds.
+            W.force = null;
+            let labelsMatch = true;
+            for (let t = 0; t < 5 * 1440; t += 15) {
+                const c = W.cover(t), l = W.label(t);
+                if (l === 'Clear' && c >= 0.1) labelsMatch = false;
+                if (l === 'Overcast' && c < 0.85) labelsMatch = false;
+                if (W.rain(t) > 0 && c < 0.85) labelsMatch = false;
+            }
+            // Full moon at 01:00: an overcast hides the moonlight.
+            Game.state.timeMinutes = 60;
+            W.force = 0; const clearNight = Game.Clock.brightness(W.ambient(60));
+            W.force = 1; const cloudyNight = Game.Clock.brightness(W.ambient(60));
+
+            // Rain particles: fill to the target, land as splashes / ripples, fade with the weather.
+            R.reset();
+            let rnd = 1;
+            R.random = () => { rnd = (rnd * 16807) % 2147483647; return rnd / 2147483647; };
+            const width = 800, height = 544;
+            const water = (x, y) => x < 100;
+            R.update(0, 1, width, height, () => 0, water);
+            const filled = R.drops.length === R.targetCount(1);
+            let t = 0, sawSplash = false, sawRipple = false, splashOnWaterIsRipple = true, slantEast = true;
+            for (let i = 0; i < 60; i++) {
+                t += 1 / 60;
+                R.update(t, 1, width, height, () => 0.5, water);
+                for (const s of R.splashes) {
+                    if (s.water) sawRipple = true; else sawSplash = true;
+                    if (s.water !== (s.x < 100)) splashOnWaterIsRipple = false;
+                }
+                for (const d of R.drops) { const p = R.position(d); if (p.tailX > 0) slantEast = false; }
+            }
+            for (let i = 0; i < 60; i++) { t += 1 / 60; R.update(t, 0, width, height, () => 0, water); }
+            const afterLong = R.drops.length;
+            // Light rain keeps to the rain cells (left half here); heavy rain falls everywhere.
+            const cells = (x) => x < width / 2 ? 1 : 0;
+            const leftShare = (rain) => {
+                R.reset();
+                R.update(0, rain, width, height, () => 0, water, cells);
+                return R.drops.filter(d => d.landX < width / 2).length / R.drops.length;
+            };
+            const lightLeft = leftShare(0.2), heavyLeft = leftShare(1);
+            R.random = Math.random;
+            R.reset();
+
+            // The shown sky follows the weather smoothly, and rain never shows from a bright sky.
+            W.reset();
+            W.force = 0; W.tick(0);
+            W.force = 1;
+            let rainFromBrightSky = false, maxRain = 0, rainAfterHalfSecond = null;
+            for (let i = 1; i <= 600; i++) {
+                W.tick(i / 30);
+                const c = W.sky();
+                if (c.rain > 0 && c.cover < W.RAIN_NEEDS_COVER) rainFromBrightSky = true;
+                if (i === 15) rainAfterHalfSecond = c.rain;
+                maxRain = Math.max(maxRain, c.rain);
+            }
+            W.force = 0;
+            let clearingRainFromBrightSky = false;
+            for (let i = 601; i <= 1200; i++) {
+                W.tick(i / 30);
+                const c = W.sky();
+                if (c.rain > 0 && c.cover < W.RAIN_NEEDS_COVER) clearingRainFromBrightSky = true;
+            }
+            const clearedRain = W.sky().rain, clearedOvercast = W.sky().cover;
+            W.reset();
+            // Natural weather: whenever it rains the sky is overcast.
+            W.force = null;
+            Game.world.overworldSeed = 104729;
+            let naturalRainBright = false;
+            for (let t = 0; t < 10 * 1440; t += 5) if (W.rain(t) > 0 && W.cover(t) < 0.85) naturalRainBright = true;
+
+            // Lightning: only in storms; flickers, then fades; close strikes have a bolt on screen.
+            const L = Game.Lightning;
+            L.reset();
+            let lr = 7;
+            L.random = () => { lr = (lr * 16807) % 2147483647; return lr / 2147483647; };
+            let calmStrikes = 0, stormStrikes = 0, close = 0, boltOnScreen = true, flashBounded = true;
+            L.update(0, 0, width, height);
+            for (let i = 1; i <= 60 * 600; i++) {
+                const s = L.update(i / 60, 0, width, height);
+                if (s) calmStrikes++;
+            }
+            L.reset();
+            L.update(0, 1, width, height);
+            for (let i = 1; i <= 60 * 600; i++) {
+                const now = i / 60;
+                const s = L.update(now, 1, width, height);
+                if (s) {
+                    stormStrikes++;
+                    if (s.close) {
+                        close++;
+                        if (!(s.bolt.x >= 0 && s.bolt.x <= width && s.bolt.y >= 0 && s.bolt.y <= height)) boltOnScreen = false;
+                    }
+                    if (L.flash(now) < 0.3) flashBounded = false;
+                }
+                const f = L.flash(now);
+                if (!(f >= 0 && f <= 1)) flashBounded = false;
+            }
+            L.random = Math.random;
+            L.reset();
+            W.force = 1; const storm = W.storminess();
+            W.force = 0.3; const drizzleStorm = W.storminess();
+            W.force = null;
+
+            // Fireflies shelter from the rain.
+            const F = Game.Fireflies;
+            const trees = new Array(40).fill({x: 0, y: 0});
+            const peak = (Game.Clock.sunset() + 90) % 1440;
+            const fireflyDry = F.targetCount(trees, peak, 0), fireflyWet = F.targetCount(trees, peak, 1);
+
+            W.force = null;
+            Game.world.overworldSeed = savedSeed;
+            Game.state.day = savedDay; Game.state.timeMinutes = savedTime; Game.state.area = savedArea;
+            return {
+                share: raining / samples, spellsPerDay: spells / 120, bounded, overcastWhenRaining, deterministic,
+                buildsUp, staysWet, clearSky, rainSky, clearBright, rainBright, clearLabel, rainLabel, partlyLabel, partlyCover, drizzleCells, labelsMatch,
+                clearNight, cloudyNight, filled, sawSplash, sawRipple, splashOnWaterIsRipple, slantEast,
+                afterLong, fireflyDry, fireflyWet, lightLeft, heavyLeft,
+                rainFromBrightSky, clearingRainFromBrightSky, maxRain, rainAfterHalfSecond, clearedRain, clearedOvercast,
+                naturalRainBright, calmStrikes, stormStrikes, close, boltOnScreen, flashBounded, storm, drizzleStorm
+            };
+        })();
+    `);
+
+    assert(result.bounded, 'rain intensity should stay within 0..1');
+    assert(result.deterministic, 'the weather should be the same for the same world and time');
+    assert(result.share > 0.05 && result.share < 0.25,
+        `it should rain some of the time, not most of it (raining ${(result.share * 100).toFixed(1)}%)`);
+    assert(result.spellsPerDay > 0.4 && result.spellsPerDay < 3,
+        `rain should come in spells (${result.spellsPerDay.toFixed(2)} a day)`);
+    assert(result.overcastWhenRaining, 'the sky should be overcast whenever it rains');
+    assert(result.buildsUp === true, 'the weather should build up clouds before the rain starts');
+    assert(result.staysWet === true, 'the ground should stay wet for a while after rain, then dry');
+    assert(result.clearSky.cover === 0 && result.clearSky.rainCells === 0, 'a clear day should have no clouds');
+    assert(result.rainSky.cover === 1 && result.rainSky.rainCells > 0.5 && result.rainSky.shade > result.clearSky.shade,
+        'heavy rain should close the sky with darker clouds and wide rain cells');
+    assert(result.drizzleCells > 0 && result.drizzleCells < result.rainSky.rainCells, 'a drizzle should have smaller rain cells');
+    assert(result.partlyLabel === 'Partly cloudy' && result.partlyCover === 0.3, 'the weather should set the cloud cover');
+    assert(result.labelsMatch, 'the weather label should match the cloud cover');
+    assert(result.rainBright < result.clearBright, 'rainy days should be dimmer');
+    assert(result.clearLabel === 'Clear' && result.rainLabel === 'Thunderstorm', `weather labels (${result.clearLabel}, ${result.rainLabel})`);
+    assert(result.cloudyNight < result.clearNight, 'clouds should hide the full moon');
+    assert(result.filled, 'rain should already be falling at full strength when it starts on screen');
+    assert(result.sawSplash && result.sawRipple, 'drops should splash on land and ripple on water');
+    assert(result.splashOnWaterIsRipple, 'ripples only on water, splashes only on land');
+    assert(result.slantEast, 'rain should slant east with the wind');
+    assert(result.afterLong === 0, 'rain should stop entirely once the weather clears');
+    assert(result.lightLeft > 0.75, `light rain should keep to the rain cells (${(result.lightLeft * 100).toFixed(0)}% under them)`);
+    assert(result.heavyLeft > 0.4 && result.heavyLeft < 0.6, 'heavy rain should fall everywhere');
+    assert(!result.rainFromBrightSky && !result.clearingRainFromBrightSky,
+        'rain should only show once the sky is mostly overcast, as it starts and as it clears');
+    assert(result.rainAfterHalfSecond < 0.05 && result.maxRain > 0.95, 'rain should build up gradually after the clouds');
+    assert(result.clearedRain === 0 && result.clearedOvercast < 0.05, 'the sky should clear fully after the rain');
+    assert(!result.naturalRainBright, 'natural rain should always fall from an overcast sky');
+    assert(result.calmStrikes === 0, 'no lightning without a storm');
+    assert(result.stormStrikes > 20 && result.stormStrikes < 200, `storms should flash now and then (${result.stormStrikes} in 10 minutes)`);
+    assert(result.close > 0 && result.close < result.stormStrikes, 'some strikes should be close (with a bolt), most distant');
+    assert(result.boltOnScreen, 'close strikes should hit the ground on screen');
+    assert(result.flashBounded, 'lightning flashes should be bright at the strike and stay within 0..1');
+    assert(result.storm > 0.999 && result.drizzleStorm === 0, 'thunderstorms only in heavy rain');
+    assert(result.fireflyDry > 0 && result.fireflyWet === 0, 'fireflies should shelter from the rain');
+}
+
+function testWeatherSimulation() {
+    const result = run(`
+        (function() {
+            const C = Game.Climate, S = Game.WeatherSim;
+            const savedSeed = Game.world.overworldSeed;
+            const m = () => new Array(12).fill(0);
+            const acc = {high: m(), low: m(), dew: m(), wind: m(), cloudy: m(), hours: m(), days: m(), wet: m(), precip: m(), snow: m()};
+            let dewAboveTemp = 0, rhBad = 0, snowWhenWarm = 0, rainWhenFrigid = 0, samples = 0;
+            for (const seed of [31, 977]) {
+                Game.world.overworldSeed = seed;
+                for (let day = 0; day < 2 * 365; day++) {
+                    const month = C.month(day);
+                    let hi = -1e9, lo = 1e9, wet = 0;
+                    for (let h = 0; h < 24; h++) {
+                        const w = S.compute(day * 1440 + h * 60 + 30);
+                        samples++;
+                        if (w.dew > w.temp + 1e-9) dewAboveTemp++;
+                        if (!(w.humidity >= 0 && w.humidity <= 100)) rhBad++;
+                        if (w.precip > 0.05 && w.snowShare > 0.5 && w.temp > 40) snowWhenWarm++;
+                        if (w.precip > 0.05 && w.snowShare < 0.5 && w.temp < 25) rainWhenFrigid++;
+                        hi = Math.max(hi, w.temp); lo = Math.min(lo, w.temp);
+                        acc.dew[month] += w.dew; acc.wind[month] += w.wind; acc.hours[month]++;
+                        if (w.cover >= 0.6) acc.cloudy[month]++;
+                        wet += w.precip;
+                        acc.snow[month] += w.precip * w.snowShare;
+                    }
+                    acc.high[month] += hi; acc.low[month] += lo; acc.days[month]++;
+                    acc.precip[month] += wet;
+                    if (wet >= 0.25) acc.wet[month]++;
+                }
+            }
+            const months = [];
+            const daysIn = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+            for (let i = 0; i < 12; i++) {
+                const per = daysIn[i] / acc.days[i];
+                months.push({
+                    high: acc.high[i] / acc.days[i], low: acc.low[i] / acc.days[i],
+                    dew: acc.dew[i] / acc.hours[i], wind: acc.wind[i] / acc.hours[i], cloudy: acc.cloudy[i] / acc.hours[i],
+                    wet: acc.wet[i] * per, precip: acc.precip[i] * per / 25.4, snow: acc.snow[i] * per / 25.4 * 12
+                });
+            }
+
+            // A cold front: across the end of a cycle the temperature drops,
+            // the dew point drops and the wind swings round to the northwest.
+            Game.world.overworldSeed = 31;
+            let fronts = 0, colder = 0, drier = 0, northwest = 0, pressureRises = 0;
+            for (let k = 5; k < 60; k++) {
+                const t = S.cycleStart(k);
+                const before = S.compute(t - 360), after = S.compute(t + 360);
+                fronts++;
+                // Compare at the same time of day to leave out the daily cycle.
+                const b = S.compute(t - 1440 + 0), a = S.compute(t + 1440);
+                if (a.temp < b.temp) colder++;
+                if (after.dew < before.dew) drier++;
+                if (after.windDir > 270 && after.windDir < 350) northwest++;
+                if (S.compute(t + 1440).pressure > S.compute(t).pressure) pressureRises++;
+            }
+            // The daily cycle: colder before dawn than mid-afternoon, most days.
+            let warmerAfternoons = 0;
+            for (let day = 0; day < 200; day++) {
+                if (S.compute(day * 1440 + 15 * 60).temp > S.compute(day * 1440 + 5 * 60).temp) warmerAfternoons++;
+            }
+            // Deterministic: the same world and time give the same weather.
+            const same = JSON.stringify(S.compute(123456)) === JSON.stringify(S.compute(123456));
+            Game.world.overworldSeed = savedSeed;
+            return {months, dewAboveTemp, rhBad, snowWhenWarm, rainWhenFrigid, samples,
+                fronts, colder, drier, northwest, pressureRises, warmerAfternoons, same};
+        })();
+    `);
+    const C = run('Game.Climate');
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    result.months.forEach((r, i) => {
+        const at = names[i];
+        assert(Math.abs(r.high - C.HIGH[i]) < 3, `${at} mean high ${r.high.toFixed(1)} should be near the normal ${C.HIGH[i]}`);
+        assert(Math.abs(r.low - C.LOW[i]) < 3, `${at} mean low ${r.low.toFixed(1)} should be near the normal ${C.LOW[i]}`);
+        assert(Math.abs(r.dew - C.DEW[i]) < 3.5, `${at} dew point ${r.dew.toFixed(1)} should be near the normal ${C.DEW[i]}`);
+        assert(Math.abs(r.wind - C.WIND_MPH[i]) < 1.5, `${at} wind ${r.wind.toFixed(1)} should be near the normal ${C.WIND_MPH[i]}`);
+        assert(Math.abs(r.cloudy - C.CLOUDY_SHARE[i]) < 0.12, `${at} cloudiness ${(r.cloudy * 100).toFixed(0)}% should be near ${C.CLOUDY_SHARE[i] * 100}%`);
+        assert(Math.abs(r.wet - C.WET_DAYS[i]) < 3.5, `${at} wet days ${r.wet.toFixed(1)} should be near the normal ${C.WET_DAYS[i]}`);
+        assert(r.precip > C.PRECIP_IN[i] * 0.55 && r.precip < C.PRECIP_IN[i] * 1.6,
+            `${at} precipitation ${r.precip.toFixed(2)} in should be near the normal ${C.PRECIP_IN[i]}`);
+    });
+    const snow = result.months.reduce((s, r) => s + r.snow, 0);
+    const normalSnow = C.SNOW_IN.reduce((s, v) => s + v, 0);
+    assert(snow > normalSnow * 0.5 && snow < normalSnow * 1.5, `yearly snowfall ${snow.toFixed(0)} in should be near the normal ${normalSnow}`);
+    assert(result.months[6].snow === 0, 'no snow in July');
+    assert(result.dewAboveTemp === 0, 'the dew point should never exceed the temperature');
+    assert(result.rhBad === 0, 'relative humidity should stay within 0-100%');
+    assert(result.snowWhenWarm === 0, 'no snow above 40°F');
+    assert(result.rainWhenFrigid === 0, 'no rain below 25°F');
+    assert(result.colder > result.fronts * 0.7, `the day after a cold front should be colder (${result.colder}/${result.fronts})`);
+    assert(result.drier > result.fronts * 0.7, `the air should dry out behind a cold front (${result.drier}/${result.fronts})`);
+    assert(result.northwest > result.fronts * 0.8, `the wind should turn northwest behind a cold front (${result.northwest}/${result.fronts})`);
+    assert(result.pressureRises > result.fronts * 0.8, 'pressure should rise behind a cold front');
+    assert(result.warmerAfternoons > 160, `afternoons should be warmer than dawn (${result.warmerAfternoons}/200)`);
+    assert(result.same, 'the weather should be the same for the same world and time');
+}
+
+function testSnowAndWind() {
+    const result = run(`
+        (function() {
+            const R = Game.Rain, W = Game.Weather;
+            let rnd = 3;
+            R.random = () => { rnd = (rnd * 16807) % 2147483647; return rnd / 2147483647; };
+            R.reset();
+            R.update(0, 0.6, 800, 544, () => 0, () => false, null, {snow: 1, windX: 1});
+            const allFlakes = R.drops.length > 0 && R.drops.every(d => d.flake);
+            let t = 0, splashes = 0, maxFlakeSpeed = 0, maxDropSpeed = 0;
+            for (let i = 0; i < 120; i++) { t += 1 / 60; R.update(t, 0.6, 800, 544, () => 0, () => false, null, {snow: 1, windX: 1}); splashes += R.splashes.length; }
+            for (const d of R.drops) maxFlakeSpeed = Math.max(maxFlakeSpeed, d.speed);
+            // Half and half: both kinds fall.
+            R.reset();
+            R.update(0, 0.6, 800, 544, () => 0, () => false, null, {snow: 0.5, windX: 1});
+            const mixFlakes = R.drops.filter(d => d.flake).length, mixDrops = R.drops.filter(d => !d.flake).length;
+            for (const d of R.drops) if (!d.flake) maxDropSpeed = Math.max(maxDropSpeed, d.speed);
+            // A west wind: rain slants west.
+            R.reset();
+            R.update(0, 1, 800, 544, () => 0, () => false, null, {snow: 0, windX: -1});
+            const slantsWest = R.drops.every(d => R.position(d).tailX >= 0);
+            R.random = Math.random;
+            R.reset();
+
+            // Trees: stronger wind, bigger sway; a west wind leans them west.
+            const lean = (strength, direction) => {
+                Game.Wind.strength = strength; Game.Wind.gusts = strength * 1.3; Game.Wind.direction = direction;
+                let sum = 0;
+                for (let s = 0; s < 40; s += 0.1) sum += Game.Wind.lean(3, 4, s);
+                return sum;
+            };
+            const calm = Math.abs(lean(0.3, 1)), windy = Math.abs(lean(2, 1)), westward = lean(1, -1);
+            Game.Wind.undrive();
+
+            // Gust fronts ride the wind: a north wind sends them down the screen...
+            const Wd = Game.Wind;
+            Wd.drive(0, 0, 1, 1, 1.3);
+            // A spot 10 tiles downwind (south) sees each gust 10/9 s later; one 10 tiles east doesn't.
+            let southward = true, eastSame = true;
+            for (let s = 0.2; s < 6; s += 0.37) {
+                if (Math.abs(Wd.gust(0, 10, s + 10 / Wd.GUST_SPEED) - Wd.gust(0, 0, s)) > 1e-9) southward = false;
+                if (Math.abs(Wd.gust(10, 0, s + 10 / Wd.GUST_SPEED) - Wd.gust(0, 0, s)) > 1e-3) eastSame = false;
+            }
+            southward = southward && !eastSame;
+            // ...a strong wind brings them past a spot more often than a light one...
+            const frontsPerMinute = (strength) => {
+                Wd.undrive();
+                let fronts = 0, prev = null;
+                for (let s = 0; s <= 60; s += 0.05) {
+                    Wd.drive(s, 1, 0, strength, strength * 1.3);
+                    const i = Wd.gustIndex(5, 5, s);
+                    if (prev !== null && i !== prev) fronts++;
+                    prev = i;
+                }
+                return fronts;
+            };
+            const lightFronts = frontsPerMinute(0.5), galeFronts = frontsPerMinute(2.5);
+            // ...and when the wind picks up, the gusts speed up without jumping.
+            Wd.undrive();
+            let smooth = true, before = null;
+            for (let s = 0; s <= 10; s += 1 / 60) {
+                Wd.drive(s, 1, 0, s < 5 ? 0.5 : 2.5, 1);
+                const now = Wd.travelled(0, 0, s);
+                if (before !== null && (now < before || now - before > 1)) smooth = false;
+                before = now;
+            }
+            Wd.undrive();
+
+            // Leaves: rain knocks more down and they fall faster; a west wind blows them west.
+            const L = Game.Leaves;
+            const forest = [];
+            for (let y = 0; y < 17; y++) { const row = []; for (let x = 0; x < 25; x++) row.push({special: (x + y) % 3 === 0 ? 'tree' : 'grass'}); forest.push(row); }
+            const leafRun = (rain, dirX) => {
+                let lr = 5;
+                L.random = () => { lr = (lr * 16807) % 2147483647; return lr / 2147483647; };
+                L.reset();
+                Wd.undrive();
+                let spawned = 0, seen = new Set(), drift = 0, drop = 0, samples = 0;
+                L.update(forest, 0, rain);
+                for (let i = 1; i <= 600; i++) {
+                    const s = i / 60;
+                    Wd.drive(s, dirX, 0, 1, 1.3);
+                    const before = new Map(L.list.map(l => [l, [l.x, l.y]]));
+                    L.update(forest, s, rain);
+                    for (const l of L.list) {
+                        if (!seen.has(l)) { seen.add(l); spawned++; continue; }
+                        const b = before.get(l);
+                        if (b) { drift += l.x - b[0]; drop += l.y - b[1]; samples++; }
+                    }
+                }
+                L.random = Math.random;
+                L.reset();
+                Wd.undrive();
+                return {spawned, drift: drift / samples, drop: drop / samples};
+            };
+            const dryLeaves = leafRun(0, 1), wetLeaves = leafRun(1, 1), westLeaves = leafRun(0, -1);
+
+            // Fireflies stay in when it's cold, come out on a warm dry night.
+            const F = Game.Fireflies;
+            const cold = F.shelter(0, 45), warm = F.shelter(0, 72), wet = F.shelter(0.5, 72);
+
+            // Labels for snow and fog.
+            W.force = 0.2; W.forceSnow = 1; const flurries = W.label();
+            W.force = 0.9; const heavySnow = W.label();
+            W.forceSnow = 0.5; const mix = W.label();
+            W.force = 0; W.forceSnow = null; W.forceFog = 1; const fog = W.label();
+            W.forceFog = null; W.force = null;
+            return {allFlakes, splashes, maxFlakeSpeed, maxDropSpeed, mixFlakes, mixDrops, slantsWest,
+                calm, windy, westward, cold, warm, wet, flurries, heavySnow, mix, fog,
+                southward, lightFronts, galeFronts, smooth, dryLeaves, wetLeaves, westLeaves};
+        })();
+    `);
+    assert(result.allFlakes, 'snow should fall as flakes');
+    assert(result.splashes === 0, 'snowflakes should settle without splashing');
+    assert(result.maxFlakeSpeed < result.maxDropSpeed / 3, 'snow should fall much slower than rain');
+    assert(result.mixFlakes > 0 && result.mixDrops > 0, 'a mix should have both flakes and drops');
+    assert(result.slantsWest, 'rain should slant with the wind, west in a west-blowing wind');
+    assert(result.windy > result.calm * 2, 'trees should sway more in a strong wind');
+    assert(result.westward < 0, 'trees should lean west in a wind blowing west');
+    assert(result.southward, 'gust fronts should travel with the wind (down the screen in a north wind)');
+    assert(result.galeFronts > result.lightFronts * 3, `a strong wind should bring gusts more often (${result.lightFronts} vs ${result.galeFronts} a minute)`);
+    assert(result.smooth, 'gusts should speed up smoothly when the wind picks up');
+    assert(result.wetLeaves.spawned > result.dryLeaves.spawned * 1.5, `rain should knock more leaves down (${result.dryLeaves.spawned} dry, ${result.wetLeaves.spawned} in rain)`);
+    assert(result.wetLeaves.drop > result.dryLeaves.drop * 1.5, 'wet leaves should fall faster');
+    assert(result.dryLeaves.drift > 0 && result.westLeaves.drift < 0, 'leaves should blow downwind, west in a west-blowing wind');
+    assert(result.cold === 1 && result.warm === 0 && result.wet === 1, 'fireflies should stay in when cold or wet');
+    assert(result.flurries === 'Flurries' && result.heavySnow === 'Heavy snow' && result.mix === 'Sleet' && result.fog === 'Fog',
+        `snow, mix and fog labels (${result.flurries}, ${result.heavySnow}, ${result.mix}, ${result.fog})`);
 }
 
 function testFallingLeaves() {
@@ -1489,6 +1961,9 @@ testDayNightClock();
 testMoonPhases();
 testWindSway();
 testCloudShadows();
+testWeatherRain();
+testWeatherSimulation();
+testSnowAndWind();
 testFallingLeaves();
 testFireflies();
 testForestChunks();

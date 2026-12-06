@@ -198,8 +198,14 @@ Game.HUD = (function() {
             ctx.font = '16px "Share Tech Mono", monospace';
             ctx.fillStyle = isDay ? 'rgb(255, 218, 128)' : 'rgb(142, 170, 255)';
             ctx.fillText(label, rightX, y);
-            // The moon's current phase, then the date, left of the clock.
-            const width = ctx.measureText(label).width;
+            // The temperature, the moon's current phase, then the date, left of the clock.
+            let width = ctx.measureText(label).width;
+            if (Game.Weather && Game.WeatherSim) {
+                const temp = Game.Weather.tempText();
+                ctx.fillStyle = COLORS.textDim;
+                ctx.fillText(temp, rightX - width - 12, y);
+                width += ctx.measureText(temp).width + 12;
+            }
             const moonX = rightX - width - 14;
             drawMoon(ctx, moonX, y + 8, 7, Game.Clock.moonPhase(), 1);
             ctx.fillStyle = COLORS.textDim;

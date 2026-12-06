@@ -267,11 +267,11 @@ Game.Clock = {
      * Ambient light including the moon: moonless nights are darker than the
      * base night colour, and a bright moon adds a cool silver glow.
      */
-    ambient(minutes) {
+    ambient(minutes, moonScale = 1) {
         const base = this.light(minutes);
         const dark = this.darkness(minutes);
         if (dark <= 0) return base;
-        const moon = this.moon(minutes).strength;
+        const moon = this.moon(minutes).strength * moonScale;  // clouds can hide the moon (see Game.Weather)
         const dim = 1 - this.NEW_MOON_DIM * dark;
         return base.map((c, j) => Math.min(255, Math.round(c * dim + this.MOON_GLOW[j] * moon)));
     },
@@ -329,12 +329,51 @@ Game.Clock = {
  */
 Game.Wind = {
     MAX_SHIFT: 2.2,       // pixels the canopy shifts at lean 1
-    GUST_INTERVAL: 4,     // seconds between gust fronts
-    GUST_SPEED: 9,        // tiles per second
+    GUST_INTERVAL: 4,     // seconds between gust fronts in an average wind
+    GUST_SPEED: 9,        // tiles per second the gust fronts travel in an average wind
     GUST_WIDTH: 12,       // tiles from front to tail
     IDLE_STRENGTH: 0.22,
     GUST_STRENGTH: 0.9,
     TIMING_JITTER: 0.15,  // seconds a tree may react early/late to a gust
+    // Set from the weather each frame (see drive()). strength: how hard the
+    // wind blows (1 = an average 10 mph breeze); gusts: how hard the gusts
+    // hit (1 = 10 mph gusts); direction: which way trees lean across the
+    // screen (1 east, -1 west); dirX/dirY: where the wind blows to.
+    strength: 1,
+    gusts: 1,
+    direction: 1,
+    dirX: 1,
+    dirY: 0,
+    // How far the train of gust fronts has travelled (tiles), built up frame
+    // by frame so the gusts can speed up, slow down and turn with the wind.
+    // null: not driven by the weather; the fronts run at GUST_SPEED.
+    travel: null,
+    travelSeconds: 0,
+    travelSpeed: 0,
+
+    /**
+     * Follow the weather (call once a frame): the wind blowing towards
+     * (dirX, dirY) at `strength`, with gusts of `gusts`. Gust fronts ride the
+     * wind, so a stronger wind brings them faster and more often.
+     */
+    drive(seconds, dirX, dirY, strength, gusts) {
+        const length = Math.hypot(dirX, dirY);
+        if (length > 1e-6) { this.dirX = dirX / length; this.dirY = dirY / length; }
+        this.strength = strength;
+        this.gusts = gusts;
+        // Trees sway across the screen; a wind straight up or down it shows less.
+        this.direction = (this.dirX < 0 ? -1 : 1) * Math.max(0.4, Math.min(1, Math.abs(this.dirX) * 1.5));
+        const speed = this.GUST_SPEED * clamp(strength, 0.35, 3);
+        if (this.travel === null) this.travel = seconds * this.GUST_SPEED;
+        else this.travel += this.travelSpeed * clamp(seconds - this.travelSeconds, 0, 0.25);
+        this.travelSeconds = seconds;
+        this.travelSpeed = speed;
+    },
+
+    /** Stop following the weather (back to steady eastward gusts). */
+    undrive() {
+        Object.assign(this, {strength: 1, gusts: 1, direction: 1, dirX: 1, dirY: 0, travel: null, travelSeconds: 0, travelSpeed: 0});
+    },
 
     hash(x, y, salt) {
         const n = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453;
@@ -345,10 +384,21 @@ Game.Wind = {
         return this.hash(x, y, 0) * Math.PI * 2;
     },
 
+    // How far the gust train has come by `seconds`, minus how far downwind
+    // tile (x, y) is (with a slight slant to the fronts).
+    travelled(x, y, seconds) {
+        const run = this.travel === null
+            ? seconds * this.GUST_SPEED
+            : this.travel + (seconds - this.travelSeconds) * this.travelSpeed;
+        const along = x * this.dirX + y * this.dirY;
+        const across = -x * this.dirY + y * this.dirX;
+        return run - along - across * 0.35;
+    },
+
     /** Gust strength 0-1 at tile (x, y) at `seconds` (the travelling wave itself). */
     gust(x, y, seconds) {
         const spacing = this.GUST_INTERVAL * this.GUST_SPEED;              // tiles between fronts
-        const travelled = seconds * this.GUST_SPEED - x - y * 0.35;        // slight diagonal front
+        const travelled = this.travelled(x, y, seconds);
         const sinceFront = ((travelled % spacing) + spacing) % spacing;
         if (sinceFront >= this.GUST_WIDTH) return 0;
         const s = Math.sin(Math.PI * sinceFront / this.GUST_WIDTH);
@@ -358,7 +408,7 @@ Game.Wind = {
     /** Which gust (an integer) is passing tile (x, y) at `seconds`. */
     gustIndex(x, y, seconds) {
         const spacing = this.GUST_INTERVAL * this.GUST_SPEED;
-        return Math.floor((seconds * this.GUST_SPEED - x - y * 0.35) / spacing);
+        return Math.floor(this.travelled(x, y, seconds) / spacing);
     },
 
     /** How strongly this tree feels this particular gust (a mild variation). */
@@ -373,18 +423,23 @@ Game.Wind = {
         const delay = (this.hash(x, y, 53) - 0.5) * 2 * this.TIMING_JITTER;
         const t = seconds - delay;
         const g = this.gust(x, y, t) * this.response(x, y, this.gustIndex(x, y, t));
-        return clamp(idle * this.IDLE_STRENGTH + g * this.GUST_STRENGTH, -1, 1);
+        // Calm air barely stirs the trees; strong gusts bend them hard.
+        const idleScale = Math.min(1.6, 0.35 + 0.65 * this.strength);
+        return clamp((idle * this.IDLE_STRENGTH * idleScale + g * this.GUST_STRENGTH * this.gusts) * this.direction, -1, 1);
     }
 };
 
 /**
- * Cloud shadows: cumulus-like patches drifting east with the wind.
- * density() returns 0 (clear sky) to 1 (full shadow) at a tile position and
- * time. The shape is layered noise (big lumps plus smaller billows, gently
- * warped and stretched along the wind) cut at a threshold, so outlines are
+ * Cloud shapes: cumulus-like patches drifting east with the wind. This only
+ * draws the shapes; how much of the sky is clouded, and how dark the clouds
+ * are, is up to the weather (Game.Weather.sky).
+ *
+ * The shape is layered noise (big lumps plus smaller billows, gently warped
+ * and stretched along the wind) cut at a threshold, so outlines are
  * irregular with a short soft fringe, and thick cores shade a little darker
- * than thin edges. The whole field translates with the wind, so clouds keep
- * their shape as they move.
+ * than thin edges. threshold(share) gives the cut that clouds that share of
+ * the sky. The whole field translates with the wind, so clouds keep their
+ * shape as they move, and they grow or shrink in place as the cover changes.
  */
 Game.Clouds = {
     SPEED_X: 0.8,         // tiles per second (east, with the wind)
@@ -393,10 +448,9 @@ Game.Clouds = {
     STRETCH: 1.5,         // clouds are this much longer along the wind
     OCTAVES: 4,           // more = more billowy detail on the outline
     WARP: 0.35,           // how much the shapes are twisted and torn
-    COVER: 0.6,          // noise level where cloud begins (higher = less cloud)
     EDGE: 0.05,           // fringe width in noise units (smaller = harsher edge)
     THIN: 0.7,            // shadow strength at a cloud's thin edge (cores reach 1)
-    MAX_DARKEN: 0.42,     // fraction of light a cloud removes at full sun
+    _levels: null,        // sorted sample of the noise, for threshold()
 
     hash(ix, iy) {
         // Integer hash (much cheaper than a sin hash; this runs ~100k times a rebuild).
@@ -429,17 +483,54 @@ Game.Clouds = {
         return sum / total;
     },
 
-    /** Shadow strength 0-1 at tile position (x, y) at `seconds`. */
-    density(x, y, seconds) {
+    /**
+     * The noise threshold that clouds `share` (0-1) of the sky. Measured once
+     * from a sample of the noise, so a share asked for is the share you see.
+     * At 1 the whole sky is thick cloud; at 0 there is none.
+     */
+    threshold(share) {
+        const seed = Game.world && Game.world.overworldSeed;
+        if (!this._levels || this._levelsSeed !== seed) {
+            this._levelsSeed = seed;
+            const levels = [];
+            for (let y = 0; y < 300; y += 2.3) {
+                for (let x = 0; x < 300; x += 2.3) levels.push(this.field(x, y, 0));
+            }
+            this._levels = levels.sort((a, b) => a - b);
+        }
+        const levels = this._levels;
+        // The noise stays within 0-1, so these are past every possible value.
+        const none = 1 + this.EDGE + 0.01;
+        const full = levels[0] - this.EDGE - 0.12;  // cores everywhere
+        const fullest = Math.min(full, -this.EDGE);
+        if (share <= 0) return none;
+        if (share >= 1) return fullest;
+        const q = levels[Math.min(levels.length - 1, Math.floor((1 - share) * levels.length))];
+        // Nearly overcast: close the last gaps and thicken it all smoothly.
+        const closing = clamp((share - 0.9) / 0.1, 0, 1);
+        return q + (full - q) * closing * closing;
+    },
+
+    /** Shadow strength 0-1 at tile position (x, y) at `seconds`, cut at noise `threshold`. */
+    density(x, y, seconds, threshold) {
+        return this.shape(this.field(x, y, seconds), threshold);
+    },
+
+    /** The raw cloud noise (roughly 0-1, higher = thicker) at a tile position and time. */
+    field(x, y, seconds) {
         let wx = (x - seconds * this.SPEED_X) / (this.SCALE * this.STRETCH);
         let wy = (y - seconds * this.SPEED_Y) / this.SCALE;
         // Warp the coordinates with a slower noise so outlines curl and tear.
         wx += (this.noise(wx * 0.7 + 31.3, wy * 0.7) - 0.5) * this.WARP * 2;
         wy += (this.noise(wx * 0.7, wy * 0.7 + 47.9) - 0.5) * this.WARP * 2;
-        const n = this.fbm(wx, wy);
-        if (n <= this.COVER - this.EDGE) return 0;
-        const edge = clamp((n - this.COVER + this.EDGE) / (2 * this.EDGE), 0, 1);
-        const core = clamp((n - this.COVER) / 0.12, 0, 1);
+        return this.fbm(wx, wy);
+    },
+
+    /** Shadow strength 0-1 for cloud noise `n`, with cloud where the noise passes `cover`. */
+    shape(n, cover) {
+        if (n <= cover - this.EDGE) return 0;
+        const edge = clamp((n - cover + this.EDGE) / (2 * this.EDGE), 0, 1);
+        const core = clamp((n - cover) / 0.12, 0, 1);
         return edge * edge * (3 - 2 * edge) * (this.THIN + (1 - this.THIN) * core);
     }
 };
@@ -456,8 +547,11 @@ Game.Leaves = {
     SPAWN_GUST: 0.3,      // extra chance per second at full gust
     LIFE_MIN: 2.2,        // seconds
     LIFE_MAX: 3.8,
-    BASE_DRIFT: 10,       // px/s eastward in calm air
-    GUST_DRIFT: 42,       // extra px/s at full gust
+    BASE_DRIFT: 10,       // px/s downwind in an average breeze
+    GUST_DRIFT: 42,       // extra px/s at full gust (average gusts)
+    SPAWN_RAIN: 0.12,     // extra chance per tree per second in a downpour (rain beats leaves down)
+    RAIN_FALL: 2,         // a downpour makes wet leaves fall this much faster...
+    RAIN_DRIFT: 0.4,      // ...and drift this much less
     // Deep foliage greens (darker than the grass; the leaf's ground shadow
     // keeps it readable), plus one muted olive for variety.
     COLORS: [
@@ -476,7 +570,12 @@ Game.Leaves = {
         this.lastSeconds = null;
     },
 
-    update(grid, seconds) {
+    /**
+     * Advance to `seconds`. Leaves ride Game.Wind (its strength, gusts and
+     * direction); `rain` (0-1, rain not snow) knocks more down and drags
+     * them to the ground sooner.
+     */
+    update(grid, seconds, rain = 0) {
         // New area (or first frame): start fresh.
         if (grid !== this.grid || this.lastSeconds === null) {
             this.list = [];
@@ -492,15 +591,20 @@ Game.Leaves = {
         const cols = gridWidth(grid);
         const rows = gridHeight(grid);
 
+        const wind = Game.Wind;
+        const heavy = 1 - this.RAIN_DRIFT * rain;
         for (let i = this.list.length - 1; i >= 0; i--) {
             const leaf = this.list[i];
             leaf.age += dt;
-            const gust = Game.Wind.gust(leaf.x / T, leaf.y / T, seconds);
-            const targetVx = this.BASE_DRIFT + gust * this.GUST_DRIFT;
-            leaf.vx += (targetVx - leaf.vx) * Math.min(1, dt * 1.5);
+            // Blown downwind: a steady drift plus a push from each passing gust.
+            const gust = wind.gust(leaf.x / T, leaf.y / T, seconds);
+            const speed = (this.BASE_DRIFT * wind.strength + gust * this.GUST_DRIFT * wind.gusts) * heavy;
+            const ease = Math.min(1, dt * 1.5);
+            leaf.vx += (speed * wind.dirX - leaf.vx) * ease;
+            leaf.vy = (leaf.vy || 0) + (speed * wind.dirY - (leaf.vy || 0)) * ease;
             leaf.x += (leaf.vx + Math.sin(seconds * 5 + leaf.phase) * 9) * dt;
-            leaf.y += (leaf.fall + Math.cos(seconds * 3.7 + leaf.phase) * 5) * dt;
-            if (leaf.age >= leaf.life || leaf.x > cols * T + 8 || leaf.y > rows * T + 8) {
+            leaf.y += (leaf.vy + leaf.fall * (1 + this.RAIN_FALL * rain) + Math.cos(seconds * 3.7 + leaf.phase) * 5) * dt;
+            if (leaf.age >= leaf.life || leaf.x > cols * T + 8 || leaf.x < -8 || leaf.y > rows * T + 8 || leaf.y < -8) {
                 this.list.splice(i, 1);
             }
         }
@@ -509,15 +613,17 @@ Game.Leaves = {
             for (let x = 0; x < cols; x++) {
                 if (this.list.length >= this.MAX) return;
                 if (grid[y][x].special !== 'tree') continue;
-                const rate = this.SPAWN_IDLE + this.SPAWN_GUST * Game.Wind.gust(x, y, seconds);
+                const rate = this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain;
                 if (this.random() >= rate * dt) continue;
                 this.list.push({
                     x: (x + 0.2 + this.random() * 0.6) * T,
                     y: (y + 0.1 + this.random() * 0.4) * T,
-                    vx: this.BASE_DRIFT,
+                    vx: this.BASE_DRIFT * wind.strength * wind.dirX * heavy,
+                    vy: this.BASE_DRIFT * wind.strength * wind.dirY * heavy,
                     fall: 6 + this.random() * 8,
                     age: 0,
-                    life: this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN),
+                    // Rain brings them down sooner.
+                    life: (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain),
                     phase: this.random() * Math.PI * 2,
                     color: this.COLORS[Math.floor(this.random() * this.COLORS.length)]
                 });
@@ -604,11 +710,17 @@ Game.Fireflies = {
         return trees;
     },
 
-    targetCount(trees, minutes) {
-        return Math.min(this.MAX, Math.round(trees.length * this.PER_TREE * this.activity(minutes)));
+    /** How many should be out; `shelter` (0-1) is the share kept in by rain or cold. */
+    targetCount(trees, minutes, shelter = 0) {
+        return Math.min(this.MAX, Math.round(trees.length * this.PER_TREE * this.activity(minutes) * clamp(1 - shelter, 0, 1)));
     },
 
-    update(grid, seconds, minutes) {
+    /** Shelter from the weather: even a drizzle keeps most in; they don't fly below about 55°F. */
+    shelter(rain, tempF) {
+        return Math.max(clamp(rain * 4, 0, 1), clamp((62 - tempF) / 8, 0, 1));
+    },
+
+    update(grid, seconds, minutes, shelter = 0) {
         if (grid !== this.grid || this.lastSeconds === null) {
             // New screen: it's already been dark here, so the fireflies are
             // already out. Fill to the full population at once, at staggered
@@ -617,7 +729,7 @@ Game.Fireflies = {
             this.grid = grid;
             this.lastSeconds = seconds;
             const trees = this.treesIn(grid);
-            const target = this.targetCount(trees, minutes);
+            const target = this.targetCount(trees, minutes, shelter);
             for (let i = 0; i < target; i++) {
                 const f = this.spawn(grid, trees);
                 if (!f) break;
@@ -654,7 +766,7 @@ Game.Fireflies = {
 
         // Keep the population in step with the darkness and the trees nearby.
         const trees = this.treesIn(grid);
-        const target = this.targetCount(trees, minutes);
+        const target = this.targetCount(trees, minutes, shelter);
         // Too many (dawn coming): let the extras fade out soon.
         let excess = this.list.length - target;
         for (let i = 0; i < this.list.length && excess > 0; i++) {

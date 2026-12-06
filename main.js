@@ -253,6 +253,7 @@ Game.Controller = (function() {
         initGame() {
             ecs.reset();
             Game.world.reset();
+            if (Game.Weather) Game.Weather.reset();
             Game.state.current = 'playing';
             Game.state.uiMode = 'game';
             Game.state.turnCount = 0;
