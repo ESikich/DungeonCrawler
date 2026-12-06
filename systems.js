@@ -723,6 +723,7 @@ Game.Systems = (function() {
                 }
 
                 generateOverworldSection(section);
+                matchOverworldSeams(section);
                 Game.world.overworldSections[key] = this.cloneGrid(Game.world.dungeonGrid);
                 this.syncCurrentSectionDungeonEntrance();
             },

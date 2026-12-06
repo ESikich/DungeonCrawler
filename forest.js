@@ -98,6 +98,7 @@ Game.Forest = (function() {
                 floor: Game.state.floor
             };
             generateOverworldSection({x: sx, y: sy});
+            matchOverworldSeams({x: sx, y: sy});
             Game.world.overworldSections[key] = World().cloneGrid(Game.world.dungeonGrid);
             Game.world.dungeonGrid = saved.grid;
             Game.world.rooms = saved.rooms;

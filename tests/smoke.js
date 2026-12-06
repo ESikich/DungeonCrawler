@@ -251,7 +251,11 @@ function testOverworldMapToggle() {
             Game.Controller.handleMapToggle();
             const openedInOverworld = Game.state.uiMode === 'map';
             const savedCurrentSection = !!Game.world.overworldSections[overworldSectionKey(Game.world.overworldSection)];
+            // Stand-in screens to pan across (put back below, so later tests
+            // don't walk into copies of this one).
+            const realSections = {};
             for (let sx = 1; sx <= 7; sx++) {
+                realSections[sx + ',0'] = Game.world.overworldSections[sx + ',0'];
                 Game.world.overworldSections[sx + ',0'] = Game.Systems.World.cloneGrid(Game.world.dungeonGrid);
             }
             Game.Controller.handleMapPan(1, 0);
@@ -266,6 +270,10 @@ function testOverworldMapToggle() {
 
             Game.Controller.handleMapToggle();
             const closed = Game.state.uiMode === 'game';
+            for (const key of Object.keys(realSections)) {
+                if (realSections[key]) Game.world.overworldSections[key] = realSections[key];
+                else delete Game.world.overworldSections[key];
+            }
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
@@ -1593,6 +1601,69 @@ function testFireflies() {
     assert(a.oneAm === 0 && a.preDawn === 0 && a.dawn === 0, 'fireflies should be gone five hours after sunset and absent at dawn');
 }
 
+function testScreenSeams() {
+    const result = run(`
+        (function() {
+            const saved = {
+                seed: Game.world.overworldSeed, sections: Game.world.overworldSections, edges: Game.world.overworldEdges,
+                grid: Game.world.dungeonGrid, section: Game.world.overworldSection, area: Game.state.area,
+                dungeons: Game.world.dungeons, rooms: Game.world.rooms
+            };
+            const blocked = (t) => t.special === 'tree' || t.special === 'rock';
+            const around = [];
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) around.push({x: -2 + dx, y: -1 + dy}); // land near the start (far out is ocean)
+            const visit = (order) => {
+                Game.world.overworldSections = {};
+                Game.world.overworldEdges = {};
+                Game.world.dungeons = {};
+                const grids = {};
+                for (const s of order) {
+                    Game.Systems.World.loadOverworldSection(s);
+                    grids[s.x + ',' + s.y] = Game.world.dungeonGrid;
+                }
+                return grids;
+            };
+            let mismatches = 0, pairs = 0, matchedBlocked = 0, sameEitherOrder = true;
+            for (const seed of [11, 2024, 98765, 4242424]) {
+                Game.world.overworldSeed = seed;
+                const a = visit(around);
+                const b = visit(around.slice().reverse());
+                for (const key of Object.keys(a)) {
+                    const flat = (g) => g.map(r => r.map(t => t.special || '.').join('')).join('/');
+                    if (flat(a[key]) !== flat(b[key])) sameEitherOrder = false;
+                }
+                const W = Game.config.DUNGEON_WIDTH, H = Game.config.DUNGEON_HEIGHT;
+                for (const s of around) {
+                    const g = a[s.x + ',' + s.y];
+                    const right = a[(s.x + 1) + ',' + s.y], below = a[s.x + ',' + (s.y + 1)];
+                    if (right) for (let y = 0; y < H; y++) {
+                        pairs++;
+                        if (blocked(g[y][W - 1]) !== blocked(right[y][0])) mismatches++;
+                        else if (blocked(g[y][W - 1])) matchedBlocked++;
+                    }
+                    if (below) for (let x = 0; x < W; x++) {
+                        pairs++;
+                        if (blocked(g[H - 1][x]) !== blocked(below[0][x])) mismatches++;
+                        else if (blocked(g[H - 1][x])) matchedBlocked++;
+                    }
+                }
+            }
+            Game.world.overworldSeed = saved.seed; Game.world.overworldSections = saved.sections; Game.world.overworldEdges = saved.edges;
+            Game.world.dungeonGrid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
+            Game.world.dungeons = saved.dungeons; Game.world.rooms = saved.rooms;
+            return {mismatches, pairs, matchedBlocked, sameEitherOrder,
+                outcomes: [seamOutcome('tree', 'open', 0.1), seamOutcome('open', 'tree', 0.1), seamOutcome('tree', 'open', 0.9),
+                    seamOutcome('open', 'rock', 0.9), seamOutcome('tree', 'fixed', 0.1), seamOutcome('rock', 'tree', 0.5)]};
+        })();
+    `);
+    assert(result.pairs > 0 && result.mismatches === 0,
+        `facing tiles across a screen edge should both be blocked or both open (${result.mismatches} of ${result.pairs} disagree)`);
+    assert(result.matchedBlocked > 0, 'trees and rocks should still reach screen edges, matched on both sides');
+    assert(result.sameEitherOrder, 'screens should come out the same whichever neighbour is visited first');
+    assert(JSON.stringify(result.outcomes) === JSON.stringify(['tree', 'tree', 'open', 'open', 'open', 'rock']),
+        `a lone tree or rock at a seam should be matched or cleared, and cleared when facing water (got ${result.outcomes})`);
+}
+
 function testForestChunks() {
     const result = run(`
         (function() {
@@ -2032,10 +2103,14 @@ function testFallFoliage() {
             };
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const W = Game.config.DUNGEON_WIDTH;
-            for (let y = 0; y < Game.world.dungeonGrid.length; y++) Game.world.dungeonGrid[y][W - 1] = Tile.grass();
+            // Cross where the right edge is open land: its seam partner is open too.
+            let crossY = -1;
+            for (let y = 1; y < Game.world.dungeonGrid.length - 1 && crossY < 0; y++) {
+                if (seamKind(Game.world.dungeonGrid[y][W - 1]) === 'open') crossY = y;
+            }
             const before = genesOf(Game.world.dungeonGrid);
-            p.x = W - 1; p.y = 5;
-            Game.Systems.Movement.handleMove(Game.world.playerEid, W, 5);
+            p.x = W - 1; p.y = crossY;
+            Game.Systems.Movement.handleMove(Game.world.playerEid, W, crossY);
             const slide = Game.world.overworldTransition;
             const slideOk = !!slide && slide.fromGrid.place && slide.toGrid.place &&
                 JSON.stringify(genesOf(slide.fromGrid)) === JSON.stringify(before) &&
@@ -2172,6 +2247,7 @@ testSnowAndWind();
 testFallingLeaves();
 testFireflies();
 testForestChunks();
+testScreenSeams();
 testFallFoliage();
 testCombatDamageEvent();
 testItemCreatedEvent();

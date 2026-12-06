@@ -40,6 +40,7 @@ const Game = {
         dungeonGrid: [],
         overworldGrid: [],
         overworldSections: {},
+        overworldEdges: {},     // each screen's natural border, for matching seams
         overworldSection: { x: 0, y: 0 },
         overworldTransition: null,
         overworldSeed: 0,
@@ -59,6 +60,7 @@ const Game = {
             this.dungeonGrid = [];
             this.overworldGrid = [];
             this.overworldSections = {};
+            this.overworldEdges = {};
             this.overworldSection = { x: 0, y: 0 };
             this.overworldTransition = null;
             this.overworldSeed = Math.floor(Math.random() * 1000000000);

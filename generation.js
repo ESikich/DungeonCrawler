@@ -1280,6 +1280,117 @@ function paintOcean(section) {
     }
 }
 
+// --- Screen seams ---
+// Two screens meet along a seam: each border tile faces one on the next
+// screen. Those pairs must agree, so stepping across never lands you in a
+// tree or rock you couldn't see: both blocked (tree or rock) or both open.
+// Where only one side is blocked, the seam either adds a match on the other
+// side or clears it, decided by the pair's place in the world, so both
+// screens reach the same answer whichever is generated first. Water, bridges
+// and entrances are never changed (a tree or rock facing one is cleared), and
+// corner tiles are always cleared, so the two seams through a corner agree.
+const SEAM_ADD_CHANCE = 0.5;
+
+/** A border tile, for the seam: 'tree', 'rock', 'open' (plain land) or 'fixed'. */
+function seamKind(tile) {
+    if (!tile) return 'fixed';
+    if (tile.special === 'tree') return 'tree';
+    if (tile.special === 'rock') return 'rock';
+    if (tile.walkable && (!tile.special || tile.special === 'grass' || tile.special === 'sand')) return 'open';
+    return 'fixed';
+}
+
+function readSeamEdges(grid) {
+    const w = gridWidth(grid), h = gridHeight(grid);
+    const edges = {left: [], right: [], top: [], bottom: []};
+    for (let y = 0; y < h; y++) {
+        edges.left.push(seamKind(grid[y][0]));
+        edges.right.push(seamKind(grid[y][w - 1]));
+    }
+    for (let x = 0; x < w; x++) {
+        edges.top.push(seamKind(grid[0][x]));
+        edges.bottom.push(seamKind(grid[h - 1][x]));
+    }
+    return edges;
+}
+
+/**
+ * A screen's border as generated, before its seams were matched. Screens not
+ * visited yet are generated in the background (generation follows the seed,
+ * so it's the same screen the player will find), leaving the live world as it was.
+ */
+/** Key for a screen's recorded border (the seed too, so a new world never reuses one). */
+function seamEdgesKey(section) {
+    return (Game.world.overworldSeed || 1) + ':' + overworldSectionKey(section);
+}
+
+function naturalSeamEdges(section) {
+    const key = seamEdgesKey(section);
+    if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
+    if (Game.world.overworldEdges[key]) return Game.world.overworldEdges[key];
+
+    const saved = {
+        area: Game.state.area, floor: Game.state.floor,
+        grid: Game.world.dungeonGrid, rooms: Game.world.rooms, stairsPos: Game.world.stairsPos,
+        section: Game.world.overworldSection, dungeons: Object.assign({}, Game.world.dungeons)
+    };
+    generateOverworldSection(section);
+    const edges = readSeamEdges(Game.world.dungeonGrid);
+    Game.state.area = saved.area; Game.state.floor = saved.floor;
+    Game.world.dungeonGrid = saved.grid; Game.world.rooms = saved.rooms; Game.world.stairsPos = saved.stairsPos;
+    Game.world.overworldSection = saved.section; Game.world.dungeons = saved.dungeons;
+
+    Game.world.overworldEdges[key] = edges;
+    return edges;
+}
+
+/** What a border tile becomes, facing `theirs` across the seam (u: the pair's 0-1 roll). */
+function seamOutcome(mine, theirs, u) {
+    const mineBlocked = mine === 'tree' || mine === 'rock';
+    const theirsBlocked = theirs === 'tree' || theirs === 'rock';
+    if (mineBlocked === theirsBlocked) return mine;                // already agree
+    if (mine === 'fixed' || theirs === 'fixed') return mineBlocked ? 'open' : mine;
+    if (u < SEAM_ADD_CHANCE) return mineBlocked ? mine : theirs;   // add the match
+    return mineBlocked ? 'open' : mine;                            // clear it
+}
+
+/**
+ * Match the live grid's borders (screen `section`, just generated) to its
+ * neighbours'. Records this screen's natural border first.
+ */
+function matchOverworldSeams(section) {
+    const grid = Game.world.dungeonGrid;
+    const w = gridWidth(grid), h = gridHeight(grid);
+    if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
+    const natural = readSeamEdges(grid);
+    Game.world.overworldEdges[seamEdgesKey(section)] = natural;
+
+    const set = (x, y, kind) => {
+        if (seamKind(grid[y][x]) === kind) return;
+        grid[y][x] = kind === 'tree' ? Tile.tree() : kind === 'rock' ? Tile.rock() : Tile.grass();
+    };
+    const sx = section.x, sy = section.y;
+    const left = naturalSeamEdges({x: sx - 1, y: sy}), right = naturalSeamEdges({x: sx + 1, y: sy});
+    const top = naturalSeamEdges({x: sx, y: sy - 1}), bottom = naturalSeamEdges({x: sx, y: sy + 1});
+    // Each pair's roll comes from the world position of the seam itself.
+    const rollX = (worldX, worldY) => seededUnit(worldX, worldY, 911);
+    const rollY = (worldX, worldY) => seededUnit(worldX, worldY, 913);
+    for (let y = 1; y < h - 1; y++) {
+        const wy = overworldWorldY(section, y);
+        set(0, y, seamOutcome(natural.left[y], left.right[y], rollX(overworldWorldX(section, 0), wy)));
+        set(w - 1, y, seamOutcome(natural.right[y], right.left[y], rollX(overworldWorldX({x: sx + 1, y: sy}, 0), wy)));
+    }
+    for (let x = 1; x < w - 1; x++) {
+        const wx = overworldWorldX(section, x);
+        set(x, 0, seamOutcome(natural.top[x], top.bottom[x], rollY(wx, overworldWorldY(section, 0))));
+        set(x, h - 1, seamOutcome(natural.bottom[x], bottom.top[x], rollY(wx, overworldWorldY({x: sx, y: sy + 1}, 0))));
+    }
+    for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
+        const kind = seamKind(grid[y][x]);
+        if (kind === 'tree' || kind === 'rock') set(x, y, 'open');
+    }
+}
+
 function generateOverworldSection(section) {
     Game.state.area = 'overworld';
     Game.state.floor = 0;
@@ -1443,6 +1554,7 @@ function generateOverworld() {
         // The start is cut off (e.g. an island in a lake): reroll the world.
         Game.world.overworldSeed = Math.floor(Math.random() * 1000000000);
         Game.world.overworldSections = {};
+        Game.world.overworldEdges = {};
         Game.world.dungeons = {};
         Game.world.forestSections = {};
         Game.world.forestPath = [];
@@ -1462,6 +1574,7 @@ function generateStartSection() {
     }
     applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
     rememberDungeonEntrance(section, entrance);
+    matchOverworldSeams(section);
 
     Game.world.dungeonEntrancePos = entrance;
     Game.world.overworldReturnPos = { x: entrance.x, y: entrance.y + 1 };
