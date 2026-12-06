@@ -194,10 +194,11 @@ Game.Perf = (function() {
     }
 
     // --- Benchmark scenes ---
-    const START_DATE = Date.UTC(2020, 8, 6);   // game day 0 (see devpanel.js)
     function dayOf(month, day) {
-        // The first such date on or after game day 0.
-        let year = 2020;
+        // The first such date on or after game day 0 (read here: astro.js loads after this file).
+        const START = Game.Astro.START_DATE;
+        const START_DATE = Date.UTC(START.year, START.month - 1, START.day);
+        let year = START.year;
         let d = Math.round((Date.UTC(year, month - 1, day) - START_DATE) / 86400000);
         if (d < 0) d = Math.round((Date.UTC(year + 1, month - 1, day) - START_DATE) / 86400000);
         return d;

@@ -34,8 +34,8 @@ function gridHeight(grid) {
 }
 
 /**
- * In-game clock on a real calendar: local time in Minneapolis from Sunday,
- * September 6, 2020 (see Game.Astro). Each turn advances time; the sun, the
+ * In-game clock on a real calendar: local time in Minneapolis from Friday,
+ * September 6, 2019 (see Game.Astro). Each turn advances time; the sun, the
  * moon and the light outdoors follow the real sky for that date and time.
  */
 Game.Clock = {
@@ -246,7 +246,7 @@ Game.Clock = {
         return hh + ':' + mm;
     },
 
-    /** Today's date, e.g. "Sun Sep 6, 2020". */
+    /** Today's date, e.g. "Fri Sep 6, 2019". */
     dateText() {
         const d = Game.Astro.date(this.day());
         const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

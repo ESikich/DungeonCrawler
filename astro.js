@@ -8,7 +8,7 @@
  */
 Game.Astro = (function() {
     const LOCATION = {name: 'Minneapolis', lat: 44.9778, lng: -93.2650};
-    const START_DATE = {year: 2020, month: 9, day: 6};   // Sunday, September 6, 2020
+    const START_DATE = {year: 2019, month: 9, day: 6};   // Friday, September 6, 2019
     const UTC_OFFSET = -6;                               // US Central standard time; daylight time adds an hour
 
     const rad = Math.PI / 180;

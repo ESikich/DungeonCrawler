@@ -19,7 +19,7 @@
 
     const W = () => Game.Weather;
     const S = () => Game.WeatherSim;
-    const START = Date.UTC(2020, 8, 6);   // game day 0 (Game.Astro START_DATE)
+    const START = Date.UTC(Game.Astro.START_DATE.year, Game.Astro.START_DATE.month - 1, Game.Astro.START_DATE.day);   // game day 0
     const DAY = 1440;
 
     // --- Time helpers ---

@@ -670,32 +670,32 @@ function testMoonPhases() {
             const savedTime = Game.state.timeMinutes, savedDay = Game.state.day;
             const at = (day, minutes) => { Game.state.day = day; Game.state.timeMinutes = minutes; };
             const moonAt = (day, minutes) => { at(day, minutes); return C.moon(minutes).strength; };
-            // Real 2020 dates: day 0 = Sep 6 (waning gibbous), last quarter Sep 10,
-            // new moon Sep 17, first quarter Sep 23, full moon Oct 1.
+            // Real 2019 dates: day 0 = Sep 6 (first quarter), waxing gibbous Sep 9,
+            // full moon Sep 13, last quarter Sep 21, new moon Sep 28.
             const name = (day) => { at(day, 22 * 60); return C.moonPhaseName(); };
             const r = {
-                names: [0, 4, 11, 17, 25].map(name).join(','),
+                names: [0, 3, 7, 15, 22].map(name).join(','),
                 startFraction: (at(0, 22 * 60), C.moonIllumination()),
                 advances: (at(0, 22 * 60), C.moonPhase()) < (at(1, 22 * 60), C.moonPhase()),
-                fullNight: moonAt(26, 60),
-                newMax: Math.max(moonAt(11, 23 * 60), moonAt(12, 60), moonAt(12, 3 * 60)),
-                firstQEvening: moonAt(17, 21 * 60 + 30), firstQLate: moonAt(18, 3 * 60),
-                lastQEvening: moonAt(4, 21 * 60 + 30), lastQLate: moonAt(5, 4 * 60),
-                fullAmbient: (at(26, 60), C.brightness(C.ambient(60))),
-                newAmbient: (at(12, 60), C.brightness(C.ambient(60))),
-                noonAmbientSame: (at(26, 13 * 60), JSON.stringify(C.ambient(13 * 60)) === JSON.stringify(C.light(13 * 60))),
-                noonSource: (at(26, 13 * 60), C.shadowLight(13 * 60).source),
-                fullShadow: (at(26, 60), C.shadowLight(60)),
-                newShadow: (at(12, 60), C.shadowLight(60).strength)
+                fullNight: moonAt(8, 60),
+                newMax: Math.max(moonAt(21, 23 * 60), moonAt(22, 60), moonAt(22, 3 * 60)),
+                firstQEvening: moonAt(0, 21 * 60 + 30), firstQLate: moonAt(1, 3 * 60),
+                lastQEvening: moonAt(15, 21 * 60 + 30), lastQLate: moonAt(16, 4 * 60),
+                fullAmbient: (at(8, 60), C.brightness(C.ambient(60))),
+                newAmbient: (at(22, 60), C.brightness(C.ambient(60))),
+                noonAmbientSame: (at(8, 13 * 60), JSON.stringify(C.ambient(13 * 60)) === JSON.stringify(C.light(13 * 60))),
+                noonSource: (at(8, 13 * 60), C.shadowLight(13 * 60).source),
+                fullShadow: (at(8, 60), C.shadowLight(60)),
+                newShadow: (at(22, 60), C.shadowLight(60).strength)
             };
             Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
             return r;
         })();
     `);
 
-    assert(result.names === 'Waning gibbous,Last quarter,New moon,First quarter,Full moon',
-        `moon phases should follow the real 2020 calendar (got ${result.names})`);
-    assert(result.startFraction > 0.7 && result.startFraction < 0.9, 'the moon was about 80% lit on Sep 6, 2020');
+    assert(result.names === 'First quarter,Waxing gibbous,Full moon,Last quarter,New moon',
+        `moon phases should follow the real 2019 calendar (got ${result.names})`);
+    assert(result.startFraction > 0.5 && result.startFraction < 0.7, `the moon was about 60% lit on the night of Sep 6, 2019 (got ${result.startFraction})`);
     assert(result.advances, 'the phase should advance from night to night');
     assert(result.fullNight > 0.8, 'a full moon should light the night strongly');
     assert(result.newMax === 0, 'a new moon should give no light');
@@ -770,11 +770,11 @@ function testDayNightClock() {
             Game.world.forestPath = savedPath; C._stepCarry = 0;
             Game.state.area = savedArea;
 
-            // The real calendar: daylight saving ends Nov 1, 2020; solstices.
+            // The real calendar: daylight saving ends Nov 3, 2019; solstices.
             const solarOn = (day) => { at(day, 12 * 60); return C.solarDay(); };
-            const nov1 = solarOn(56), dec21 = solarOn(106), jun20 = solarOn(287);
+            const nov3 = solarOn(58), dec21 = solarOn(106), jun20 = solarOn(288);
             // Every season: brighter toward noon, darker after it, no jumps.
-            const seasonsSmooth = [56, 106, 196, 287].every(day => {
+            const seasonsSmooth = [58, 106, 196, 288].every(day => {
                 at(day, 12 * 60);
                 const noonM = C.solarDay().noon;
                 const Bs = (m) => C.brightness(C.light(m));
@@ -836,13 +836,13 @@ function testDayNightClock() {
             Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
             return {realtime, dungeonTurn, outdoorTurn, forestAlmost, forestCrossed, forest2Step, width1,
                 forestTickAlmost, forestTick, forest2Scale, shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
-                beforeSunset, afterSunset, wrapped, nextDate, nextDay, nov1, dec21, jun20, dec21Date, seasonsSmooth, winterNoon};
+                beforeSunset, afterSunset, wrapped, nextDate, nextDay, nov3, dec21, jun20, dec21Date, seasonsSmooth, winterNoon};
         })();
     `);
 
     const hm = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
     assert(result.startText === '08:00' && result.startPhase === 'day', 'clock should start at 08:00 during the day');
-    assert(result.startDate === 'Sun Sep 6, 2020', `the game should start on Sun Sep 6, 2020 (got ${result.startDate})`);
+    assert(result.startDate === 'Fri Sep 6, 2019', `the game should start on Fri Sep 6, 2019 (got ${result.startDate})`);
     assert(result.turnAdvanced && result.afterTurn === 8 * 60 + 5, 'each turn should advance the clock 5 minutes');
     const rt = result.realtime;
     assert(rt.tickPartial === 600 && rt.tickWhole === 601 && rt.tickMore === 604,
@@ -858,13 +858,13 @@ function testDayNightClock() {
     assert(Math.abs(result.forest2Scale - 1 / result.width1 / 13) < 1e-12, 'time should slow again at forest level 2');
     assert(result.dungeonTurn === 1 && result.outdoorTurn === 5, `a turn should take 1 minute underground and 5 outdoors (got ${result.dungeonTurn}, ${result.outdoorTurn})`);
     const sol = result.solar;
-    assert(sol.sunrise > 6 * 60 + 35 && sol.sunrise < 6 * 60 + 50, `Minneapolis sunrise on Sep 6, 2020 is about 6:41 (got ${hm(sol.sunrise)})`);
-    assert(sol.sunset > 19 * 60 + 35 && sol.sunset < 19 * 60 + 50, `Minneapolis sunset on Sep 6, 2020 is about 7:43pm (got ${hm(sol.sunset)})`);
+    assert(sol.sunrise > 6 * 60 + 35 && sol.sunrise < 6 * 60 + 50, `Minneapolis sunrise on Sep 6, 2019 is about 6:41 (got ${hm(sol.sunrise)})`);
+    assert(sol.sunset > 19 * 60 + 35 && sol.sunset < 19 * 60 + 50, `Minneapolis sunset on Sep 6, 2019 is about 7:43pm (got ${hm(sol.sunset)})`);
     assert(sol.noon > 13 * 60 + 5 && sol.noon < 13 * 60 + 20, `solar noon should be about 13:12 in daylight time (got ${hm(sol.noon)})`);
     assert(result.beforeSunset === 'day' && result.afterSunset === 'night', 'night should begin at sunset');
-    assert(result.wrapped === '00:00' && result.nextDay === 1 && result.nextDate === 'Mon Sep 7, 2020', 'midnight should roll over to the next date');
-    assert(result.nov1.noon > 11 * 60 + 50 && result.nov1.noon < 12 * 60 + 5, `daylight saving should end on Nov 1, 2020 (noon ${hm(result.nov1.noon)})`);
-    assert(result.dec21Date === 'Mon Dec 21, 2020', `the calendar should run on (got ${result.dec21Date})`);
+    assert(result.wrapped === '00:00' && result.nextDay === 1 && result.nextDate === 'Sat Sep 7, 2019', 'midnight should roll over to the next date');
+    assert(result.nov3.noon > 11 * 60 + 50 && result.nov3.noon < 12 * 60 + 5, `daylight saving should end on Nov 3, 2019 (noon ${hm(result.nov3.noon)})`);
+    assert(result.dec21Date === 'Sat Dec 21, 2019', `the calendar should run on (got ${result.dec21Date})`);
     assert(result.dec21.sunset > 16 * 60 + 25 && result.dec21.sunset < 16 * 60 + 40, `winter solstice sunset is about 4:32pm (got ${hm(result.dec21.sunset)})`);
     assert(result.jun20.sunset > 20 * 60 + 55 && result.jun20.sunset < 21 * 60 + 10, `summer solstice sunset is about 9:03pm (got ${hm(result.jun20.sunset)})`);
     assert(result.seasonsSmooth, 'lighting should rise to noon and fall after it, without jumps, in every season');
