@@ -203,6 +203,15 @@ Game.Clock = {
         return this.day() * this.MINUTES_PER_DAY + this.minutes();
     },
 
+    /**
+     * totalMinutes() with the fractions still building up toward the next
+     * whole minute, so it rises smoothly while the clock runs by itself.
+     * For things that move with game time, like the clouds.
+     */
+    preciseMinutes() {
+        return this.totalMinutes() + this._realtimeCarry + this._stepCarry;
+    },
+
     isSleeping() {
         return !!Game.state.sleep;
     },

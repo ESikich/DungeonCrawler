@@ -830,18 +830,35 @@ Game.Renderer = (function() {
     let rainCells = null;
     let rainCellsOn = false;
 
-    // The clouds ride the wind: their offset (in tiles) builds up frame by
-    // frame from the weather's wind, so they turn and slow with it.
-    const CLOUD_SPEED = 0.8;   // tiles per second in an average (10 mph) wind
+    // The clouds ride the wind on game time: their offset (in tiles) builds
+    // up from the weather's wind for every game minute that passes, so they
+    // turn and slow with it, stand still when the clock does (night between
+    // turns, menus, deep forest), and race by while you sleep. The shown
+    // offset eases after the true one, so a turn's minutes glide rather
+    // than jump.
+    const CLOUD_SPEED = 0.2;          // tiles per game minute in an average (10 mph) wind
+    const CLOUD_EASE_SECONDS = 0.2;   // how quickly the shown clouds catch up
+    const CLOUD_SNAP_TILES = 25;      // further behind than this (a long sleep, a time jump): snap
+    const CLOUD_CARRY_SLACK = 2;      // minutes: a dropped clock fraction (at sunset) is not time running back
+    const cloudTarget = {x: 0, y: 0, minutes: null};
     const cloudDrift = {x: 0, y: 0, last: null};
 
     /** Once a frame: move the clouds with the wind and set the trees' wind. */
     function updateWind(seconds) {
         const sky = Game.Weather.sky();
+        const minutes = Game.Clock.preciseMinutes();
+        let dm = cloudTarget.minutes === null ? 0 : minutes - cloudTarget.minutes;
+        if (dm < 0 && dm > -CLOUD_CARRY_SLACK) dm = 0;
+        else cloudTarget.minutes = minutes;
+        cloudTarget.x += sky.windX * CLOUD_SPEED * dm;
+        cloudTarget.y += sky.windY * CLOUD_SPEED * dm;
+
         const dt = cloudDrift.last === null ? 0 : clamp(seconds - cloudDrift.last, 0, 0.25);
         cloudDrift.last = seconds;
-        cloudDrift.x += sky.windX * CLOUD_SPEED * dt;
-        cloudDrift.y += sky.windY * CLOUD_SPEED * dt;
+        const gx = cloudTarget.x - cloudDrift.x, gy = cloudTarget.y - cloudDrift.y;
+        const k = Math.hypot(gx, gy) > CLOUD_SNAP_TILES ? 1 : 1 - Math.exp(-dt / CLOUD_EASE_SECONDS);
+        cloudDrift.x += gx * k;
+        cloudDrift.y += gy * k;
         // Trees, leaves and gust fronts follow the same wind.
         Game.Wind.drive(seconds, sky.windX, sky.windY, Math.hypot(sky.windX, sky.windY), sky.gusts);
     }
