@@ -655,81 +655,160 @@ function testOverworldSectionTravelAndPersistence() {
     assert(result.eastPersisted, 'new overworld sections should persist after being visited');
 }
 
+function testMoonPhases() {
+    const result = run(`
+        (function() {
+            const C = Game.Clock;
+            const savedTime = Game.state.timeMinutes, savedDay = Game.state.day;
+            const at = (day, minutes) => { Game.state.day = day; Game.state.timeMinutes = minutes; };
+            const moonAt = (day, minutes) => { at(day, minutes); return C.moon(minutes).strength; };
+            // Real 2020 dates: day 0 = Sep 6 (waning gibbous), last quarter Sep 10,
+            // new moon Sep 17, first quarter Sep 23, full moon Oct 1.
+            const name = (day) => { at(day, 22 * 60); return C.moonPhaseName(); };
+            const r = {
+                names: [0, 4, 11, 17, 25].map(name).join(','),
+                startFraction: (at(0, 22 * 60), C.moonIllumination()),
+                advances: (at(0, 22 * 60), C.moonPhase()) < (at(1, 22 * 60), C.moonPhase()),
+                fullNight: moonAt(26, 60),
+                newMax: Math.max(moonAt(11, 23 * 60), moonAt(12, 60), moonAt(12, 3 * 60)),
+                firstQEvening: moonAt(17, 21 * 60 + 30), firstQLate: moonAt(18, 3 * 60),
+                lastQEvening: moonAt(4, 21 * 60 + 30), lastQLate: moonAt(5, 4 * 60),
+                fullAmbient: (at(26, 60), C.brightness(C.ambient(60))),
+                newAmbient: (at(12, 60), C.brightness(C.ambient(60))),
+                noonAmbientSame: (at(26, 13 * 60), JSON.stringify(C.ambient(13 * 60)) === JSON.stringify(C.light(13 * 60))),
+                noonSource: (at(26, 13 * 60), C.shadowLight(13 * 60).source),
+                fullShadow: (at(26, 60), C.shadowLight(60)),
+                newShadow: (at(12, 60), C.shadowLight(60).strength)
+            };
+            Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
+            return r;
+        })();
+    `);
+
+    assert(result.names === 'Waning gibbous,Last quarter,New moon,First quarter,Full moon',
+        `moon phases should follow the real 2020 calendar (got ${result.names})`);
+    assert(result.startFraction > 0.7 && result.startFraction < 0.9, 'the moon was about 80% lit on Sep 6, 2020');
+    assert(result.advances, 'the phase should advance from night to night');
+    assert(result.fullNight > 0.8, 'a full moon should light the night strongly');
+    assert(result.newMax === 0, 'a new moon should give no light');
+    assert(result.firstQEvening > 0.2 && result.firstQLate === 0, 'a first-quarter moon should light the evening, then set');
+    assert(result.lastQEvening === 0 && result.lastQLate > 0.2, 'a last-quarter moon should rise in the small hours');
+    assert(result.fullAmbient > result.newAmbient + 0.05, 'full-moon nights should be brighter than moonless ones');
+    assert(result.noonAmbientSame, 'the moon should not change daylight');
+    assert(result.noonSource === 'sun', 'the sun should cast shadows by day');
+    assert(result.fullShadow.source === 'moon' && result.fullShadow.strength > 0.6,
+        'a full moon should cast clear shadows at night');
+    assert(result.newShadow === 0, 'there should be no shadows on a new-moon night');
+}
+
 function testDayNightClock() {
     const result = run(`
         (function() {
-            const saved = Game.state.timeMinutes;
-            Game.state.timeMinutes = 8 * 60;
-            const startText = Game.Clock.text();
-            const startPhase = Game.Clock.phase();
+            const C = Game.Clock;
+            const savedTime = Game.state.timeMinutes, savedDay = Game.state.day;
+            const at = (day, minutes) => { Game.state.day = day; Game.state.timeMinutes = minutes; };
+            at(0, 8 * 60);
+            const startText = C.text(), startDate = C.dateText(), startPhase = C.phase();
             const turnBefore = Game.state.turnCount;
             Game.Systems.TurnProcessor.process();
             const afterTurn = Game.state.timeMinutes;
             const turnAdvanced = Game.state.turnCount === turnBefore + 1;
 
-            Game.state.timeMinutes = Game.Clock.NIGHT_START - Game.Clock.MINUTES_PER_TURN;
-            Game.Clock.advance();
-            const nightText = Game.Clock.text();
-            const nightPhase = Game.Clock.phase();
+            const solar = C.solarDay();
+            const sunsetMinute = Math.round(solar.sunset);
+            const beforeSunset = (at(0, sunsetMinute - 5), C.phase());
+            const afterSunset = (at(0, sunsetMinute + 5), C.phase());
 
-            Game.state.timeMinutes = 24 * 60 - Game.Clock.MINUTES_PER_TURN;
-            Game.Clock.advance();
-            const wrapped = Game.Clock.text();
+            at(0, 24 * 60 - C.MINUTES_PER_TURN);
+            C.advance();
+            const wrapped = C.text(), nextDate = C.dateText(), nextDay = C.day();
 
-            const B = (m) => Game.Clock.brightness(Game.Clock.light(m));
-            const noonLight = Game.Clock.light(13 * 60);
-            const midnightLight = Game.Clock.light(0);
-            const sunsetLight = Game.Clock.light(19 * 60 + 45);
+            // The real calendar: daylight saving ends Nov 1, 2020; solstices.
+            const solarOn = (day) => { at(day, 12 * 60); return C.solarDay(); };
+            const nov1 = solarOn(56), dec21 = solarOn(106), jun20 = solarOn(287);
+            // Every season: brighter toward noon, darker after it, no jumps.
+            const seasonsSmooth = [56, 106, 196, 287].every(day => {
+                at(day, 12 * 60);
+                const noonM = C.solarDay().noon;
+                const Bs = (m) => C.brightness(C.light(m));
+                const rounding = 1 / 255; // channels are whole numbers
+                for (let m = 3 * 60; m + 5 <= noonM; m += 5) if (Bs(m + 5) < Bs(m) - rounding) return false;
+                for (let m = noonM; m + 5 < 24 * 60; m += 5) if (Bs(m + 5) > Bs(m) + rounding) return false;
+                for (let m = 0; m + 5 < 24 * 60; m += 5) {
+                    const c0 = C.light(m), c1 = C.light(m + 5);
+                    if (c0.some((v, j) => Math.abs(v - c1[j]) > 40)) return false;
+                }
+                return true;
+            });
+            const winterNoon = (at(106, 12 * 60), C.light(C.solarDay().noon));
+            const dec21Date = (at(106, 0), C.dateText());
 
-            // Brightness must only fall from noon to midnight and only rise
-            // from pre-dawn to noon - never "lighter at dusk".
+            at(0, 8 * 60);
+            const B = (m) => C.brightness(C.light(m));
+            const noon = solar.noon;
+            const noonLight = C.light(noon);
+            const midnightLight = C.light(0);
+            const sunsetLight = C.light(sunsetMinute);
+            // Brightness only falls from noon to midnight and only rises from
+            // the small hours to noon - never "lighter at dusk".
             let fallsAfterNoon = true;
-            for (let m = 13 * 60; m < 24 * 60; m += 5) {
-                if (B(m + 5) > B(m) + 1e-9) fallsAfterNoon = false;
+            for (let m = noon; m < 24 * 60 - 1; m += 5) {
+                if (B(Math.min(m + 5, 24 * 60 - 1)) > B(m) + 1e-9) fallsAfterNoon = false;
             }
             let risesBeforeNoon = true;
-            for (let m = 4 * 60 + 30; m < 13 * 60; m += 5) {
+            for (let m = 3 * 60; m + 5 <= noon; m += 5) {
                 if (B(m + 5) < B(m) - 1e-9) risesBeforeNoon = false;
             }
             const lighting = {
-                noonUntouched: noonLight.every(c => c === 255),
-                neverBrighterThanWhite: Array.from({length: 288}, (_, i) => Game.Clock.light(i * 5))
-                    .every(c => c.every(v => v >= 0 && v <= 255)),
+                noonUntouched: noonLight.every(c => c >= 254),
+                inRange: Array.from({length: 288}, (_, i) => C.light(i * 5)).every(c => c.every(v => v >= 0 && v <= 255)),
                 fallsAfterNoon,
                 risesBeforeNoon,
                 nightDark: B(0) < 0.4,
                 nightCool: midnightLight[2] > midnightLight[0] && midnightLight[2] > midnightLight[1],
                 sunsetWarm: sunsetLight[0] > sunsetLight[1] && sunsetLight[1] > sunsetLight[2],
-                morningCool: (() => { const c = Game.Clock.light(10 * 60); return c[2] > c[0]; })(),
-                afternoonWarm: (() => { const c = Game.Clock.light(16 * 60); return c[0] > c[2]; })(),
+                morningCool: (() => { const c = C.light(10 * 60); return c[2] > c[0]; })(),
+                afternoonWarm: (() => { const c = C.light(16 * 60 + 30); return c[0] > c[2]; })(),
                 daytimeSubtle: [9, 10, 11, 12, 13, 14, 15, 16, 17].every(h => B(h * 60) > 0.95),
-                duskDarkerThanAfternoon: B(19 * 60) < B(15 * 60) && B(20 * 60 + 30) < B(19 * 60) && B(22 * 60) < B(20 * 60 + 30)
+                duskDarkens: B(sunsetMinute - 60) < B(15 * 60) && B(sunsetMinute + 45) < B(sunsetMinute)
+                    && B(sunsetMinute + 120) < B(sunsetMinute + 45)
             };
 
-            const morning = Game.Clock.sun(8 * 60);
-            const noonSun = Game.Clock.sun((Game.Clock.DAY_START + Game.Clock.NIGHT_START) / 2);
-            const evening = Game.Clock.sun(16 * 60);
-            const nightSun = Game.Clock.sun(22 * 60);
-            const dawnSun = Game.Clock.sun(6 * 60 + 15);
+            const morning = C.sun(8 * 60), noonSun = C.sun(noon), evening = C.sun(17 * 60);
+            const nightSun = C.sun(23 * 60), dawnSun = C.sun(Math.round(solar.sunrise) + 20);
             const shadows = {
                 morningWest: morning.dirX < -0.4,
                 eveningEast: evening.dirX > 0.4,
                 noonShortest: noonSun.length < morning.length && noonSun.length < evening.length,
-                noonCentered: Math.abs(noonSun.dirX) < 0.01,
+                noonNorth: noonSun.dirY < -0.95,
                 nightNone: !nightSun.up && nightSun.strength === 0,
                 dawnFaint: dawnSun.strength > 0 && dawnSun.strength < 0.5,
                 middayFull: noonSun.strength === 1
             };
 
-            Game.state.timeMinutes = saved;
-            return {shadows, lighting, startText, startPhase, afterTurn, turnAdvanced, nightText, nightPhase, wrapped};
+            Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
+            return {shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
+                beforeSunset, afterSunset, wrapped, nextDate, nextDay, nov1, dec21, jun20, dec21Date, seasonsSmooth, winterNoon};
         })();
     `);
 
+    const hm = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
     assert(result.startText === '08:00' && result.startPhase === 'day', 'clock should start at 08:00 during the day');
+    assert(result.startDate === 'Sun Sep 6, 2020', `the game should start on Sun Sep 6, 2020 (got ${result.startDate})`);
     assert(result.turnAdvanced && result.afterTurn === 8 * 60 + 5, 'each turn should advance the clock 5 minutes');
-    assert(result.nightText === '20:00' && result.nightPhase === 'night', 'night should begin at 20:00');
-    assert(result.wrapped === '00:00', 'clock should wrap at midnight');
+    const sol = result.solar;
+    assert(sol.sunrise > 6 * 60 + 35 && sol.sunrise < 6 * 60 + 50, `Minneapolis sunrise on Sep 6, 2020 is about 6:41 (got ${hm(sol.sunrise)})`);
+    assert(sol.sunset > 19 * 60 + 35 && sol.sunset < 19 * 60 + 50, `Minneapolis sunset on Sep 6, 2020 is about 7:43pm (got ${hm(sol.sunset)})`);
+    assert(sol.noon > 13 * 60 + 5 && sol.noon < 13 * 60 + 20, `solar noon should be about 13:12 in daylight time (got ${hm(sol.noon)})`);
+    assert(result.beforeSunset === 'day' && result.afterSunset === 'night', 'night should begin at sunset');
+    assert(result.wrapped === '00:00' && result.nextDay === 1 && result.nextDate === 'Mon Sep 7, 2020', 'midnight should roll over to the next date');
+    assert(result.nov1.noon > 11 * 60 + 50 && result.nov1.noon < 12 * 60 + 5, `daylight saving should end on Nov 1, 2020 (noon ${hm(result.nov1.noon)})`);
+    assert(result.dec21Date === 'Mon Dec 21, 2020', `the calendar should run on (got ${result.dec21Date})`);
+    assert(result.dec21.sunset > 16 * 60 + 25 && result.dec21.sunset < 16 * 60 + 40, `winter solstice sunset is about 4:32pm (got ${hm(result.dec21.sunset)})`);
+    assert(result.jun20.sunset > 20 * 60 + 55 && result.jun20.sunset < 21 * 60 + 10, `summer solstice sunset is about 9:03pm (got ${hm(result.jun20.sunset)})`);
+    assert(result.seasonsSmooth, 'lighting should rise to noon and fall after it, without jumps, in every season');
+    assert(result.winterNoon[0] > result.winterNoon[2] && result.winterNoon[0] < 255,
+        'a low winter noon sun should be slightly dimmer and warmer than summer');
     for (const [name, ok] of Object.entries(result.lighting)) {
         assert(ok, `day/night lighting check failed: ${name}`);
     }
@@ -953,10 +1032,12 @@ function testFireflies() {
 
             const noTrees = simulate(field, PEAK, 20);
             const A = (h, m) => F.activity(h * 60 + m);
+            const S = Game.Clock.sunset();
+            const afterSunset = (m) => F.activity((S + m) % (24 * 60));
             const activity = {
-                noon: A(12, 0), beforeSunset: A(19, 30), justAfterSunset: A(20, 10),
-                twilight: A(20, 30), peakStart: A(20, 45), peakEnd: A(22, 30),
-                midnight: A(0, 0), oneAm: A(1, 0), preDawn: A(4, 30), dawn: A(6, 0)
+                noon: A(12, 0), beforeSunset: afterSunset(-15), justAfterSunset: afterSunset(10),
+                twilight: afterSunset(30), peakStart: afterSunset(45), peakEnd: afterSunset(150),
+                midnight: afterSunset(240), oneAm: afterSunset(300), preDawn: A(4, 30), dawn: A(6, 0)
             };
 
             F.random = savedRandom;
@@ -978,9 +1059,9 @@ function testFireflies() {
     const a = result.activity;
     assert(a.noon === 0 && a.beforeSunset === 0 && a.justAfterSunset === 0, 'fireflies should wait until a little after sunset');
     assert(a.twilight > 0 && a.twilight < 1, 'fireflies should come out gradually during twilight');
-    assert(a.peakStart === 1 && a.peakEnd === 1, 'the full swarm should be out from about 20:45 to 22:30');
-    assert(a.midnight > 0 && a.midnight < 0.3, 'only a few stragglers should remain at midnight');
-    assert(a.oneAm === 0 && a.preDawn === 0 && a.dawn === 0, 'fireflies should be gone from 01:00 and absent at dawn');
+    assert(a.peakStart === 1 && a.peakEnd === 1, 'the full swarm should be out from 45 minutes to 2.5 hours after sunset');
+    assert(a.midnight > 0 && a.midnight < 0.3, 'only a few stragglers should remain four hours after sunset');
+    assert(a.oneAm === 0 && a.preDawn === 0 && a.dawn === 0, 'fireflies should be gone five hours after sunset and absent at dawn');
 }
 
 function testForestChunks() {
@@ -1405,6 +1486,7 @@ testAdditionalDungeonEntrancePersistence();
 testOverworldSectionTravelAndPersistence();
 testOverworldWaterAndBridgeShapes();
 testDayNightClock();
+testMoonPhases();
 testWindSway();
 testCloudShadows();
 testFallingLeaves();

@@ -1,6 +1,7 @@
 const browserScripts = [
     'globals.js',
     'utils.js',
+    'astro.js',
     'ecs.js',
     'messages.js',
     'generation.js',
@@ -21,6 +22,7 @@ const browserScripts = [
 const smokeScripts = [
     'globals.js',
     'utils.js',
+    'astro.js',
     'ecs.js',
     'messages.js',
     'generation.js',

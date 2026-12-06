@@ -34,42 +34,53 @@ function gridHeight(grid) {
 }
 
 /**
- * In-game clock: each turn advances time; outdoors is tinted by time of day.
+ * In-game clock on a real calendar: local time in Minneapolis from Sunday,
+ * September 6, 2020 (see Game.Astro). Each turn advances time; the sun, the
+ * moon and the light outdoors follow the real sky for that date and time.
  */
 Game.Clock = {
     MINUTES_PER_DAY: 24 * 60,
     MINUTES_PER_TURN: 5,
-    DAY_START: 6 * 60,     // sunrise
-    NIGHT_START: 20 * 60,  // sunset (solar noon falls at 13:00)
     START: 8 * 60,
+    SUNRISE_ALTITUDE: -0.833,  // degrees: the sun's upper edge on the horizon, with refraction
 
-    // Colour of the ambient light through the day: [minute, [r, g, b]].
-    // The scene is MULTIPLIED by this, like real coloured light on a surface,
-    // so it can only darken: white = untouched midday, warm = golden hour
-    // (keeps reds, drops blues), purple = blue hour, dim blue = night (darker
-    // and cooler, the way colour vision fades in low light). Brightness falls
-    // steadily from afternoon to midnight and rises steadily from pre-dawn to
-    // late morning; a smoke test checks this.
-    LIGHT_POINTS: [
-        [0, [70, 84, 140]],             // night
-        [4 * 60 + 30, [70, 84, 140]],   // still full night; pre-dawn begins
-        [5 * 60 + 30, [110, 120, 172]], // blue hour
-        [6 * 60 + 15, [235, 170, 140]], // sunrise
-        [7 * 60 + 15, [255, 225, 190]], // golden hour
-        // Daytime drifts gently so mid-morning and mid-afternoon feel
-        // different, never more than ~4% from full brightness.
-        [9 * 60, [242, 248, 255]],      // crisp, slightly cool morning
-        [11 * 60, [250, 252, 255]],
-        [13 * 60, [255, 255, 255]],     // solar noon: untouched colours
-        [15 * 60, [255, 252, 244]],
-        [17 * 60 + 30, [255, 244, 222]], // warm late afternoon
-        [18 * 60 + 45, [255, 228, 185]], // golden hour
-        [19 * 60 + 45, [240, 160, 120]], // sunset
-        [20 * 60 + 30, [135, 118, 168]], // twilight
-        [21 * 60 + 15, [85, 95, 150]],   // early night
-        [22 * 60, [70, 84, 140]],        // full night
-        [24 * 60, [70, 84, 140]]
+    // Colour of the ambient light, from the sun's altitude, separately for
+    // dawn and dusk. The scene is MULTIPLIED by this, like real coloured light
+    // on a surface, so it can only darken: white = untouched midday, warm =
+    // golden hour, purple = blue hour, dim blue = night (darker and cooler,
+    // the way colour vision fades in low light). Brightness rises with the
+    // sun, so it falls steadily from noon to night; a test checks this.
+    //
+    // Up to golden hour (6 degrees) colours follow fixed altitudes, as the sky
+    // does. Above that they follow the share of the way to the day's highest
+    // sun, so a low winter sun still gets a morning, a midday and an afternoon.
+    NIGHT_LIGHT: [70, 84, 140],
+    DAWN_LIGHT: [               // [altitude in degrees, colour]
+        [-17, [70, 84, 140]],      // full night (astronomical twilight ends near -18)
+        [-10, [110, 120, 172]],    // blue hour
+        [-1, [235, 170, 140]],     // sunrise
+        [6, [255, 225, 190]]       // golden hour
     ],
+    DAWN_DAY: [                 // [share of the way from 6 degrees to the noon sun, colour]
+        [0.35, [242, 248, 255]]    // crisp, slightly cool morning
+    ],
+    DUSK_LIGHT: [
+        [-17, [70, 84, 140]],      // full night
+        [-12, [85, 95, 150]],      // early night
+        [-6, [135, 118, 168]],     // twilight
+        [-1, [240, 160, 120]],     // sunset
+        [6, [255, 228, 185]]       // golden hour
+    ],
+    DUSK_DAY: [
+        [0.2, [255, 244, 222]],    // warm late afternoon
+        [0.5, [255, 252, 244]]
+    ],
+    // Midday light by season: white under a high summer sun, a little dimmer
+    // and warmer under a low winter one (noon sun below ~45 degrees).
+    NOON_LIGHT: [255, 255, 255],
+    WINTER_NOON_LIGHT: [246, 241, 230],
+    WINTER_NOON_ALTITUDE: 20,
+    SUMMER_NOON_ALTITUDE: 45,
 
     minutes() {
         const raw = Number.isFinite(Game.state.timeMinutes) ? Game.state.timeMinutes : this.START;
@@ -77,7 +88,14 @@ Game.Clock = {
     },
 
     advance() {
-        Game.state.timeMinutes = (this.minutes() + this.MINUTES_PER_TURN) % this.MINUTES_PER_DAY;
+        const next = this.minutes() + this.MINUTES_PER_TURN;
+        if (next >= this.MINUTES_PER_DAY) Game.state.day = this.day() + 1;
+        Game.state.timeMinutes = next % this.MINUTES_PER_DAY;
+    },
+
+    /** Days elapsed since the game began (0 on the first day). */
+    day() {
+        return Number.isFinite(Game.state.day) ? Game.state.day : 0;
     },
 
     text() {
@@ -87,52 +105,213 @@ Game.Clock = {
         return hh + ':' + mm;
     },
 
+    /** Today's date, e.g. "Sun Sep 6, 2020". */
+    dateText() {
+        const d = Game.Astro.date(this.day());
+        const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${weekdays[d.weekday]} ${months[d.month - 1]} ${d.day}, ${d.year}`;
+    },
+
+    // --- The real sky ---
+
+    _skyCache: new Map(),
+    _dayCache: new Map(),
+
+    /** Sun and moon at `minutes` today (cached): altitudes/azimuths in degrees, moon fraction lit and phase. */
+    sky(minutes) {
+        const minute = ((minutes % this.MINUTES_PER_DAY) + this.MINUTES_PER_DAY) % this.MINUTES_PER_DAY;
+        const day = this.day();
+        const key = day * this.MINUTES_PER_DAY + minute;
+        let sky = this._skyCache.get(key);
+        if (!sky) {
+            const ms = Game.Astro.toUTC(day, minute);
+            const sun = Game.Astro.sun(ms);
+            const moon = Game.Astro.moon(ms);
+            const lit = Game.Astro.moonIllumination(ms);
+            sky = {sunAlt: sun.altitude, sunAz: sun.azimuth, moonAlt: moon.altitude, moonAz: moon.azimuth,
+                moonFraction: lit.fraction, moonPhase: lit.phase};
+            if (this._skyCache.size > 4000) this._skyCache.clear();
+            this._skyCache.set(key, sky);
+        }
+        return sky;
+    },
+
+    /** Today's sunrise, solar noon and sunset (minutes) and the noon sun's altitude. */
+    solarDay() {
+        const day = this.day();
+        let info = this._dayCache.get(day);
+        if (info) return info;
+        const ms = (m) => Game.Astro.toUTC(day, m);
+        const alt = (m) => Game.Astro.sun(ms(m)).altitude;
+        let noon = 0, noonAlt = -90;
+        for (let m = 0; m <= this.MINUTES_PER_DAY; m += 10) {
+            const a = alt(m);
+            if (a > noonAlt) { noonAlt = a; noon = m; }
+        }
+        for (let m = noon - 10; m <= noon + 10; m++) {
+            const a = alt(m);
+            if (a > noonAlt) { noonAlt = a; noon = m; }
+        }
+        // Find where the sun crosses the horizon on each side of noon.
+        const crossing = (from, to) => {
+            const h = this.SUNRISE_ALTITUDE;
+            if ((alt(from) - h) * (alt(to) - h) > 0) return null;
+            for (let i = 0; i < 30; i++) {
+                const mid = (from + to) / 2;
+                if ((alt(from) - h) * (alt(mid) - h) <= 0) to = mid; else from = mid;
+            }
+            return (from + to) / 2;
+        };
+        info = {
+            sunrise: crossing(0, noon),
+            noon,
+            sunset: crossing(noon, this.MINUTES_PER_DAY),
+            noonAltitude: noonAlt
+        };
+        this._dayCache.set(day, info);
+        return info;
+    },
+
+    sunrise() { return this.solarDay().sunrise; },
+    sunset() { return this.solarDay().sunset; },
+
     phase() {
-        const m = this.minutes();
-        return m >= this.DAY_START && m < this.NIGHT_START ? 'day' : 'night';
+        return this.sky(this.minutes()).sunAlt > this.SUNRISE_ALTITUDE ? 'day' : 'night';
     },
 
     isNight() {
         return this.phase() === 'night';
     },
 
-    /**
-     * Where shadows fall at a given time. Sun rises in the east at DAY_START
-     * and sets in the west at NIGHT_START, so shadows swing west -> east,
-     * longest near sunrise/sunset and shortest at noon. `strength` (0-1)
-     * fades shadows in after dawn and out before dusk; 0 at night.
-     */
-    sun(minutes) {
-        const minute = ((minutes % this.MINUTES_PER_DAY) + this.MINUTES_PER_DAY) % this.MINUTES_PER_DAY;
-        const dayLength = this.NIGHT_START - this.DAY_START;
-        const t = (minute - this.DAY_START) / dayLength;
-        if (t <= 0 || t >= 1) return {up: false, dirX: 0, length: 0, strength: 0};
-
-        const elevation = Math.sin(Math.PI * t);      // 0 at horizon, 1 at noon
-        const fadeMinutes = 60;
-        const fromEdge = Math.min(minute - this.DAY_START, this.NIGHT_START - minute);
-        const fade = clamp(fromEdge / fadeMinutes, 0, 1);
+    // Shadow cast by a light at `altitude` and compass `azimuth`: it points
+    // away from the light (screen x east, y south) and its true length for a
+    // one-tile-tall caster is cot(altitude) tiles. (Altitude is floored at
+    // half a degree so it stays finite as the light touches the horizon, where
+    // shadows have faded out anyway.)
+    _shadow(altitude, azimuth) {
+        const a = azimuth * Math.PI / 180;
         return {
-            up: true,
-            dirX: -Math.cos(Math.PI * t),             // -1 morning (west) .. +1 evening (east)
-            length: 0.3 + 1.5 * (1 - elevation),      // in tiles
-            strength: fade * fade * (3 - 2 * fade)
+            dirX: -Math.sin(a),
+            dirY: Math.cos(a),
+            length: 1 / Math.tan(Math.max(altitude, 0.5) * Math.PI / 180)
         };
     },
 
-    /** Ambient light colour [r, g, b] (0-255) at a given time. */
+    /**
+     * The sun at a given time: up, shadow direction and length, and strength
+     * (0-1) fading shadows in over the first few degrees above the horizon.
+     */
+    sun(minutes) {
+        const sky = this.sky(minutes);
+        if (sky.sunAlt <= 0) return {up: false, dirX: 0, dirY: 0, length: 0, strength: 0, altitude: sky.sunAlt};
+        const fade = clamp(sky.sunAlt / 8, 0, 1);
+        return Object.assign({up: true, strength: fade * fade * (3 - 2 * fade), altitude: sky.sunAlt},
+            this._shadow(sky.sunAlt, sky.sunAz));
+    },
+
+    // --- Moon ---
+    MOON_PHASES: ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous',
+        'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'],
+    MOON_GLOW: [24, 30, 46],   // light a high full moon adds to the night (cool silver)
+    NEW_MOON_DIM: 0.18,        // how much darker a moonless night is than the base night colour
+    MOON_SHADOW: 1.5,          // full-moon shadow/cloud contrast vs. noon sun (above 1: dark scenes need more to read)
+
+    /** Moon phase now (or at `minutes` today): 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter. */
+    moonPhase(minutes) {
+        return this.sky(minutes === undefined ? this.minutes() : minutes).moonPhase;
+    },
+
+    moonPhaseName(minutes) {
+        return this.MOON_PHASES[Math.round(this.moonPhase(minutes) * 8) % 8];
+    },
+
+    /** Lit fraction of the moon's disc, 0 (new) to 1 (full). */
+    moonIllumination(minutes) {
+        return this.sky(minutes === undefined ? this.minutes() : minutes).moonFraction;
+    },
+
+    /** How dark the sky is (0 day or twilight, 1 full night), from the base light. */
+    darkness(minutes) {
+        return clamp((0.5 - this.brightness(this.light(minutes))) / 0.17, 0, 1);
+    },
+
+    /**
+     * The moon at a given time: up, shadow direction and length (as sun()),
+     * and strength 0-1 = how much moonlight reaches the ground (fraction lit
+     * x height above the horizon x how dark the sky is).
+     */
+    moon(minutes) {
+        const sky = this.sky(minutes);
+        if (sky.moonAlt <= 0) return {up: false, dirX: 0, dirY: 0, length: 0, strength: 0, altitude: sky.moonAlt};
+        const fade = clamp(sky.moonAlt / 6, 0, 1);
+        return Object.assign({
+            up: true,
+            altitude: sky.moonAlt,
+            strength: sky.moonFraction * fade * fade * (3 - 2 * fade) * this.darkness(minutes)
+        }, this._shadow(sky.moonAlt, sky.moonAz));
+    },
+
+    /**
+     * What casts shadows (and lets clouds cast shade) right now: the sun by
+     * day, the moon by night. strength 0 means no visible shadows.
+     */
+    shadowLight(minutes) {
+        const sun = this.sun(minutes);
+        if (sun.strength > 0) return Object.assign({source: 'sun'}, sun);
+        const moon = this.moon(minutes);
+        return Object.assign({source: 'moon'}, moon, {strength: moon.strength * this.MOON_SHADOW});
+    },
+
+    /**
+     * Ambient light including the moon: moonless nights are darker than the
+     * base night colour, and a bright moon adds a cool silver glow.
+     */
+    ambient(minutes) {
+        const base = this.light(minutes);
+        const dark = this.darkness(minutes);
+        if (dark <= 0) return base;
+        const moon = this.moon(minutes).strength;
+        const dim = 1 - this.NEW_MOON_DIM * dark;
+        return base.map((c, j) => Math.min(255, Math.round(c * dim + this.MOON_GLOW[j] * moon)));
+    },
+
+    /** Today's midday light colour, by how high the sun gets (the season). */
+    noonLight() {
+        const noonAltitude = this.solarDay().noonAltitude;
+        const winter = clamp((this.SUMMER_NOON_ALTITUDE - noonAltitude) /
+            (this.SUMMER_NOON_ALTITUDE - this.WINTER_NOON_ALTITUDE), 0, 1);
+        return this.NOON_LIGHT.map((c, j) => Math.round(c + (this.WINTER_NOON_LIGHT[j] - c) * winter));
+    },
+
+    /** Ambient light colour [r, g, b] (0-255) at a given time, from the sun's altitude. */
     light(minutes) {
         const minute = ((minutes % this.MINUTES_PER_DAY) + this.MINUTES_PER_DAY) % this.MINUTES_PER_DAY;
-        const points = this.LIGHT_POINTS;
+        const altitude = this.sky(minute).sunAlt;
+        const solar = this.solarDay();
+        const morning = minute < solar.noon;
+        const points = morning ? this.DAWN_LIGHT : this.DUSK_LIGHT;
+        const mix = (from, to, t) => from.map((c, j) => Math.round(c + (to[j] - c) * clamp(t, 0, 1)));
+        if (altitude <= points[0][0]) return this.NIGHT_LIGHT.slice();
         for (let i = 0; i < points.length - 1; i++) {
-            const [startMinute, startColor] = points[i];
-            const [endMinute, endColor] = points[i + 1];
-            if (minute >= startMinute && minute <= endMinute) {
-                const ratio = clamp((minute - startMinute) / Math.max(1, endMinute - startMinute), 0, 1);
-                return startColor.map((c, j) => Math.round(c + (endColor[j] - c) * ratio));
-            }
+            const [a0, c0] = points[i];
+            const [a1, c1] = points[i + 1];
+            if (altitude <= a1) return mix(c0, c1, (altitude - a0) / (a1 - a0));
         }
-        return points[0][1].slice();
+        // Above golden hour: by the share of the way to today's highest sun.
+        const [aLast, cLast] = points[points.length - 1];
+        const share = clamp((altitude - aLast) / Math.max(0.01, solar.noonAltitude - aLast), 0, 1);
+        // Daytime stops are relative to white, so scale them by today's noon light.
+        const noon = this.noonLight();
+        const stops = (morning ? this.DAWN_DAY : this.DUSK_DAY)
+            .map(([t, c]) => [t, c.map((v, j) => Math.round(v * noon[j] / 255))]);
+        const day = [[0, cLast]].concat(stops, [[1, noon]]);
+        for (let i = 0; i < day.length - 1; i++) {
+            const [t0, c0] = day[i];
+            const [t1, c1] = day[i + 1];
+            if (share <= t1) return mix(c0, c1, (share - t0) / (t1 - t0));
+        }
+        return noon;
     },
 
     /** Perceived brightness of a light colour, 0-1 (Rec. 709 luma weights). */
@@ -400,7 +579,7 @@ Game.Fireflies = {
     /** Share of the full swarm (0-1) out at a given time, from SCHEDULE. */
     activity(minutes) {
         const day = Game.Clock.MINUTES_PER_DAY;
-        const sinceSunset = ((minutes - Game.Clock.NIGHT_START) % day + day) % day;
+        const sinceSunset = ((minutes - Game.Clock.sunset()) % day + day) % day;
         const points = this.SCHEDULE;
         if (sinceSunset <= points[0][0] || sinceSunset >= points[points.length - 1][0]) return 0;
         for (let i = 0; i < points.length - 1; i++) {

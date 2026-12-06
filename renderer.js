@@ -144,26 +144,137 @@ Game.Renderer = (function() {
         };
     }
 
-    // Things that cast shadows outdoors. height scales shadow length; width is
-    // the shadow's breadth in tiles, matched to the sprite so a shadow is never
-    // thinner than what casts it; groundY is where the shadow starts (tile units).
+    // Things that cast shadows outdoors, as simple 3D shapes in tile units
+    // (one tile = a tree's height): spheres at (x, y) from the caster's base
+    // point, centre height z, radius r. groundY is where the base sits in its
+    // tile. A tree is a round canopy on a thin trunk; a rock is a squat dome.
     const SHADOW_CASTERS = {
-        tree: { height: 1, width: 0.86, groundY: 0.62 },
-        rock: { height: 0.55, width: 0.8, groundY: 0.6 }
+        tree: {
+            groundY: 0.98,                        // the trunk meets the ground at the sprite's bottom edge
+            spheres: [
+                {x: 0, y: 0, z: 0.6, r: 0.4},     // canopy: matches the sprite, ~0.2 to 1 tile up
+                {x: 0, y: 0, z: 0.09, r: 0.09},   // trunk
+                {x: 0, y: 0, z: 0.24, r: 0.09}
+            ]
+        },
+        rock: {
+            groundY: 0.6,
+            spheres: [{x: 0, y: 0, z: 0.15, r: 0.4}]  // top at 0.55 tiles
+        }
     };
     const SHADOW_OPACITY = 0.36;
+    const SHADOW_TINT = [0, 12, 28];   // shadows are lit by blue skylight, so they lean blue
+    // The sun and the moon are discs about 0.53 degrees across, not points.
+    const SOURCE_RADIUS = 0.265 * Math.PI / 180;
+    const SHADOW_MAX_TILES = 30;       // shadows are clipped this far out (past the play area)
+    const SHADOW_PIXEL_BUDGET = 30000; // most pixels to compute per shadow; long low-sun shadows use coarser pixels
     let shadowCanvas = null;
     let shadowCtx = null;
 
     function shadowsActive() {
-        return Game.state.area === 'overworld' && Game.Clock && Game.Clock.sun(Game.Clock.minutes()).strength > 0.01;
+        return Game.state.area === 'overworld' && Game.Clock && Game.Clock.shadowLight(Game.Clock.minutes()).strength > 0.01;
     }
 
-    // Draw every caster's shadow into one layer, then composite it once so
-    // overlapping shadows don't stack darker.
+    // Fraction of a light disc of angular radius `sigma` hidden by a disc of
+    // angular radius `alpha` whose centre is `beta` away (overlap of two
+    // circles on the sky). Exact for a sphere in front of the sun or moon.
+    function discCoverage(alpha, sigma, beta) {
+        if (beta >= alpha + sigma) return 0;
+        if (beta <= alpha - sigma) return 1;
+        if (beta <= sigma - alpha) return (alpha * alpha) / (sigma * sigma);
+        const a2 = alpha * alpha, s2 = sigma * sigma, b2 = beta * beta;
+        const area = a2 * Math.acos(clamp((b2 + a2 - s2) / (2 * beta * alpha), -1, 1))
+            + s2 * Math.acos(clamp((b2 + s2 - a2) / (2 * beta * sigma), -1, 1))
+            - 0.5 * Math.sqrt(Math.max(0, (-beta + alpha + sigma) * (beta + alpha - sigma) * (beta - alpha + sigma) * (beta + alpha + sigma)));
+        return clamp(area / (Math.PI * s2), 0, 1);
+    }
+
+    // A caster's shadow for the current sun (or moon), computed per pixel:
+    // at each ground point, the share of the light's disc its spheres hide.
+    // This gives real umbra and penumbra (sharp near the caster, soft far
+    // away). All casters of a kind share it, and it only changes when the
+    // light moves, so it is cached. White = full shadow, on opaque black.
+    const shadowSprites = new Map();
+    function shadowSprite(kind, light) {
+        const T = Game.config.TILE_SIZE;
+        const altitude = Math.max(light.altitude, 0.5) * Math.PI / 180;
+        const dirLength = Math.hypot(light.dirX, light.dirY) || 1;
+        const dx = light.dirX / dirLength, dy = light.dirY / dirLength;   // shadow direction on the ground
+        const key = kind + '|' + altitude.toFixed(4) + '|' + dx.toFixed(4) + '|' + dy.toFixed(4) + '|' + T;
+        let sprite = shadowSprites.get(key);
+        if (sprite) return sprite;
+
+        const cosAlt = Math.cos(altitude), sinAlt = Math.sin(altitude), cotAlt = cosAlt / sinAlt;
+        const toLight = [-dx * cosAlt, -dy * cosAlt, sinAlt];
+        const spheres = SHADOW_CASTERS[kind].spheres;
+
+        // Bounds: each sphere's shadow is an ellipse around where its centre
+        // projects, stretched along the shadow, plus its penumbra.
+        let minX = 0, maxX = 0, minY = 0, maxY = 0;
+        for (const sp of spheres) {
+            const reach = Math.min(sp.z * cotAlt, SHADOW_MAX_TILES);
+            const gx = sp.x + dx * reach, gy = sp.y + dy * reach;
+            const penumbra = (sp.z / sinAlt) * Math.tan(SOURCE_RADIUS) * 2;
+            const along = Math.min(sp.r / sinAlt, SHADOW_MAX_TILES) + penumbra / sinAlt + 1 / T;
+            const across = sp.r + penumbra + 1 / T;
+            const hx = Math.hypot(along * dx, across * dy), hy = Math.hypot(along * dy, across * dx);
+            minX = Math.min(minX, gx - hx, sp.x - sp.r); maxX = Math.max(maxX, gx + hx, sp.x + sp.r);
+            minY = Math.min(minY, gy - hy, sp.y - sp.r); maxY = Math.max(maxY, gy + hy, sp.y + sp.r);
+        }
+        const cap = SHADOW_MAX_TILES;
+        minX = Math.max(minX, -cap); maxX = Math.min(maxX, cap);
+        minY = Math.max(minY, -cap); maxY = Math.min(maxY, cap);
+        const left = Math.floor(minX * T), top = Math.floor(minY * T);
+        const width = Math.max(1, Math.ceil(maxX * T) - left), height = Math.max(1, Math.ceil(maxY * T) - top);
+        // Pixel size: 1 normally; coarser for huge (faint, very soft) low-sun shadows.
+        const step = Math.max(1, Math.ceil(Math.sqrt(width * height / SHADOW_PIXEL_BUDGET)));
+        const cols = Math.ceil(width / step), rows = Math.ceil(height / step);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = cols;
+        canvas.height = rows;
+        const c = canvas.getContext('2d');
+        const image = c.createImageData(cols, rows);
+        const data = image.data;
+        for (let py = 0; py < rows; py++) {
+            const y = (top + (py + 0.5) * step) / T;
+            for (let px = 0; px < cols; px++) {
+                const x = (left + (px + 0.5) * step) / T;
+                let lit = 1;
+                for (const sp of spheres) {
+                    const vx = sp.x - x, vy = sp.y - y, vz = sp.z;
+                    const dist = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                    let cover;
+                    if (dist <= sp.r) {
+                        cover = 1;
+                    } else {
+                        const alpha = Math.asin(sp.r / dist);
+                        const cosBeta = (vx * toLight[0] + vy * toLight[1] + vz * toLight[2]) / dist;
+                        if (cosBeta <= 0) continue;
+                        cover = discCoverage(alpha, SOURCE_RADIUS, Math.acos(Math.min(1, cosBeta)));
+                    }
+                    lit *= 1 - cover;
+                }
+                const v = Math.round(255 * (1 - lit));
+                const i = (py * cols + px) * 4;
+                data[i] = data[i + 1] = data[i + 2] = v;
+                data[i + 3] = 255;
+            }
+        }
+        c.putImageData(image, 0, 0);
+        sprite = {canvas, left, top, width: cols * step, height: rows * step};
+        if (shadowSprites.size > 64) shadowSprites.clear();
+        shadowSprites.set(key, sprite);
+        return sprite;
+    }
+
+    // Shadows go on one layer as coverage (white = full shadow), merged with
+    // 'lighten' (the max), so overlapping shadows never stack darker. The
+    // layer is then turned into a light multiplier and multiplied onto the
+    // scene.
     function renderShadows(grid, originX, originY) {
-        const sun = Game.Clock.sun(Game.Clock.minutes());
-        if (!sun.up || sun.strength <= 0.01) return;
+        const light = Game.Clock.shadowLight(Game.Clock.minutes()); // the sun, or the moon at night
+        if (!light.up || light.strength <= 0.01) return;
 
         const T = Game.config.TILE_SIZE;
         const W = Game.config.DUNGEON_PIXEL_WIDTH;
@@ -176,61 +287,62 @@ Game.Renderer = (function() {
             shadowCanvas.width = W;
             shadowCanvas.height = H;
         }
-        shadowCtx.clearRect(0, 0, W, H);
+        const g = shadowCtx;
+        g.save();
+        g.globalCompositeOperation = 'source-over';
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, W, H);
 
         const rows = gridHeight(grid);
         const cols = gridWidth(grid);
-        shadowCtx.save();
-        shadowCtx.beginPath();
-        shadowCtx.rect(originX, originY, cols * T, rows * T);
-        shadowCtx.clip();
+        g.beginPath();
+        g.rect(originX, originY, cols * T, rows * T);
+        g.clip();
+        g.globalCompositeOperation = 'lighten';
+        g.imageSmoothingEnabled = true;
 
-        // Mostly east/west with a slight southward lean so noon shadows sit just below.
-        const dirLength = Math.hypot(sun.dirX, 0.35);
-        const dirX = sun.dirX / dirLength;
-        const dirY = 0.35 / dirLength;
-
-        // Each shadow is a band as wide as the caster, stretched away from the
-        // sun with rounded ends (a round canopy's shadow). A round-capped
-        // stroke draws exactly that; at noon it shrinks to a disc underneath.
-        shadowCtx.strokeStyle = 'rgb(0, 12, 28)';
-        shadowCtx.lineCap = 'round';
+        const sprites = {};
+        for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
         const seconds = windSeconds();
-        for (const kind in SHADOW_CASTERS) {
-            const caster = SHADOW_CASTERS[kind];
-            const length = sun.length * caster.height * T;
-            shadowCtx.lineWidth = caster.width * T;
-            shadowCtx.beginPath();
-            for (let y = 0; y < rows; y++) {
-                for (let x = 0; x < cols; x++) {
-                    if (grid[y][x].special !== kind) continue;
-                    const startX = originX + x * T + T / 2;
-                    const startY = originY + y * T + T * caster.groundY;
-                    // The far end of a tree's shadow sways with its canopy.
-                    const sway = kind === 'tree' && Game.Wind
-                        ? Game.Wind.lean(x, y, seconds) * Game.Wind.MAX_SHIFT * 0.8
-                        : 0;
-                    shadowCtx.moveTo(startX, startY);
-                    shadowCtx.lineTo(startX + dirX * length + sway, startY + dirY * length);
-                }
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const kind = grid[y][x].special;
+                const caster = SHADOW_CASTERS[kind];
+                if (!caster) continue;
+                const sprite = sprites[kind];
+                // A tree's canopy (and so most of its shadow) sways with the wind.
+                const sway = kind === 'tree' && Game.Wind
+                    ? Math.round(Game.Wind.lean(x, y, seconds) * Game.Wind.MAX_SHIFT * 0.8)
+                    : 0;
+                const baseX = originX + x * T + Math.round(T / 2);
+                const baseY = originY + y * T + Math.round(T * caster.groundY);
+                g.drawImage(sprite.canvas, baseX + sprite.left + sway, baseY + sprite.top, sprite.width, sprite.height);
             }
-            shadowCtx.stroke();
         }
-        shadowCtx.restore();
+        g.restore();
+
+        // Coverage -> light multiplier: scale by opacity (blue-leaning, as
+        // skylight fills shadows), then invert, so lit ground = white.
+        const k = SHADOW_OPACITY * light.strength;
+        g.save();
+        g.globalCompositeOperation = 'multiply';
+        g.fillStyle = `rgb(${SHADOW_TINT.map(t => Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
+        g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'difference';
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, W, H);
 
         // A cloud blocks the sun, so cast shadows fade out beneath it instead
-        // of stacking with the cloud's shade: erase the shadow layer by the
-        // cloud density (mask alpha = density).
+        // of stacking with the cloud's shade (mask: white, alpha = density).
         if (updateCloudField()) {
-            shadowCtx.save();
-            shadowCtx.globalCompositeOperation = 'destination-out';
-            shadowCtx.imageSmoothingEnabled = true;
-            shadowCtx.drawImage(cloudMaskCanvas, 0, 0, cloudMaskCanvas.width * CLOUD_CELL, cloudMaskCanvas.height * CLOUD_CELL);
-            shadowCtx.restore();
+            g.globalCompositeOperation = 'source-over';
+            g.imageSmoothingEnabled = true;
+            g.drawImage(cloudMaskCanvas, 0, 0, cloudMaskCanvas.width * CLOUD_CELL, cloudMaskCanvas.height * CLOUD_CELL);
         }
+        g.restore();
 
         ctx.save();
-        ctx.globalAlpha = SHADOW_OPACITY * sun.strength;
+        ctx.globalCompositeOperation = 'multiply';
         ctx.drawImage(shadowCanvas, 0, 0);
         ctx.restore();
     }
@@ -243,7 +355,7 @@ Game.Renderer = (function() {
     let cloudCanvas = null;      // multiply layer: how much light reaches the ground
     let cloudCtx = null;
     let cloudImage = null;
-    let cloudMaskCanvas = null;  // alpha = cloud density, used to fade cast shadows
+    let cloudMaskCanvas = null;  // white, alpha = cloud density: fades cast shadows
     let cloudMaskCtx = null;
     let cloudMaskImage = null;
     let cloudKey = null;
@@ -290,7 +402,9 @@ Game.Renderer = (function() {
     /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
     function updateCloudField() {
         if (Game.state.area !== 'overworld' || !Game.Clouds || !Game.Clock) return false;
-        const sun = Game.Clock.sun(Game.Clock.minutes());
+        // Clouds are always there; they only show when there's sun or
+        // moonlight for them to block.
+        const sun = Game.Clock.shadowLight(Game.Clock.minutes());
         if (!sun.up || sun.strength <= 0.01) return false;
 
         const T = Game.config.TILE_SIZE;
@@ -332,7 +446,7 @@ Game.Renderer = (function() {
                 data[i + 1] = v;
                 data[i + 2] = Math.min(255, v + Math.round(6 * d * sun.strength)); // a hint of sky blue
                 data[i + 3] = 255;
-                mask[i] = mask[i + 1] = mask[i + 2] = 0;
+                mask[i] = mask[i + 1] = mask[i + 2] = 255;
                 mask[i + 3] = Math.round(255 * d);
             }
         }
@@ -355,7 +469,7 @@ Game.Renderer = (function() {
 
     function renderTimeOfDayTint() {
         if (Game.state.area !== 'overworld' || !Game.Clock) return;
-        const light = Game.Clock.light(Game.Clock.minutes());
+        const light = Game.Clock.ambient(Game.Clock.minutes());
         if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
         // Multiply = coloured light falling on the scene; it can only darken.
         ctx.save();
@@ -1198,7 +1312,7 @@ Game.Renderer = (function() {
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             const panelWidth = 520;
-            const panelHeight = 390;
+            const panelHeight = 418;
             const panelX = (canvas.width - panelWidth) / 2;
             const panelY = (canvas.height - panelHeight) / 2;
             const health = Game.ECS.getComponent(playerEid, 'health');
@@ -1245,8 +1359,12 @@ Game.Renderer = (function() {
             if (stats) ctx.fillText(`AGI: ${stats.agility}`, rightX, y);
             y += 28;
 
-            const phase = Game.Clock.phase();
-            ctx.fillText(`Time: ${Game.Clock.text()} ${phase === 'day' ? 'Day' : 'Night'}`, leftX, y);
+            ctx.fillText(`Date: ${Game.Clock.dateText()}`, leftX, y);
+            y += 28;
+
+            ctx.fillText(`Time: ${Game.Clock.text()}`, leftX, y);
+            Game.HUD.drawMoon(ctx, rightX + 8, y + 9, 8, Game.Clock.moonPhase(), 1);
+            ctx.fillText(Game.Clock.moonPhaseName(), rightX + 24, y);
             y += 28;
 
             ctx.fillText(`Gold: ${gameState.playerGold}`, leftX, y);

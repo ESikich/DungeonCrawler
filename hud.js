@@ -104,6 +104,39 @@ Game.HUD = (function() {
         return effects;
     }
 
+    /**
+     * Draw the moon at phase `phase` of `cycle` (0 new, cycle/2 full),
+     * centred at (cx, cy). Waxing moons are lit on the right, waning on the
+     * left; the terminator is a half-ellipse whose width follows the phase.
+     */
+    function drawMoon(ctx, cx, cy, r, phase, cycle) {
+        const angle = 2 * Math.PI * phase / cycle;
+        const k = Math.cos(angle);            // 1 new .. -1 full
+        const waxing = phase > 0 && phase < cycle / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (!waxing) ctx.scale(-1, 1);        // waning: lit on the left
+        // Unlit disc, faint so a new moon still reads as an icon.
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(70, 80, 110, 0.85)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(150, 165, 200, 0.6)';
+        ctx.stroke();
+        if (k < 0.999) {
+            ctx.beginPath();
+            ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);       // lit limb (right)
+            const rx = Math.max(0.01, r * Math.abs(k));
+            if (k > 0) ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);  // crescent
+            else ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);      // gibbous
+            ctx.closePath();
+            ctx.fillStyle = 'rgb(232, 236, 248)';
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
     const Sections = {
         renderMeters(ctx, x, y, width, components) {
             const hp = components.health;
@@ -159,11 +192,18 @@ Game.HUD = (function() {
         renderClock(ctx, rightX, y) {
             if (!Game.Clock) return;
             const isDay = Game.Clock.phase() === 'day';
+            const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
             ctx.save();
             ctx.textAlign = 'right';
             ctx.font = '16px "Share Tech Mono", monospace';
             ctx.fillStyle = isDay ? 'rgb(255, 218, 128)' : 'rgb(142, 170, 255)';
-            ctx.fillText(`${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`, rightX, y);
+            ctx.fillText(label, rightX, y);
+            // The moon's current phase, then the date, left of the clock.
+            const width = ctx.measureText(label).width;
+            const moonX = rightX - width - 14;
+            drawMoon(ctx, moonX, y + 8, 7, Game.Clock.moonPhase(), 1);
+            ctx.fillStyle = COLORS.textDim;
+            ctx.fillText(Game.Clock.dateText().toUpperCase(), moonX - 16, y);
             ctx.restore();
         },
 
@@ -211,6 +251,8 @@ Game.HUD = (function() {
     
     // Public API
     return {
+        drawMoon,
+
         getHeight() { 
             return CONFIG.height; 
         },

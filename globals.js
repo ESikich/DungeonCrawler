@@ -21,6 +21,7 @@ const Game = {
         invSelIndex: 0,
         turnCount: 0,
         timeMinutes: 8 * 60,
+        day: 0,
         gameOver: false,
         floor: 0,
         playerGold: 0,
@@ -194,6 +195,7 @@ const Game = {
         this.state.invSelIndex = 0;
         this.state.turnCount = 0;
         this.state.timeMinutes = 8 * 60;
+        this.state.day = 0;
         this.state.gameOver = false;
         this.state.floor = 0;
         this.state.playerGold = 0;
