@@ -2258,6 +2258,40 @@ function testFallFoliage() {
     assert(ratio > 0.2 && ratio < 0.5, 'A sprite with a third of the leaves should drop about a third as many (got ' + ratio.toFixed(2) + ')');
 }
 
+function testStartBedrollReachable() {
+    const result = run(`
+        (function() {
+            const stuck = [];
+            const seeds = new Set();
+            for (let i = 0; i < 40; i++) {
+                Game.Controller.initGame();
+                seeds.add(Game.world.overworldSeed);
+                const grid = Game.world.dungeonGrid;
+                const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+                const roll = Game.ECS.getEntitiesWith(['item', 'position'])
+                    .find(e => Game.ECS.getComponent(e, 'item').effect === 'sleep');
+                const b = Game.ECS.getComponent(roll, 'position');
+                const seen = new Set([p.x + ',' + p.y]);
+                const queue = [[p.x, p.y]];
+                let found = false;
+                while (queue.length && !found) {
+                    const [x, y] = queue.shift();
+                    if (x === b.x && y === b.y) { found = true; break; }
+                    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+                        if (!inBounds(nx, ny) || seen.has(k) || !grid[ny][nx].walkable) continue;
+                        seen.add(k); queue.push([nx, ny]);
+                    }
+                }
+                if (!found) stuck.push(Game.world.overworldSeed);
+            }
+            return {stuck, worlds: seeds.size};
+        })();
+    `);
+    assert(result.worlds > 10, 'the reachability check should cover many worlds (got ' + result.worlds + ')');
+    assert(result.stuck.length === 0, 'the start bedroll should always be reachable (stuck in worlds ' + result.stuck + ')');
+}
+
 function testBedroll() {
     const result = run(`
         (function() {
@@ -2469,6 +2503,747 @@ function testBedroll() {
     assert(result.leftBehind === 0, 'a picked-up bedroll should not reappear on its screen');
 }
 
+function testFishingPoleDelivery() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const grid = Game.world.dungeonGrid;
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            // A clean camp: grass all round, a pond to the east with a sand shore.
+            for (let y = p.y - 7; y <= p.y + 7; y++) {
+                for (let x = p.x - 7; x <= p.x + 7; x++) {
+                    if (inBounds(x, y)) grid[y][x] = Tile.grass();
+                }
+            }
+            Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
+            for (let y = p.y - 3; y <= p.y + 3; y++) {
+                if (inBounds(p.x + 1, y)) grid[y][p.x + 1] = Tile.water();
+                if (inBounds(p.x + 2, y)) grid[y][p.x + 2] = Tile.water();
+            }
+            grid[p.y - 1][p.x] = Tile.tree();
+            const sandAt = {x: p.x, y: p.y + 3};
+            grid[sandAt.y][sandAt.x] = Tile.sand();
+            Game.Systems.Vision.update(eid);
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            Game.Items.createFromData(Game.Items.dataFor('bedroll'), p.x, p.y);
+            Game.Items.pickupAt(p.x, p.y);
+            Game.state.uiMode = 'game'; Game.state.notice = null;
+            const index = inv.items.findIndex(item => item.effect === 'sleep');
+            const poles = () => Game.ECS.getEntitiesWith(['item', 'position'])
+                .filter(e => Game.ECS.getComponent(e, 'item').effect === 'fish');
+
+            Game.Weather.force = 0;
+            Game.state.timeMinutes = 23 * 60;
+            Game.Items.useInventoryItem(index);
+            const sleep = Game.state.sleep, ms = Game.Clock.SLEEP_SECONDS * 1000;
+            Game.Clock.updateSleep(sleep.startMs + ms / 4);
+            const early = Game.Items.deliverFishingPole(sleep, eid);
+            Game.Clock.updateSleep(sleep.startMs + ms * 0.6);
+            const placed = Game.Items.deliverFishingPole(sleep, eid);
+            const again = Game.Items.deliverFishingPole(sleep, eid);
+            const pos = placed !== null ? Game.ECS.getComponent(placed, 'position') : null;
+            Game.world.messages = [];
+            const woke = Game.Clock.updateSleep(sleep.startMs + ms);
+            Game.Items.wakeUp(woke, eid, sleep);
+            const shoreMsg = Game.world.messages.some(m => /shore/.test(m.text));
+
+            // A second night brings no second pole.
+            Game.state.timeMinutes = 23 * 60;
+            Game.Items.useInventoryItem(index);
+            const sleep2 = Game.state.sleep;
+            Game.Clock.updateSleep(sleep2.startMs + ms);
+            Game.Items.deliverFishingPole(sleep2, eid);
+
+            return {early, placed: placed !== null, again, pos, sandAt,
+                onSand: pos && grid[pos.y][pos.x].special === 'sand',
+                byWater: pos && Game.Items.campSiteAt(pos.x, pos.y).water,
+                sprite: pos && Game.ECS.getComponent(placed, 'descriptor').sprite,
+                shoreMsg, count: poles().length};
+        })();
+    `);
+    assert(result.early === null, 'the fishing pole should not appear before halfway through the night');
+    assert(result.placed && result.again === null, 'the fishing pole should appear once during the first night');
+    assert(result.onSand && result.byWater, 'the fishing pole should be left on the sand beside water (got ' + JSON.stringify(result.pos) + ')');
+    assert(result.sprite === 'fishing_pole', 'the fishing pole should use its sprite');
+    assert(result.shoreMsg, 'waking up should mention something on the shore');
+    assert(result.count === 1, 'a later night should not leave another fishing pole (got ' + result.count + ')');
+}
+
+function testShoreChunks() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
+            Game.Items.createFromData(Game.Items.dataFor('fishingPole'), p.x, p.y);
+            Game.Items.pickupAt(p.x, p.y);
+            Game.state.uiMode = 'game'; Game.state.notice = null;
+            const index = inv.items.findIndex(item => item.effect === 'fish');
+            const home = {x: p.x, y: p.y};
+
+            function clearAround(make) {
+                const grid = Game.world.dungeonGrid;
+                for (let y = home.y - 2; y <= home.y + 2; y++) {
+                    for (let x = home.x - 2; x <= home.x + 2; x++) {
+                        if (inBounds(x, y)) grid[y][x] = Tile.grass();
+                    }
+                }
+                if (make) make(grid);
+                p.x = home.x; p.y = home.y;
+            }
+            const last = () => (Game.world.messages[Game.world.messages.length - 1] || {}).text || '';
+
+            // Away from water: nothing.
+            clearAround();
+            const dryUse = Game.Items.useInventoryItem(index);
+            const dryMsg = last();
+            const dryDepth = Game.Forest.depth();
+
+            // In each direction, the shore chunk faces the water.
+            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+            const faces = dirs.map(([dx, dy]) => {
+                // A real pond (a lone water tile is tidied away when the screen reloads).
+                clearAround(grid => {
+                    for (let k = -1; k <= 1; k++) {
+                        for (let d = 1; d <= 2; d++) {
+                            grid[home.y + dy * d + (dx !== 0 ? k : 0)][home.x + dx * d + (dy !== 0 ? k : 0)] = Tile.water();
+                        }
+                    }
+                });
+                Game.Systems.World.saveCurrentOverworldSection();
+                const used = Game.Items.useInventoryItem(index);
+                Game.world.overworldTransition = null;
+                const g = Game.world.dungeonGrid;
+                const here = g[p.y][p.x];
+                const ahead = g[p.y + dy] && g[p.y + dy][p.x + dx];
+                const behind = g[p.y - dy] && g[p.y - dy][p.x - dx];
+                const isWater = t => t && (t.special === 'water' || t.special === 'ocean');
+                // The far edge (beyond the water) is water all along.
+                const W = g[0].length, H = g.length;
+                let farWater = true;
+                for (let i = 0; i < (dx !== 0 ? H : W); i++) {
+                    const fx = dx > 0 ? W - 1 : dx < 0 ? 0 : i;
+                    const fy = dy > 0 ? H - 1 : dy < 0 ? 0 : i;
+                    if (!isWater(g[fy][fx])) farWater = false;
+                }
+                const r = {used, atShore: Game.Forest.atShore(), standOn: here.walkable,
+                    waterAhead: isWater(ahead), landBehind: !!behind && !isWater(behind) && behind.walkable, farWater,
+                    arriveX: p.x, arriveY: p.y};
+                // Walk off the land edge: back on the spot fished from.
+                Game.Systems.Movement.handleMove(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
+                Game.world.overworldTransition = null;
+                r.backHome = Game.Forest.depth() === 0 && p.x === home.x && p.y === home.y;
+                // Coming back finds the same shore, arriving at the same spot.
+                const arrived = {x: r.arriveX, y: r.arriveY};
+                Game.Items.useInventoryItem(index);
+                Game.world.overworldTransition = null;
+                r.sameArrival = Game.Forest.atShore() && p.x === arrived.x && p.y === arrived.y;
+                Game.Systems.Movement.handleMove(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
+                Game.world.overworldTransition = null;
+                return r;
+            });
+
+            // At the shore, the pole casts (no turn); a return visit finds the same shore.
+            home.x -= 1;   // a fresh spot (shores are kept per spot and direction)
+            clearAround(grid => { grid[home.y][home.x + 1] = Tile.ocean(); });
+            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Items.useInventoryItem(index);
+            Game.world.overworldTransition = null;
+            const first = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => t.special)));
+            const oceanShore = Game.world.dungeonGrid.some(row => row.some(t => t.special === 'ocean'));
+            const castUse = Game.Items.useInventoryItem(index);
+            const castMode = {mode: Game.state.uiMode, target: Game.state.cast};
+            Game.Controller.handleCastCancel();
+            const stillShore = Game.Forest.atShore();
+            // Walking off a side edge also leads back home.
+            Game.Systems.Movement.handleMove(eid, p.x, -1);
+            Game.world.overworldTransition = null;
+            const sideHome = Game.Forest.depth() === 0 && p.x === home.x && p.y === home.y;
+            Game.Items.useInventoryItem(index);
+            Game.world.overworldTransition = null;
+            const same = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => t.special))) === first;
+
+            return {dryUse, dryMsg, dryDepth, faces, oceanShore, castUse, castMode, stillShore, sideHome, same};
+        })();
+    `);
+    assert(!result.dryUse && /WATER/.test(result.dryMsg) && result.dryDepth === 0,
+        'away from water the fishing pole should say to find water');
+    result.faces.forEach((f, i) => {
+        assert(f.used && f.atShore, 'using the pole beside water should go to the shore (direction ' + i + ')');
+        assert(f.standOn && f.waterAhead && f.landBehind && f.farWater,
+            'the shore should put land behind the player and water ahead, toward the water they faced (got ' + JSON.stringify(f) + ')');
+        assert(f.backHome, 'walking off the land edge should return to the spot fished from (direction ' + i + ')');
+        assert(f.sameArrival, 'a second visit should arrive at the same place on the beach (direction ' + i + ', got ' + JSON.stringify(f) + ')');
+    });
+    assert(result.oceanShore, 'a shore on the ocean should have ocean water');
+    assert(result.castUse && result.castMode.mode === 'cast' && result.castMode.target && result.stillShore,
+        'at the shore the pole should open the cast cursor and stay there');
+    assert(result.sideHome, 'walking off a side edge of the shore should return home too');
+    assert(result.same, 'returning to the same spot should find the same shore');
+}
+
+function testWaterFeatures() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const home = {x: p.x, y: p.y};
+            const isWater = t => t.special === 'water' || t.special === 'ocean';
+            // Visit many shores (different spots), lake and ocean, and tally what grows where.
+            function survey(make, spots, row) {
+                const tally = {reeds: 0, lilyPad: 0, weeds: 0, rock: 0, onLand: 0, reedsOffEdge: 0,
+                    lilyAtEdge: 0, walkableRock: 0, unwalkableReeds: 0, water: 0, covered: 0,
+                    stacked: 0, rockWeeds: 0, weedsLily: 0, outOfOrder: 0, reedsOnRock: 0,
+                    beachRocks: 0, deepRocks: 0, onLandNotRock: 0, landReeds: 0, landReedsAway: 0,
+                    weedsOffBand: 0, weedSuit: 0, weedCount: 0, bandSuit: 0, bandCount: 0, shoals: 0, noDepth: 0, lilyFar: 0, weedTiles: 0, weedsWithFriends: 0};
+                const order = Game.WaterFeatures.LAYERS;
+                let first = null, again = null;
+                for (let i = 0; i < spots; i++) {
+                    p.x = home.x - 6 + i; p.y = row;
+                    Game.world.dungeonGrid[p.y][p.x] = Tile.grass();   // somewhere the player could stand
+                    Game.Systems.World.saveCurrentOverworldSection();
+                    const w = make();
+                    Game.Forest.enterShore(1, 0, w);
+                    Game.world.overworldTransition = null;
+                    const g = Game.world.dungeonGrid;
+                    const dist = Game.WaterFeatures.distancesFromLand(g);
+                    g.forEach((row, y) => row.forEach((t, x) => {
+                        if (isWater(t)) {
+                            tally.water++;
+                            if (typeof t.depth !== 'number') tally.noDepth++;
+                            if (t.walkable && dist[y][x] > 1) tally.shoals++;
+                            // How well the depth suits weeds: over the band, and where weeds grow (off rocks).
+                            const suit = Game.WaterFeatures.weedSuitability(t.depth, t.special === 'ocean');
+                            if (suit > 0) { tally.bandSuit += suit; tally.bandCount++; }
+                            const f = t.features || [];
+                            if (f.includes('weeds') && !f.includes('rock')) { tally.weedSuit += suit; tally.weedCount++; }
+                        }
+                        if (!t.features) return;
+                        const f = t.features, has = k => f.includes(k);
+                        tally.covered++;
+                        f.forEach(k => tally[k]++);
+                        if (f.length > 1) tally.stacked++;
+                        if (has('rock') && has('weeds')) tally.rockWeeds++;
+                        if (has('weeds') && has('lilyPad')) tally.weedsLily++;
+                        if (f.some((k, i) => i > 0 && order.indexOf(f[i - 1]) >= order.indexOf(k))) tally.outOfOrder++;
+                        if (has('reeds') && has('rock')) tally.reedsOnRock++;
+                        const besideLake = [-1, 0, 1].some(dy => [-1, 0, 1].some(dx =>
+                            g[y + dy] && g[y + dy][x + dx] && g[y + dy][x + dx].special === 'water'));
+                        if (!isWater(t) && t.special === 'sand' && f.join() === 'rock') tally.beachRocks++;
+                        else if (!isWater(t) && f.join() === 'reeds') {
+                            tally.landReeds++;
+                            if (!besideLake) tally.landReedsAway++;
+                        } else if (!isWater(t)) tally.onLandNotRock++;
+                        if (has('rock') && dist[y][x] >= 4) tally.deepRocks++;
+                        if (has('weeds') && !has('rock') && Game.WaterFeatures.weedSuitability(t.depth, t.special === 'ocean') <= 0) tally.weedsOffBand++;
+                        if (has('weeds')) {
+                            tally.weedTiles++;
+                            const friends = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) =>
+                                g[y + dy] && g[y + dy][x + dx] && (g[y + dy][x + dx].features || []).includes('weeds')).length;
+                            if (friends >= 2) tally.weedsWithFriends++;
+                        }
+                        if (has('reeds') && isWater(t) && dist[y][x] !== 1) tally.reedsOffEdge++;
+                        if (has('reeds') && !t.walkable) tally.unwalkableReeds++;
+                        if (has('lilyPad') && dist[y][x] > 3) tally.lilyFar++;
+                        if (has('rock') && t.walkable) tally.walkableRock++;
+                    }));
+                    if (i === 0) first = JSON.stringify(g.map(row => row.map(t => (t.features || []).join('+'))));
+                    Game.Systems.Movement.handleMove(eid, -1, p.y);
+                    Game.world.overworldTransition = null;
+                    if (i === 0) {
+                        p.x = home.x - 6; p.y = row;
+                        Game.Forest.enterShore(1, 0, make());
+                        Game.world.overworldTransition = null;
+                        again = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => (t.features || []).join('+'))));
+                        Game.Systems.Movement.handleMove(eid, -1, p.y);
+                        Game.world.overworldTransition = null;
+                    }
+                }
+                tally.sameAgain = first === again;
+                return tally;
+            }
+            const lake = survey(() => Tile.water(), 10, home.y);
+            const ocean = survey(() => Tile.ocean(), 10, home.y - 1);   // other spots: shores are kept per spot
+            p.x = home.x; p.y = home.y;
+            return {lake, ocean};
+        })();
+    `);
+    const {lake, ocean} = result;
+    assert(lake.reeds > 0 && lake.lilyPad > 0 && lake.weeds > 0 && lake.rock > 0,
+        'lake shores should grow reeds, lily pads, weeds and rocks (got ' + JSON.stringify(lake) + ')');
+    assert(ocean.reeds === 0 && ocean.lilyPad === 0 && ocean.weeds > 0 && ocean.rock > 0,
+        'ocean shores should have kelp and rocks but no reeds or lily pads (got ' + JSON.stringify(ocean) + ')');
+    assert(lake.onLandNotRock === 0 && ocean.onLandNotRock === 0, 'on land, only beach rocks and reeds should appear');
+    assert(lake.landReeds > 0 && lake.landReedsAway === 0, 'reed stands should spill onto the ground right beside a lake, no further');
+    assert(ocean.landReeds === 0, 'reeds should not grow by the ocean');
+    assert(lake.beachRocks + ocean.beachRocks > 0, 'rocks should turn up on the beach too');
+    assert(lake.deepRocks + ocean.deepRocks > 0, 'rocks should turn up in deep water too');
+    const clumpy = (lake.weedsWithFriends + ocean.weedsWithFriends) / (lake.weedTiles + ocean.weedTiles);
+    assert(clumpy > 0.6, 'weeds should grow in clumps, most next to other weeds (got ' + clumpy.toFixed(2) + ')');
+    assert(lake.reedsOffEdge === 0, 'reeds should grow only right along the edge');
+    assert(lake.lilyFar === 0, 'lily pads should stay close to shore');
+    assert(lake.noDepth === 0 && ocean.noDepth === 0, 'every water tile of a shore should have a depth');
+    assert(lake.shoals + ocean.shoals > 0, 'the bottom should have shoals shallow enough to wade, away from the edge');
+    assert(lake.weedsOffBand === 0 && ocean.weedsOffBand === 0, 'weeds should keep to their band of depth');
+    for (const t of [lake, ocean]) {
+        const atWeeds = t.weedSuit / t.weedCount, overBand = t.bandSuit / t.bandCount;
+        assert(atWeeds > overBand + 0.1,
+            'weeds should gather toward their best depth (suitability ' + atWeeds.toFixed(2) + ' where they grow vs ' + overBand.toFixed(2) + ' over the band)');
+    }
+    assert(lake.walkableRock === 0 && ocean.walkableRock === 0, 'rocks in the water should block the way');
+    assert(lake.unwalkableReeds === 0, 'reeds in the shallows should not block wading');
+    assert(lake.stacked > 0 && lake.rockWeeds + ocean.rockWeeds > 0 && lake.weedsLily > 0,
+        'rocks, weeds and lily pads should stack on the same tiles (got ' + JSON.stringify(lake) + ')');
+    assert(lake.outOfOrder === 0 && ocean.outOfOrder === 0, 'layers should go rocks, then weeds, then lily pads (bottom up)');
+    assert(lake.reedsOnRock === 0, 'reeds should not grow on a rock');
+    const share = lake.covered / lake.water;
+    assert(share > 0.08 && share < 0.5, 'features should cover some of the water, not all (got ' + share.toFixed(2) + ')');
+    assert(lake.sameAgain && ocean.sameAgain, 'a shore should look the same on a return visit');
+}
+
+function testFishing() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const F = Game.Fishing;
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const out = {};
+
+            // --- The odds, in set conditions ---
+            const hab = (layers, depth, ocean) => ({layers, around: [layers, ['open']], depth, ocean: !!ocean});
+            const at = (day, minutes, weather) => Object.assign(F.environment(day * 1440 + minutes),
+                {cover: 0.2, wind: 6, rain: 0, pressureTrend: 0, frontPhase: 0.45}, weather || {});
+            const share = (env, h, id) => {
+                const list = F.rates(env, h);
+                const total = list.reduce((s, x) => s + x.rate, 0);
+                const r = list.find(x => x.id === id);
+                return {share: r ? r.rate / total : 0, total, top: list[0] && list[0].id};
+            };
+            const JUL = 313, JAN = 131, SEP = 9;
+            const rocks = hab(['rock'], 4.5), weeds = hab(['weeds'], 2.6), lily = hab(['lilyPad'], 1.4);
+            out.walleyeDusk = share(at(JUL, 21 * 60 + 5), rocks, 'walleye').share;
+            out.walleyeNoon = share(at(JUL, 13 * 60 + 20), rocks, 'walleye').share;
+            out.bullheadNight = share(at(JUL, 0), lily, 'bullhead').share;
+            out.bullheadNoon = share(at(JUL, 13 * 60 + 20), lily, 'bullhead').share;
+            out.frontComing = share(at(JUL, 13 * 60 + 20, {cover: 0.9, wind: 13, pressureTrend: -2, frontPhase: 0.75}), weeds, 'perch').total;
+            out.bluebird = share(at(JUL, 13 * 60 + 20, {cover: 0, wind: 9, pressureTrend: 2, frontPhase: 0.08}), weeds, 'perch').total;
+            out.walleyeClear = share(at(JUL, 13 * 60 + 20, {cover: 0}), rocks, 'walleye').share;
+            out.walleyeCloudy = share(at(JUL, 13 * 60 + 20, {cover: 1}), rocks, 'walleye').share;
+            const oceanList = F.rates(at(JUL, 12 * 60), hab(['weeds'], 2, true)).map(x => x.id);
+            const lakeList = F.rates(at(SEP, 7 * 60), hab(['open'], 6)).map(x => x.id);
+            out.oceanWarmFish = ['bluegill', 'largemouth', 'pumpkinseed', 'carp'].filter(id => oceanList.includes(id));
+            out.lakeSalmon = ['coho', 'chinook'].filter(id => lakeList.includes(id));
+            out.deepSummerTop = share(at(JUL, 12 * 60), hab(['open'], 8), 'cisco').top;
+            out.shallowSummerCisco = share(at(JUL, 12 * 60), weeds, 'cisco').share;
+            const ice = at(JAN, 12 * 60);
+            out.iced = ice.iced;
+            out.iceWeeds = share(ice, weeds, 'perch');
+            out.iceNightBurbot = share(at(JAN, 23 * 60), hab(['rock'], 6), 'burbot').share;
+            out.cohoRun = share(at(SEP, 7 * 60), hab(['open'], 5, true), 'coho').share;
+            out.cohoSummer = share(at(JUL - 60, 7 * 60), hab(['open'], 5, true), 'coho').share;
+            // Spots: edges, drop-offs and two layers together.
+            const noon = at(JUL, 13 * 60 + 20);
+            const rateFor = (h, id) => (F.rates(noon, h).find(x => x.id === id) || {rate: 0}).rate;
+            const spot = (layers, depth, extra) => Object.assign(hab(layers, depth), {edge: 0, steep: 1}, extra || {});
+            out.pikeEdge = rateFor(spot(['weeds'], 3, {edge: 1}), 'pike') / rateFor(spot(['weeds'], 3), 'pike');
+            out.walleyeDrop = rateFor(spot(['rock'], 4.5, {steep: 3}), 'walleye') / rateFor(spot(['rock'], 4.5), 'walleye');
+            out.weedyRocks = rateFor(spot(['rock', 'weeds'], 3.5), 'smallmouth') / rateFor(spot(['rock'], 3.5), 'smallmouth');
+            out.spotText = F.describeSpot(spot(['rock', 'weeds'], 4, {edge: 1, edgeOf: 'weeds', steep: 3}));
+            // Lake trout come in shallow when the big water is cold, and go deep in summer.
+            out.troutShallowMay = share(at(252, 9 * 60), hab(['rock'], 3, true), 'laketrout').share;
+            out.troutShallowAug = share(at(344, 9 * 60), hab(['rock'], 3, true), 'laketrout').share;
+            out.julyLake = F.environment(JUL * 1440 + 720).water.lake;
+            out.janLake = F.environment(JAN * 1440 + 720).water.lake;
+
+            // --- Casting at a real shore ---
+            Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
+            const g0 = Game.world.dungeonGrid;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            Game.Systems.World.saveCurrentOverworldSection();
+            inv.items.length = 0;
+            inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('fishingPole'))));
+            Game.state.timeMinutes = 12 * 60;
+            Game.Weather.force = 0;
+            Game.Items.useInventoryItem(0);                 // down to the shore
+            Game.world.overworldTransition = null;
+            Game.state.uiMode = 'inventory';
+            Game.state.invSelIndex = 0;
+            Game.Controller.handleInventoryUse();           // the pole again: aim
+            out.mode = Game.state.uiMode;
+            const aim = Game.state.cast;
+            out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);
+            const realSpot = aim && F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
+            out.realSpotShape = !!realSpot && realSpot.edge >= 0 && realSpot.edge <= 1 && Number.isFinite(realSpot.steep);
+            out.aimOnWater = !!aim && !!F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
+            // The aim can't go past the range (straight out along the player's row).
+            Game.state.cast.x = p.x; Game.state.cast.y = p.y;
+            for (let i = 0; i < 10; i++) Game.Controller.handleCastMove(1, 0);
+            out.aimCapped = F.inRange(p.x, p.y, Game.state.cast.x, Game.state.cast.y) && Game.state.cast.x - p.x === F.RANGE;
+            // A cast that bites at once: rng gives a short wait, the first species, a size (length, then condition), and a landing.
+            const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
+            const water = F.startTarget();
+            const before = Game.Clock.totalMinutes();
+            const caught = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
+            out.caught = caught;
+            out.waited = Game.Clock.totalMinutes() - before;
+            // The fish waits for a choice: first the field guide page (a new kind), then keep or release.
+            out.pendingBag = inv.items.filter(it => it.kind === 'fish').length;
+            out.catchState = {mode: Game.state.uiMode, page: Game.state.catch && Game.state.catch.page};
+            const guideCard = F.catchCard(Game.state.catch);
+            out.guide = {title: guideCard.title, headings: (guideCard.sections || []).map(x => x.heading), text: (guideCard.sections || []).map(x => x.lines.join(' ')).join(' ')};
+            Game.state.catch.page = 'choice';
+            Game.Controller.handleCatchChoice(true);
+            out.afterKeep = Game.state.uiMode;
+            out.fishInBag = inv.items.filter(it => it.kind === 'fish').length;
+            out.onStringer = F.stringerFish().length;
+            out.log = JSON.parse(JSON.stringify(Game.state.fishLog));
+            out.moment = Game.Clock.momentText(1 * 1440 + 7 * 60 + 19);
+            // The same fish again goes straight to the choice; let it go.
+            F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
+            out.repeatPage = Game.state.catch && Game.state.catch.page;
+            out.repeatCard = Game.state.catch ? F.catchCard(Game.state.catch) : null;
+            Game.Controller.handleCatchChoice(false);
+            out.releasedBagSame = inv.items.filter(it => it.kind === 'fish').length === 0 && F.stringerFish().length === 1;
+            // A cast with no bite takes the full wait.
+            const before2 = Game.Clock.totalMinutes();
+            const miss = F.cast(water.x, water.y, seq([1e-12]));
+            out.miss = {bite: miss.bite, waited: Game.Clock.totalMinutes() - before2};
+            // Fishing a spot hard slows it down.
+            const o1 = F.odds(water.x, water.y).perHour;
+            for (let i = 0; i < 10; i++) F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.99]));
+            out.pressured = F.odds(water.x, water.y).perHour < o1 * 0.7;
+            // ...but only around that spot: a few tiles off, the fish are fresh.
+            out.pressureNear = F.pressureHere(Game.Weather.now(), water.x, water.y + 1) > 0;
+            out.pressureFar = F.pressureHere(Game.Weather.now(), water.x, water.y + 3);
+            // Land isn't a cast.
+            const land = F.cast(p.x - 1, p.y, seq([0.5]));
+            out.landRefused = !land.ok && land.reason === 'land';
+            // A thunderstorm stops fishing.
+            Game.Weather.force = 1;
+            const storm = F.cast(water.x, water.y, seq([0.999]));
+            Game.Weather.force = 0;
+            out.thunderRefused = !storm.ok && storm.reason === 'thunder';
+            // In play, a cast runs in real time: the wait, then the hook set by hand.
+            const rt = {};
+            const runUntil = (phase, limit = 400) => { let r; for (let i = 0; i < limit; i++) { r = F.updateFishing(0.05); if (r === phase || r === 'done') break; } return r; };
+            const t0 = Game.Clock.totalMinutes();
+            F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
+            rt.mode = Game.state.uiMode;
+            const plannedWait = Game.state.fishing.plan.wait;
+            F.updateFishing(0.25);
+            rt.partWait = Game.Clock.totalMinutes() - t0;     // a quarter second: a minute
+            rt.bite = runUntil('bite');
+            rt.waited = Game.Clock.totalMinutes() - t0 === plannedWait;
+            const hk = Game.state.fishing.hook;
+            rt.hook = {width: hk.width, speed: hk.speed};
+            hk.pos = hk.start + hk.width / 2;
+            rt.strike = F.setHook();
+            rt.reel = runUntil('done');
+            rt.afterReel = {mode: Game.state.uiMode, took: Game.Clock.totalMinutes() - t0 - plannedWait, caught: !!Game.state.catch};
+            Game.state.catch.page = 'choice';
+            Game.Controller.handleCatchChoice(false);
+            rt.backToCast = Game.state.uiMode;
+            // Striking outside the zone loses it.
+            F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
+            runUntil('bite');
+            const hk2 = Game.state.fishing.hook;
+            hk2.pos = hk2.start > 0.05 ? 0 : 1;
+            rt.miss = F.setHook();
+            rt.afterMiss = {mode: Game.state.uiMode, fishing: Game.state.fishing, catch: Game.state.catch};
+            // Waiting too long loses it too.
+            F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
+            runUntil('bite');
+            rt.slow = runUntil('done');
+            rt.slowMode = Game.state.uiMode;
+            // Reeling in before a bite.
+            F.startCast(water.x, water.y, seq([1e-12]));
+            F.updateFishing(0.5);
+            rt.reeledIn = F.reelIn() && Game.state.uiMode === 'cast' && !Game.state.fishing;
+            // No bite: the whole wait runs, then back to aiming.
+            const t1 = Game.Clock.totalMinutes();
+            F.startCast(water.x, water.y, seq([1e-12]));
+            rt.none = runUntil('done', 1000);
+            rt.noneWait = Game.Clock.totalMinutes() - t1;
+            rt.noneMode = Game.state.uiMode;
+            // Big fish: a smaller target, a faster marker.
+            const pk = F.BY_ID.pike;
+            const small = F.hooksetFor(pk, {inches: 16, lb: 1}), big = F.hooksetFor(pk, {inches: 40, lb: 18});
+            rt.bigHarder = big.width < small.width && big.speed > small.speed;
+            out.realtime = rt;
+            // Putting the pole away with a fish on the stringer: clean it or let it go first.
+            Game.Controller.handleCastCancel();
+            out.stringerMode = Game.state.uiMode;
+            const stringerCard = F.stringerCard();
+            const kept = F.stringerFish()[0];
+            const cleanTime = F.cleanMinutes(F.BY_ID[kept.species], kept.size);
+            // Marking it to let go and back.
+            F.markStringer(0); const marked = F.stringerFish()[0].choice;
+            F.markStringer(0);
+            const beforeClean = Game.Clock.totalMinutes();
+            Game.Controller.handleStringerDone();
+            // Cleaning plays out over real time: a second in, it's partway.
+            const cleaningMode = Game.state.uiMode;
+            F.updateCleaning(1);
+            const partway = {took: Game.Clock.totalMinutes() - beforeClean, fillets: inv.items.filter(it => it.kind === 'fish').length,
+                done: F.cleaningNow() && F.cleaningNow().done};
+            // Stopping keeps the fish (and its progress) on the stringer.
+            Game.Controller.handleCleaningStop();
+            const stopped = {mode: Game.state.uiMode, left: F.stringerFish().length, minutes: F.stringerCard().rows[0].minutes};
+            Game.Controller.handleStringerDone();
+            let finished = false;
+            for (let i = 0; i < 200 && !finished; i++) finished = F.updateCleaning(0.25) === 'done';
+            if (finished) { Game.state.cast = null; Game.state.uiMode = 'game'; }   // as the game loop does
+            out.cleaned = {cleaningMode, partway, stopped, finished, rows: stringerCard.rows.length, marked, cast: Game.state.cast,
+                took: Game.Clock.totalMinutes() - beforeClean, cleanTime, stringer: Game.state.stringer, mode: Game.state.uiMode,
+                fillets: inv.items.filter(it => it.kind === 'fish' && it.raw).length};
+            // Letting them all go takes no time and adds nothing.
+            Game.state.cast = F.startTarget(); Game.state.uiMode = 'cast';
+            F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
+            Game.state.catch.page = 'choice';
+            Game.Controller.handleCatchChoice(true);
+            Game.Controller.handleCastCancel();
+            F.markStringer(0, 'release');
+            const beforeRelease = Game.Clock.totalMinutes();
+            Game.Controller.handleStringerDone();
+            out.releasedAll = {took: Game.Clock.totalMinutes() - beforeRelease,
+                fillets: inv.items.filter(it => it.kind === 'fish').length, mode: Game.state.uiMode};
+            Game.state.cast = F.startTarget(); Game.state.uiMode = 'cast';
+            // Eating a fish heals.
+            const hp = Game.ECS.getComponent(eid, 'health');
+            hp.hp = Math.max(1, hp.maxHp - 30);
+            const hpBefore = hp.hp;
+            const fishIndex = inv.items.findIndex(it => it.kind === 'fish');
+            const fish = inv.items[fishIndex];
+            const lbBefore = fish.lb, value = fish.value, serving = Math.min(F.SERVING_LB, fish.lb), healBefore = fish.heal;
+            Game.Items.useInventoryItem(fishIndex);
+            out.ate = {healed: hp.hp - hpBefore, expected: Math.min(healBefore, hp.maxHp - hpBefore), value,
+                gone: !inv.items.includes(fish), eaten: lbBefore - (inv.items.includes(fish) ? fish.lb : 0), serving};
+            // Fillets stack by kind, a running total of weight: two walleye add up; a bluegill gets its own.
+            const bag = {items: [], capacity: 5};
+            const w1 = F.fishItem(F.BY_ID.walleye, {inches: 18, lb: 2}), w2 = F.fishItem(F.BY_ID.walleye, {inches: 15, lb: 0.5});
+            F.addFillets(bag, w1);
+            F.addFillets(bag, F.fishItem(F.BY_ID.bluegill, {inches: 8, lb: 0.5}));
+            F.addFillets(bag, w2);
+            const wall = bag.items.find(it => it.species === 'walleye');
+            out.merged = {count: bag.items.length, lb: wall.lb, name: wall.name, hp: wall.hp, parts: w1.heal + w2.heal,
+                kinds: bag.items.map(it => it.name)};
+            const servings = []; let guard = 0;
+            while (wall.lb > 0 && guard++ < 10) servings.push(F.eatFillets(wall));
+            out.merged.servings = servings.length; out.merged.totalHeal = servings.reduce((a, m) => a + m.heal, 0);
+            Game.Controller.handleCastCancel();
+            out.afterCancel = Game.state.uiMode;
+            // Sizes stay within each species' bounds.
+            let sizesOk = true;
+            const rng = seq([0.001, 0.999, 0.3, 0.7, 0.5]);
+            for (const sp of F.SPECIES) for (let i = 0; i < 20; i++) {
+                const z = F.rollSize(sp, rng);
+                if (!(z.lb > 0 && z.inches > 0 && z.inches <= sp.size.max && Math.abs(z.lb - 0.92 * F.standardWeight(sp, z.inches)) <= 0.25 * F.standardWeight(sp, z.inches) + 0.01)) sizesOk = false;
+            }
+            out.sizesOk = sizesOk;
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert(r.walleyeDusk > r.walleyeNoon * 2, 'walleye should bite far more at dusk than at noon (' + r.walleyeDusk.toFixed(2) + ' vs ' + r.walleyeNoon.toFixed(2) + ')');
+    assert(r.bullheadNight > r.bullheadNoon * 2, 'bullhead should bite at night');
+    assert(r.frontComing > r.bluebird * 1.5, 'fish should bite better ahead of a front than after one (' + r.frontComing.toFixed(2) + ' vs ' + r.bluebird.toFixed(2) + '/h)');
+    assert(r.walleyeCloudy > r.walleyeClear, 'walleye should like overcast days');
+    assert(r.oceanWarmFish.length === 0, 'warm-water lake fish should not bite in the ocean (got ' + r.oceanWarmFish + ')');
+    assert(r.lakeSalmon.length === 0, 'salmon should not bite in lakes');
+    assert(r.deepSummerTop === 'cisco' && r.shallowSummerCisco < 0.02, 'in summer cisco should keep to the cold deep water');
+    assert(r.pikeEdge > 1.2, 'pike should bite better on a weed edge (x' + r.pikeEdge.toFixed(2) + ')');
+    assert(r.walleyeDrop > 1.1, 'walleye should bite better on a drop-off (x' + r.walleyeDrop.toFixed(2) + ')');
+    assert(r.weedyRocks > 1.03, 'weedy rocks should beat bare rocks for smallmouth (x' + r.weedyRocks.toFixed(2) + ')');
+    assert(/weed edge/.test(r.spotText) && /drop-off/.test(r.spotText), 'the spot description should name edges and drop-offs (got ' + r.spotText + ')');
+    assert(r.troutShallowMay > r.troutShallowAug * 2, 'lake trout should come shallow in cold spring water, not in August (' + r.troutShallowMay.toFixed(3) + ' vs ' + r.troutShallowAug.toFixed(3) + ')');
+    assert(r.realSpotShape, 'a real shore spot should know its edge and bottom steepness');
+    assert(r.julyLake > 70 && r.janLake < 37, 'lake water should follow the season (July ' + r.julyLake.toFixed(0) + 'F, Jan ' + r.janLake.toFixed(0) + 'F)');
+    assert(r.iced && r.iceWeeds.total > 0.2 && r.iceWeeds.top === 'perch', 'ice fishing should work, perch first (got ' + JSON.stringify(r.iceWeeds) + ')');
+    assert(r.iceNightBurbot > 0.3, 'burbot should bite on winter nights');
+    assert(r.cohoRun > r.cohoSummer * 1.5, 'coho should run in the fall');
+    assert(r.mode === 'cast' && r.aimInRange && r.aimOnWater, 'using the pole at the shore should aim at water in range');
+    assert(r.aimCapped, 'the aim should stop at ' + 4 + ' tiles');
+    assert(r.stringerMode === 'stringer', 'Esc with fish on the stringer should ask what to do with them (got ' + r.stringerMode + ')');
+    assert(r.cleaned.cleaningMode === 'cleaning' && r.cleaned.partway.took === Math.min(2, r.cleaned.cleanTime)
+        && (r.cleaned.cleanTime <= 2 || (r.cleaned.partway.fillets === 0 && r.cleaned.partway.done === 2)),
+        'cleaning should run with real time, not all at once: ' + JSON.stringify(r.cleaned.partway));
+    assert(r.cleaned.cleanTime <= 2 || (r.cleaned.stopped.mode === 'stringer' && r.cleaned.stopped.left === 1
+        && r.cleaned.stopped.minutes === r.cleaned.cleanTime - 2), 'stopping should keep the fish and its progress: ' + JSON.stringify(r.cleaned.stopped));
+    assert(r.cleaned.finished && r.cleaned.mode === 'game' && r.cleaned.cast === null && r.cleaned.stringer === null && r.cleaned.rows === 1
+        && r.cleaned.marked === 'release' && r.cleaned.fillets === 1 && r.cleaned.took === r.cleaned.cleanTime && r.cleaned.took >= 2,
+        'cleaning should take time and put raw fillets in the bag: ' + JSON.stringify(r.cleaned));
+    assert(r.releasedAll.took === 0 && r.releasedAll.fillets === 1 && r.releasedAll.mode === 'game',
+        'letting the stringer go should take no time and add nothing: ' + JSON.stringify(r.releasedAll));
+    assert(r.caught.ok && r.caught.caught && r.pendingBag === 0 && r.fishInBag === 0 && r.onStringer === 1 && r.afterKeep === 'cast',
+        'a landed fish should wait for a choice, go in the bag when kept, and leave you aiming again (got ' + JSON.stringify(r.caught) + ')');
+    assert(r.catchState.mode === 'catch' && r.catchState.page === 'guide' && /^New fish/.test(r.guide.title)
+        && ['Where and when', 'Eating', 'Minnesota rules'].every(h => r.guide.headings.includes(h)) && /Season|limit/i.test(r.guide.text),
+        'the first of a kind should open a field guide page: where and how, eating, and the rules (got ' + JSON.stringify(r.guide) + ')');
+    assert(r.waited >= 1 + 8 && r.waited <= 30 + 8, 'waiting for a bite, and landing the fish, should run the clock (got ' + r.waited + ' min)');
+    assert(r.log[r.caught.species] && r.log[r.caught.species].caught === 1, 'a first catch should be logged');
+    const entry = r.log[r.caught.species];
+    assert(entry && Number.isFinite(entry.bestAt) && Number.isFinite(entry.firstAt) && Number.isFinite(entry.lastAt), 'the log should record when fish were caught');
+    assert(r.moment === 'Sep 7, 2019 07:19', 'catch times should read as a date and time (got ' + r.moment + ')');
+    assert(r.repeatPage === 'choice' && r.releasedBagSame, 'a repeat catch should go straight to keep-or-release, and releasing should leave the bag alone');
+    assert(r.repeatCard && /^You caught a /.test(r.repeatCard.title) && r.repeatCard.lines.some(l => /Caught so far: 2/.test(l)),
+        'every landed fish should show a card, not just the first of its kind (got ' + JSON.stringify(r.repeatCard) + ')');
+    assert(!r.miss.bite && r.miss.waited === 30, 'a cast with no bite should take the full 30 minutes');
+    assert(r.pressured, 'fishing one spot hard should slow the bite');
+    assert(r.pressureNear && r.pressureFar === 0, 'pressure should stay around the spot fished, not the whole shore');
+    assert(r.landRefused, 'casting onto land should be refused');
+    assert(r.thunderRefused, 'fishing should stop in a thunderstorm');
+    const rt = r.realtime;
+    assert(rt.mode === 'fishing' && rt.partWait === 1 && rt.bite === 'bite' && rt.waited,
+        'a cast should wait in real time for its bite: ' + JSON.stringify(rt));
+    assert(rt.strike === 'hooked' && rt.reel === 'done' && rt.afterReel.mode === 'catch' && rt.afterReel.caught && rt.afterReel.took === 8,
+        'striking in the zone should hook the fish and reel it in: ' + JSON.stringify(rt));
+    assert(rt.backToCast === 'cast', 'after the catch, back to aiming');
+    assert(rt.miss === 'missed' && rt.afterMiss.mode === 'cast' && !rt.afterMiss.fishing && !rt.afterMiss.catch,
+        'striking outside the zone should lose the fish: ' + JSON.stringify(rt.afterMiss));
+    assert(rt.slow === 'done' && rt.slowMode === 'cast', 'not striking in time should lose the fish');
+    assert(rt.reeledIn, 'Esc while waiting should reel in');
+    assert(rt.none === 'done' && rt.noneWait === 30 && rt.noneMode === 'cast', 'with no bite, the full wait should run: ' + JSON.stringify(rt));
+    assert(rt.bigHarder, 'a big fish should be harder to hook');
+    assert(rt.hook.width >= 0.08 && rt.hook.width <= 0.4 && rt.hook.speed > 0, 'the hook set should have a sensible zone and speed');
+    assert(r.ate.healed === r.ate.expected && r.ate.healed > 0 && r.ate.value > 0 && Math.abs(r.ate.eaten - r.ate.serving) < 1e-9
+        && (r.ate.gone || r.ate.serving === 0.5), 'eating fillets should heal and use up a serving: ' + JSON.stringify(r.ate));
+    assert(r.merged.count === 2 && Math.abs(r.merged.lb - 1) < 1e-9 && r.merged.hp === r.merged.parts && /^Walleye fillets \(1\.0 lb\)$/.test(r.merged.name)
+        && r.merged.servings === 2 && r.merged.totalHeal === r.merged.hp,
+        'fillets should stack by kind, a running total of weight, eaten a serving at a time: ' + JSON.stringify(r.merged));
+    assert(r.afterCancel === 'game', 'Esc should put the pole away');
+    assert(r.sizesOk, 'fish lengths should stay within their species bounds, and weights near the standard weight for the length');
+}
+
+function testShoreTime() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const out = {};
+            const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
+            const g0 = Game.world.dungeonGrid;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            Game.Systems.World.saveCurrentOverworldSection();
+            const overworldTurn = Game.Clock.minutesPerTurn();
+            Game.Forest.enterShore(1, 0, Tile.water());
+            Game.world.overworldTransition = null;
+            out.atShore = Game.Clock.atShore();
+            // A step's time: by the ground it lands on.
+            const pos = Game.ECS.getComponent(eid, 'position');
+            const g = Game.world.dungeonGrid;
+            const on = (tile) => { g[pos.y][pos.x] = tile; return Game.Clock.minutesPerTurn(); };
+            out.steps = {sand: on(Tile.sand()), light: on(Tile.lightGrass()), grass: on(Tile.grass()),
+                dark: on(Tile.darkGrass()), wading: on(Tile.shallowWater())};
+            // Two steps on sand make a minute.
+            g[pos.y][pos.x] = Tile.sand();
+            const t0 = Game.Clock.totalMinutes();
+            Game.Clock.advance(); Game.Clock.advance();
+            out.sandTwo = Game.Clock.totalMinutes() - t0;
+            out.overworldTurn = overworldTurn;
+            return out;
+        })();
+    `);
+    assert(result.atShore, 'the fishing pole should zoom into a shore');
+    const s = result.steps;
+    assert(s.sand === 0.5 && s.light === 1 && s.grass === 2 && s.dark === 4 && s.wading === 2,
+        'shore steps should take sand 30 s, light grass 1 min, then doubling, wading 2 min: ' + JSON.stringify(s));
+    assert(result.sandTwo === 1, 'two steps on sand should take a minute (got ' + result.sandTwo + ')');
+}
+
+function testFishingRules() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const R = Game.FishingRules;
+            const d = (year, month, day) => ({year, month, day});
+            const open = (id, date) => R.season(id, date).open;
+            const out = {
+                opener2019: R.opener(2019), opener2020: R.opener(2020),
+                walleyeSep: open('walleye', d(2019, 9, 7)), walleyeJan: open('walleye', d(2020, 1, 15)),
+                walleyeApr: open('walleye', d(2020, 4, 1)), walleyeAprWhy: R.season('walleye', d(2020, 4, 1)).why,
+                walleyeOpener: open('walleye', d(2020, 5, 9)),
+                bassCatchRelease: open('largemouth', d(2020, 5, 15)), bassHarvest: open('largemouth', d(2020, 5, 30)),
+                muskieDec: open('muskie', d(2019, 12, 15)), muskieJune: open('muskie', d(2020, 6, 10)),
+                troutOct: open('laketrout', d(2019, 10, 15)), troutFeb: open('laketrout', d(2020, 2, 1)),
+                sturgeon: open('sturgeon', d(2019, 9, 7)), bluegillMar: open('bluegill', d(2020, 3, 15))
+            };
+            const sep = d(2019, 9, 7);
+            const t = R.freshTally(0);
+            out.pikeSlot = R.verdict('pike', 24, sep, t);
+            out.pikeSmall = R.verdict('pike', 20, sep, t).keep;
+            R.count('walleye', 22, t);
+            out.secondBigWalleye = R.verdict('walleye', 23, sep, t);
+            out.smallWalleye = R.verdict('walleye', 15, sep, t).keep;
+            for (let i = 0; i < 20; i++) R.count('bluegill', 7, t);
+            out.overSunfish = R.verdict('pumpkinseed', 6, sep, t);
+            out.carp = R.verdict('carp', 25, sep, t).keep;
+            out.shortMuskie = R.verdict('muskie', 50, sep, t);
+
+            // In a cast: a fish the rules won't let you keep goes back, but is logged.
+            const F = Game.Fishing;
+            const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const g0 = Game.world.dungeonGrid;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            Game.Systems.World.saveCurrentOverworldSection();
+            Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
+            Game.Forest.enterShore(1, 0, Tile.water());
+            Game.world.overworldTransition = null;
+            const water = F.startTarget();
+            const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
+            const realVerdict = R.verdict;
+            R.verdict = () => ({keep: false, why: 'testing the rules'});
+            const before = inv.items.length;
+            const res = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
+            R.verdict = realVerdict;
+            const card = Game.state.catch && F.catchCard(Object.assign({}, Game.state.catch, {page: 'choice'}));
+            Game.Controller.handleCatchChoice(true);     // trying to keep it anyway
+            out.released = {caught: res.caught, legal: res.legal, bagSame: inv.items.length === before,
+                logged: !!(Game.state.fishLog[res.species] && Game.state.fishLog[res.species].caught === 1),
+                canKeep: card && card.canKeep, card: card && card.lines.join(' '), mode: Game.state.uiMode};
+            // A keeper counts toward today's limit, once kept.
+            const second = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
+            const decided = F.decide(true);
+            // (Rough fish such as rock bass have no limit to count toward.)
+            const hasLimit = !!R.GROUP[second.species];
+            out.keptCounts = !!decided && decided.kept && R.todaysLimits().length === (hasLimit ? 1 : 0);
+            out.keptDebug = JSON.stringify({decided, limits: R.todaysLimits(), tally: R.todaysTally(), mode: Game.state.uiMode});
+            out.describe = R.describe('walleye', d(2019, 9, 7)).join(' ');
+            out.describeClosed = R.describe('muskie', d(2019, 12, 15)).join(' ');
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert(r.opener2019.month === 5 && r.opener2019.day === 11 && r.opener2020.day === 9, 'the opener should be May 11, 2019 and May 9, 2020');
+    assert(r.walleyeSep && r.walleyeJan && !r.walleyeApr && r.walleyeOpener, 'walleye should be open from the opener through February');
+    assert(/May 9/.test(r.walleyeAprWhy), 'a closed season should say when it opens (got ' + r.walleyeAprWhy + ')');
+    assert(!r.bassCatchRelease && r.bassHarvest, 'bass should be catch-and-release until Memorial Day weekend');
+    assert(!r.muskieDec && r.muskieJune, 'muskie should be open June to December 1');
+    assert(!r.troutOct && r.troutFeb, 'lake trout should be closed in the fall and open on the winter ice');
+    assert(!r.sturgeon && r.bluegillMar, 'sturgeon go back; sunfish are open all year');
+    assert(!r.pikeSlot.keep && /22 to 26/.test(r.pikeSlot.why) && r.pikeSmall, 'pike from 22 to 26 inches should go back');
+    assert(!r.secondBigWalleye.keep && r.smallWalleye, 'only one walleye over 20 inches a day');
+    assert(!r.overSunfish.keep && /20 sunfish/.test(r.overSunfish.why), 'sunfish should stop at the daily limit of 20 (bluegill and pumpkinseed together)');
+    assert(r.carp, 'carp have no limit');
+    assert(!r.shortMuskie.keep, 'a muskie under 54 inches should go back');
+    assert(r.released.caught && !r.released.legal && !r.released.canKeep && r.released.bagSame && r.released.logged
+        && /testing the rules/.test(r.released.card) && r.released.mode !== 'catch',
+        'a fish the rules forbid should only be let go, still logged, and the card should say why (got ' + JSON.stringify(r.released) + ')');
+    assert(/limit: 6 walleye/.test(r.describe) && /one over 20/.test(r.describe) && /Open today/.test(r.describe), 'the field guide should give the walleye rules (got ' + r.describe + ')');
+    assert(/Not today/.test(r.describeClosed) && /June/.test(r.describeClosed), 'the field guide should say when a closed season opens (got ' + r.describeClosed + ')');
+    assert(r.keptCounts, 'a kept fish should count toward today\'s limit (' + r.keptDebug + ')');
+}
+
 testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
 testNamespaceAliases();
@@ -2504,6 +3279,13 @@ testItemCreatedEvent();
 testItemTaxonomy();
 testNewItemEffects();
 testBedroll();
+testStartBedrollReachable();
+testFishingPoleDelivery();
+testShoreChunks();
+testWaterFeatures();
+testFishing();
+testFishingRules();
+testShoreTime();
 testMonsterCreatedEvent();
 
 console.log('Smoke tests passed');

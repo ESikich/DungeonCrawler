@@ -235,8 +235,9 @@ Game.HUD = (function() {
             ctx.font = '20px "Share Tech Mono", monospace';
             ctx.fillStyle = COLORS.textDim;
             ctx.fillText('WASD MOVE', x, y);
-            ctx.fillText('I INVENTORY', x + width * 0.34, y);
-            ctx.fillText('M MAP', x + width * 0.61, y);
+            ctx.fillText('I INVENTORY', x + width * 0.25, y);
+            ctx.fillText('M MAP', x + width * 0.49, y);
+            ctx.fillText('L LOG', x + width * 0.635, y);
             ctx.fillText('ESC MENU', x + width * 0.78, y);
         },
 

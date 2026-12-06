@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node scripts/serve.js",
     "test": "node tests/smoke.js",
-    "check": "node tests/check-syntax.js"
+    "check": "node tests/check-syntax.js",
+    "fishing-sim": "node scripts/fishing-sim.js"
   }
 }

@@ -2,6 +2,11 @@
  *  Forest Chunks - walk into a tree to explore the woods inside it.
  *  Each level deeper is a smaller clearing; walking off an edge steps
  *  back out beside the tree you entered (or into a neighbouring tree).
+ *
+ *  Shore chunks work the same way: use the fishing pole beside water to
+ *  zoom into the shore at your feet (land behind you, a beach, the water
+ *  ahead). They sit on the same path as forest chunks (frame kind
+ *  'shore'); walking off any edge steps back onto the spot you came from.
  *  ========================= */
 
 Game.Forest = (function() {
@@ -266,6 +271,110 @@ Game.Forest = (function() {
         return grid;
     }
 
+    /**
+     * A shore chunk zoomed in on the tile (spotX, spotY) of the grid at
+     * `index`, with the water `waterTile` lying in direction (wdx, wdy): land
+     * (in the mix of what's around the spot) on the near side, a sand beach,
+     * then water out to the far edge.
+     */
+    function generateShore(index, key, spotX, spotY, wdx, wdy, waterTile) {
+        const hash = hashString(key);
+        const size = sizeForDepth(index + 1);
+        const W = size.width;
+        const H = size.height;
+        const ocean = waterTile && waterTile.special === 'ocean';
+        const ratios = neighborRatios(index, spotX, spotY);
+
+        // 'along' runs toward the water (0 at the land edge); 'across' runs along the shore.
+        const alongLen = wdx !== 0 ? W : H;
+        const acrossLen = wdx !== 0 ? H : W;
+        const along = (x, y) => wdx > 0 ? x : wdx < 0 ? W - 1 - x : wdy > 0 ? y : H - 1 - y;
+        const across = (x, y) => wdx !== 0 ? y : x;
+        const toXY = (a, l) => wdx > 0 ? {x: l, y: a} : wdx < 0 ? {x: W - 1 - l, y: a}
+            : wdy > 0 ? {x: a, y: l} : {x: a, y: H - 1 - l};
+
+        // Where the water starts, per row across: a gently wavy line near the middle.
+        const base = Math.round(alongLen * 0.55);
+        const amp = Math.max(1, Math.round(alongLen * 0.12));
+        const p1 = noise(hash, 0, 0, 41) * Math.PI * 2;
+        const p2 = noise(hash, 0, 0, 42) * Math.PI * 2;
+        const waterFrom = [];
+        for (let a = 0; a < acrossLen; a++) {
+            const wobble = Math.sin(a * 0.45 + p1) * 0.6 + Math.sin(a * 0.21 + p2) * 0.4;
+            waterFrom[a] = clamp(base + Math.round(wobble * amp), 2, alongLen - 2);
+        }
+        const beach = Math.max(1, Math.round(alongLen * 0.12));
+        const treeChance = 0.06 + ratios.tree * 0.35;
+        const rockChance = 0.02 + ratios.rock * 0.2;
+
+        const grid = [];
+        for (let y = 0; y < H; y++) {
+            grid[y] = [];
+            for (let x = 0; x < W; x++) {
+                const l = along(x, y);
+                const line = waterFrom[across(x, y)];
+                const n = noise(hash, x, y, 11);
+                if (l >= line) grid[y][x] = ocean ? Tile.ocean() : Tile.water();
+                else if (l >= line - beach) grid[y][x] = Tile.sand();
+                else if (n < treeChance) grid[y][x] = Tile.tree();
+                else if (n < treeChance + rockChance) grid[y][x] = Tile.rock();
+                else if (noise(hash, x, y, 12) < 0.3) grid[y][x] = Tile.lightGrass();
+                else grid[y][x] = Tile.grass();
+            }
+        }
+
+        const live = Game.world.dungeonGrid;
+        Game.world.dungeonGrid = grid;
+        applyShorelineSand();
+        applyGrassTones();
+        applyWaterTones();
+        Game.world.dungeonGrid = live;
+        if (Game.WaterFeatures) Game.WaterFeatures.scatter(grid, key);
+
+        // Keep the way clear from the land edge to the water's edge in the
+        // middle, where the player arrives (see shoreArrival).
+        const mid = Math.floor(acrossLen / 2);
+        for (let l = 0; l < waterFrom[mid]; l++) {
+            const c = toXY(mid, l);
+            if (Game.WaterFeatures && Game.WaterFeatures.clearRock(grid[c.y][c.x])) continue;   // a beach rock
+            if (!grid[c.y][c.x].walkable) grid[c.y][c.x] = Tile.grass();
+        }
+
+        const section = Game.world.overworldSection || {x: 0, y: 0};
+        const root = path()[0] || {treeX: spotX, treeY: spotY};
+        grid.place = {kind: 'forest', shore: true, key: key, section: {x: section.x, y: section.y}, rootX: root.treeX, rootY: root.treeY};
+        return grid;
+    }
+
+    /**
+     * Where the player arrives in a shore chunk with the water in direction
+     * (wdx, wdy): in the middle along the shore, on the last dry tile before
+     * the water. Worked out from the grid, so a saved copy gives the same spot.
+     */
+    function shoreArrival(grid, wdx, wdy) {
+        const W = gridWidth(grid);
+        const H = gridHeight(grid);
+        const alongLen = wdx !== 0 ? W : H;
+        const mid = Math.floor((wdx !== 0 ? H : W) / 2);
+        const toXY = l => wdx > 0 ? {x: l, y: mid} : wdx < 0 ? {x: W - 1 - l, y: mid}
+            : wdy > 0 ? {x: mid, y: l} : {x: mid, y: H - 1 - l};
+        let arrive = toXY(0);
+        for (let l = 0; l < alongLen; l++) {
+            const c = toXY(l);
+            const special = grid[c.y][c.x].special;
+            if (special === 'water' || special === 'ocean') break;
+            arrive = c;
+        }
+        return arrive;
+    }
+
+    // Where walking off the edge of the chunk `frame` leads, in its parent
+    // grid: beside the tree (forest), or back onto the spot (shore).
+    function stepOutOf(frame, dx, dy) {
+        if (frame.kind === 'shore') return {x: frame.treeX, y: frame.treeY};
+        return {x: frame.treeX + dx, y: frame.treeY + dy};
+    }
+
     // --- Movement between levels ---
 
     function startTransition(fromGrid, dx, dy) {
@@ -287,6 +396,12 @@ Game.Forest = (function() {
 
         isActive() {
             return depth() > 0;
+        },
+
+        /** Whether the player is in a shore chunk (rather than a forest one). */
+        atShore() {
+            const top = path()[depth() - 1];
+            return !!top && top.kind === 'shore';
         },
 
         depth() {
@@ -351,6 +466,38 @@ Game.Forest = (function() {
         },
 
         /**
+         * Zoom into the shore at the player's feet, with the water
+         * `waterTile` (lake or ocean) in direction (wdx, wdy) from them.
+         * Returns true if the player moved.
+         */
+        enterShore(wdx, wdy, waterTile) {
+            const p = playerPos();
+            if (!p || depth() >= MAX_DEPTH) return false;
+            const fromGrid = World().cloneGrid(Game.world.dungeonGrid);
+            this.saveCurrent();
+
+            const index = depth();
+            const key = parentKeyAt(index) + '/shore:' + p.x + ',' + p.y + ':' + wdx + ',' + wdy;
+            path().push({key: key, treeX: p.x, treeY: p.y, kind: 'shore'});
+
+            const cached = sections()[key];
+            Game.world.dungeonGrid = cached ? World().cloneGrid(cached)
+                : generateShore(index, key, p.x, p.y, wdx, wdy, waterTile);
+            sections()[key] = World().cloneGrid(Game.world.dungeonGrid);
+            World().loadOutdoorEntities();
+
+            const arrive = shoreArrival(Game.world.dungeonGrid, wdx, wdy);
+            p.x = arrive.x;
+            p.y = arrive.y;
+
+            startTransition(fromGrid, wdx, wdy);
+            Game.Systems.Vision.update(Game.world.playerEid);
+            Game.Events.emit('world.enterShore', {depth: depth(), key: key});
+            addMessage("You head down to the water's edge.");
+            return true;
+        },
+
+        /**
          * Leave the current chunk off its edge in direction (dx, dy).
          */
         exit(dx, dy) {
@@ -370,8 +517,9 @@ Game.Forest = (function() {
             // Step out beside the tree we came from; if that is off the parent
             // chunk too, keep stepping outward through the levels.
             let frame = path().pop();
-            let tx = frame.treeX + dx;
-            let ty = frame.treeY + dy;
+            const leftShore = frame.kind === 'shore';
+            let tx = stepOutOf(frame, dx, dy).x;
+            let ty = stepOutOf(frame, dx, dy).y;
             let nextSection = null;
             while (true) {
                 const parent = depth() > 0 ? sections()[path()[depth() - 1].key] : parentGridAt(0);
@@ -388,8 +536,8 @@ Game.Forest = (function() {
                     break;
                 }
                 frame = path().pop();
-                tx = frame.treeX + dx;
-                ty = frame.treeY + dy;
+                tx = stepOutOf(frame, dx, dy).x;
+                ty = stepOutOf(frame, dx, dy).y;
             }
 
             if (depth() > 0) {
@@ -421,7 +569,8 @@ Game.Forest = (function() {
             startTransition(fromGrid, dx, dy);
             Game.Systems.Vision.update(Game.world.playerEid);
             Game.Events.emit('world.exitForest', {depth: depth()});
-            addMessage(depth() === 0 ? 'You emerge from the forest.' : 'The trees thin out a little.');
+            addMessage(leftShore ? 'You head back up from the shore.'
+                : depth() === 0 ? 'You emerge from the forest.' : 'The trees thin out a little.');
             return true;
         }
     };

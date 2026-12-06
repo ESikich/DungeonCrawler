@@ -95,13 +95,24 @@ Game.Controller = (function() {
                 const sleep = Game.state.sleep;
                 const woke = Game.Clock.updateSleep(now);
                 Game.Items.healWhileSleeping(sleep, Game.world.playerEid);
+                Game.Items.deliverFishingPole(sleep, Game.world.playerEid);
                 if (woke) Game.Items.wakeUp(woke, Game.world.playerEid, sleep);
+            } else if (Game.state.uiMode === 'fishing' && Game.state.current === 'playing' && Game.Fishing) {
+                // A cast is out: the clock runs while waiting and reeling in.
+                Game.Fishing.updateFishing(dt);
+            } else if (Game.state.uiMode === 'cleaning' && Game.state.current === 'playing' && Game.Fishing) {
+                // Cleaning fish: the clock runs with it, a fish at a time.
+                if (Game.Fishing.updateCleaning(dt) === 'done') {
+                    Game.state.cast = null;
+                    Game.state.uiMode = 'game';
+                }
             } else if (Game.Clock && !Game.Clock.realtimeHeld
                 && Game.state.current === 'playing' && !Game.state.gameOver
                 && Game.state.uiMode === 'game') {
                 // Outdoors fast and only in daylight; underground (no sky) at
                 // true real time, any hour.
-                Game.Clock.tick(dt, Game.state.area === 'dungeon');
+                // A shore, zoomed in for fishing, runs at true real time too.
+                Game.Clock.tick(dt, Game.state.area === 'dungeon' || Game.Clock.atShore());
             }
             this.checkSunsetWarning();
             messageSystem.update();
@@ -266,7 +277,8 @@ Game.Controller = (function() {
             const lastBefore = messages[messages.length - 1];
             Game.state.invNotice = null;
             if (Game.Items.useInventoryItem(Game.state.invSelIndex)) {
-                Game.state.uiMode = 'game';
+                // Back to the game, unless the item opened something else (casting, a notice).
+                if (Game.state.uiMode === 'inventory') Game.state.uiMode = 'game';
                 systems.TurnProcessor.process();
             } else {
                 // It couldn't be used: show why in the inventory, under the
@@ -278,6 +290,75 @@ Game.Controller = (function() {
             }
         },
         
+        // Casting: move the aim within range of the player, cast, or put the pole away.
+        handleCastMove(dx, dy) {
+            const c = Game.state.cast;
+            const p = ecs.getComponent(Game.world.playerEid, 'position');
+            if (!c || !p) return;
+            const x = c.x + dx, y = c.y + dy;
+            if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) return;
+            c.x = x;
+            c.y = y;
+        },
+
+        handleCastConfirm() {
+            const c = Game.state.cast;
+            if (!c) return;
+            // The cast plays out in real time (see update): the wait, the bite, reeling in.
+            const result = Game.Fishing.startCast(c.x, c.y);
+            if (!result.ok && result.reason === 'land') {
+                messageSystem.add('Cast into the water!');
+                return;
+            }
+            if (!result.ok && result.reason === 'thunder') this.handleCastCancel();
+        },
+
+        // While a cast is out: strike at a bite, or reel in before one.
+        handleFishingStrike() {
+            if (Game.Fishing) Game.Fishing.setHook();
+        },
+
+        handleFishingReelIn() {
+            if (Game.Fishing) Game.Fishing.reelIn();
+        },
+
+        handleCatchChoice(keep) {
+            if (Game.Fishing) Game.Fishing.decide(keep);
+        },
+
+        // Putting the pole away: with fish on the stringer, first decide
+        // which to clean (that takes time) and which to let go.
+        handleCastCancel() {
+            if (Game.Fishing && Game.Fishing.stringerFish().length) {
+                Game.state.stringer.row = 0;
+                Game.state.uiMode = 'stringer';
+                return;
+            }
+            Game.state.cast = null;
+            if (Game.state.uiMode === 'cast') Game.state.uiMode = 'game';
+        },
+
+        // Done choosing: cleaning plays out over time (see update), or with
+        // nothing to clean, the pole goes away now.
+        handleStringerDone() {
+            if (Game.Fishing.startCleaning()) {
+                Game.state.uiMode = 'cleaning';
+                return;
+            }
+            Game.state.cast = null;
+            Game.state.uiMode = 'game';
+        },
+
+        // Stop cleaning partway: back to the stringer, to finish or let the rest go.
+        handleCleaningStop() {
+            Game.Fishing.stopCleaning();
+            Game.state.uiMode = 'stringer';
+        },
+
+        handleLogToggle() {
+            Game.state.uiMode = Game.state.uiMode === 'log' ? 'game' : 'log';
+        },
+
         handleInventoryDrop() {
             if (Game.Items.dropInventoryItem(Game.state.invSelIndex)) {
                 Game.state.uiMode = 'game';
@@ -313,6 +394,15 @@ Game.Controller = (function() {
             Game.state.noticesSeen = {};
             Game.state.invNotice = null;
             Game.state.sunsetWarnedDay = null;
+            Game.state.fishingPoleGiven = false;
+            Game.state.cast = null;
+            Game.state.fishLog = {};
+            Game.state.fishingPressure = {};
+            Game.state.fishKept = null;
+            Game.state.stringer = null;
+            Game.state.cleaning = null;
+            Game.state.fishing = null;
+            Game.state.catch = null;
             Game.state.gameOver = false;
             Game.state.floor = 0;
             Game.state.justDescended = false;
@@ -357,6 +447,14 @@ Game.InputHandler = function(gameController) {
     };
     
     this.setup = function() {
+        // A click sets the hook on a bite, as Space does.
+        document.addEventListener('mousedown', (e) => {
+            if (Game.state.current !== 'playing' || Game.state.uiMode !== 'fishing') return;
+            if (e.target && e.target.closest && e.target.closest('button, input, select, a')) return;
+            e.preventDefault();
+            this.controller.handleFishingStrike();
+        });
+
         document.addEventListener('keydown', (e) => {
             const key = e.key;
             
@@ -406,19 +504,53 @@ Game.InputHandler = function(gameController) {
                 return;
             }
 
+            if (Game.state.uiMode === 'cast') {
+                this.handleCastInput(key, e);
+                return;
+            }
+
+            if (Game.state.uiMode === 'stringer') {
+                this.handleStringerInput(key, e);
+                return;
+            }
+
+            if (Game.state.uiMode === 'fishing') {
+                e.preventDefault();
+                if (key === 'Enter' || this.isSpaceKey(e)) this.controller.handleFishingStrike();
+                else if (key === 'Escape') this.controller.handleFishingReelIn();
+                return;
+            }
+
+            if (Game.state.uiMode === 'cleaning') {
+                e.preventDefault();
+                if (key === 'Escape') this.controller.handleCleaningStop();
+                return;
+            }
+
+            if (Game.state.uiMode === 'catch') {
+                this.handleCatchInput(key, e);
+                return;
+            }
+
+            if (Game.state.uiMode === 'log') {
+                if (key === 'l' || key === 'L' || key === 'Escape') this.controller.handleLogToggle();
+                e.preventDefault();
+                return;
+            }
+
             // A notice popup: Enter or Space turns the page (closing after the last), Esc closes it.
             if (Game.state.uiMode === 'notice') {
                 const notice = Game.state.notice;
                 if (key === 'Escape' || !notice) {
                     Game.state.notice = null;
-                    Game.state.uiMode = 'game';
+                    Game.state.uiMode = Game.state.cast ? 'cast' : 'game';
                 } else if (key === 'Enter' || this.isSpaceKey(e)) {
                     // Next page, or close after the last one.
                     if (notice.page < notice.pages.length - 1) {
                         notice.page++;
                     } else {
                         Game.state.notice = null;
-                        Game.state.uiMode = 'game';
+                        Game.state.uiMode = Game.state.cast ? 'cast' : 'game';   // back to casting, if fishing
                     }
                 }
                 e.preventDefault();
@@ -480,6 +612,62 @@ Game.InputHandler = function(gameController) {
         e.preventDefault();
     };
 
+    // A fish just landed: the field guide page (first of its kind), then keep or release.
+    this.handleCatchInput = function(key, e) {
+        const c = Game.state.catch;
+        e.preventDefault();
+        if (!c) { Game.state.uiMode = Game.state.cast ? 'cast' : 'game'; return; }
+        if (c.page === 'guide') {
+            if (key === 'Enter' || key === 'Escape' || this.isSpaceKey(e) || key === 'ArrowRight') c.page = 'choice';
+            return;
+        }
+        if (key === 'k' || key === 'K') {
+            this.controller.handleCatchChoice(true);
+        } else if (key === 'r' || key === 'R') {
+            this.controller.handleCatchChoice(false);
+        } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'A', 'd', 'D', 'w', 'W', 's', 'S'].includes(key)) {
+            if (!c.mustRelease) c.choice = c.choice === 'keep' ? 'release' : 'keep';
+        } else if (key === 'Enter' || this.isSpaceKey(e)) {
+            this.controller.handleCatchChoice(c.choice === 'keep');
+        }
+    };
+
+    // Done fishing: clean or let go each fish on the stringer.
+    this.handleStringerInput = function(key, e) {
+        const s = Game.state.stringer;
+        e.preventDefault();
+        if (!s || !s.fish.length) { this.controller.handleStringerDone(); return; }
+        const F = Game.Fishing;
+        if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+            s.row = (s.row + s.fish.length - 1) % s.fish.length;
+        } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
+            s.row = (s.row + 1) % s.fish.length;
+        } else if (['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(key) || this.isSpaceKey(e)) {
+            F.markStringer(s.row);
+        } else if (key === 'c' || key === 'C') {
+            s.fish.forEach((f, i) => F.markStringer(i, 'clean'));
+        } else if (key === 'r' || key === 'R') {
+            s.fish.forEach((f, i) => F.markStringer(i, 'release'));
+        } else if (key === 'Enter') {
+            this.controller.handleStringerDone();
+        } else if (key === 'Escape') {
+            Game.state.uiMode = Game.state.cast ? 'cast' : 'game';   // keep fishing
+        }
+    };
+
+    this.handleCastInput = function(key, e) {
+        const moves = {ArrowUp: [0, -1], w: [0, -1], W: [0, -1], ArrowDown: [0, 1], s: [0, 1], S: [0, 1],
+            ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0]};
+        if (moves[key]) {
+            this.controller.handleCastMove(moves[key][0], moves[key][1]);
+        } else if (key === 'Enter' || this.isSpaceKey(e)) {
+            this.controller.handleCastConfirm();
+        } else if (key === 'Escape') {
+            this.controller.handleCastCancel();
+        }
+        e.preventDefault();
+    };
+
     this.handleMapInput = function(key, e) {
         switch (key) {
             case 'ArrowUp': case 'w': case 'W':
@@ -526,6 +714,10 @@ Game.InputHandler = function(gameController) {
                 return;
             case 'm': case 'M':
                 this.controller.handleMapToggle();
+                e.preventDefault();
+                return;
+            case 'l': case 'L':
+                this.controller.handleLogToggle();
                 e.preventDefault();
                 return;
             case 'r': case 'R': 
@@ -611,6 +803,8 @@ function initializeGame() {
         
         // Start the game
         game.start();
+        // Paint the shore's rocks, weeds and reeds in idle time, so entering a shore doesn't stall.
+        if (Game.WaterFeatures) Game.WaterFeatures.warm();
         
         console.log('Game initialized successfully with dependency injection!');
         return game;

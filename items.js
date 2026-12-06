@@ -547,6 +547,58 @@ const ItemEffects = {
         return true;
     },
 
+    // Beside water, the fishing pole takes you down to the shore (see
+    // Game.Forest.enterShore). Fishing itself isn't in yet.
+    fish(item, playerEid) {
+        if (Game.state.area !== 'overworld') {
+            addMessage('Stand right next to WATER to fish!');
+            return false;
+        }
+        if (Game.Forest && Game.Forest.atShore()) {
+            // Pick where to cast (see Game.Controller.handleCastInput).
+            const target = Game.Fishing && Game.Fishing.startTarget();
+            if (!target) {
+                addMessage('Stand within ' + Game.Fishing.RANGE + ' steps of the water to cast!');
+                return false;
+            }
+            Game.state.cast = target;
+            Game.state.uiMode = 'cast';
+            return true;
+        }
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        const dir = pos && waterDirectionFrom(pos.x, pos.y);
+        if (!dir) {
+            addMessage('Stand right next to WATER to fish!');
+            return false;
+        }
+        if (!Game.Forest || !Game.Forest.enterShore(dir.x, dir.y, dir.tile)) {
+            addMessage("You cast your line... but nothing's biting yet.");
+            return false;
+        }
+        return true;
+    },
+
+    // A stack of fish fillets (see Game.Fishing): eat a serving to heal.
+    // The stack stays until the last of it is eaten.
+    eat(item, playerEid) {
+        const hp = Game.ECS.getComponent(playerEid, 'health');
+        if (!hp || !Game.Fishing) return false;
+        const meal = Game.Fishing.eatFillets(item);
+        const before = hp.hp;
+        hp.hp = clamp(hp.hp + meal.heal, 0, hp.maxHp);
+        const healed = hp.hp - before;
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (pos && healed > 0) {
+            Game.Events.emit('player.healed', {entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: healed, source: 'fish'});
+        }
+        item.reusable = meal.left > 0;
+        const amount = meal.lb < 1 ? Math.max(1, Math.round(meal.lb * 16)) + ' oz' : meal.lb.toFixed(1) + ' lb';
+        const left = meal.left > 0 ? ' ' + (meal.left < 1 ? Math.max(1, Math.round(meal.left * 16)) + ' oz' : meal.left.toFixed(1) + ' lb') + ' left.' : ' That was the last of it.';
+        const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
+        addMessage((item.raw ? 'You eat ' + amount + ' of raw ' + kind : 'You cook and eat ' + amount + ' of ' + kind) + ' (+' + healed + ' HP).' + left);
+        return true;
+    },
+
     // Helper to ensure status component exists
     ensureStatus(playerEid) {
         let status = Game.ECS.getComponent(playerEid, 'status');
@@ -966,6 +1018,31 @@ const ItemRegistry = {
         effect: 'sleep',
         reusable: true
     },
+    // Left on the shore near the player during their first night's sleep
+    // (see deliverFishingPole).
+    'fishingPole': {
+        kind: 'gear',
+        name: 'Fishing Pole',
+        glyph: '/',
+        color: 'brown',
+        sprite: 'fishing_pole',
+        rarity: 'common',
+        desc: 'A simple pole and line, left on the shore overnight.',
+        notice: {
+            title: 'You found a Fishing Pole!',
+            lines: [
+                'Someone left it on the shore',
+                'while you were sleeping.',
+                '',
+                'Stand next to water and use it',
+                'to head down to the shore. Use it',
+                'again there to cast: pick a spot',
+                'in the water up to 4 steps away.'
+            ]
+        },
+        effect: 'fish',
+        reusable: true
+    },
 
     // === SPECIAL ===
     'gold': ItemHelpers.defineGold()
@@ -1084,6 +1161,24 @@ function campSiteAt(x, y) {
 }
 
 /**
+ * Which way water lies from (x, y): a straight step {x, y} toward it, and the
+ * water tile found, or null if none is beside it. Straight neighbours come
+ * first; water only on a diagonal counts as lying to that side.
+ */
+function waterDirectionFrom(x, y) {
+    const grid = Game.world.dungeonGrid;
+    const isWater = (tx, ty) => inBounds(tx, ty)
+        && (grid[ty][tx].special === 'water' || grid[ty][tx].special === 'ocean');
+    const steps = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+    for (const [dx, dy] of steps) {
+        if (isWater(x + dx, y + dy)) {
+            return {x: dx, y: dx !== 0 ? 0 : dy, tile: grid[y + dy][x + dx]};
+        }
+    }
+    return null;
+}
+
+/**
  * While carrying the bedroll outdoors: a hint when the player is standing
  * where it would work (shown as a badge on screen), else null.
  */
@@ -1148,27 +1243,84 @@ function wakeUp(kind, playerEid, sleep) {
     addMessage(healed > 0
         ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
         : 'Good morning! You made it through the night.');
+    if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
     Game.Events.emit('player.slept', {entityId: playerEid, kind, healed});
 }
 
 /**
  * Put the bedroll on the ground a couple of steps from the start spawn, off
- * the trail to the dungeon (which runs straight up from the spawn).
+ * the trail to the dungeon (which runs straight up from the spawn), on a
+ * tile the player can walk to: found by walking out from the spawn, so a
+ * walkable pocket boxed in by rocks or trees is never chosen.
  */
 function placeStartBedroll(spawn) {
     const grid = Game.world.dungeonGrid;
+    const steps = new Map([[spawn.x + ',' + spawn.y, 0]]);
+    const queue = [{x: spawn.x, y: spawn.y, d: 0}];
     let best = null;
-    for (let y = spawn.y - 3; y <= spawn.y + 3; y++) {
-        for (let x = spawn.x - 3; x <= spawn.x + 3; x++) {
-            if (!inBounds(x, y) || x === spawn.x || !grid[y][x].walkable) continue;
-            if (grid[y][x].special === 'dungeonEntrance') continue;
-            const d = Math.abs(x - spawn.x) + Math.abs(y - spawn.y);
+    while (queue.length) {
+        const {x, y, d} = queue.shift();
+        if (d > 0 && x !== spawn.x && grid[y][x].special !== 'dungeonEntrance') {
             const score = Math.abs(d - 2) * 10 + (x < spawn.x ? 1 : 0);  // 2 steps away, east first
             if (!best || score < best.score) best = {x, y, score};
+        }
+        if (d >= 6) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+            if (!inBounds(nx, ny) || steps.has(k) || !grid[ny][nx].walkable) continue;
+            steps.set(k, d + 1);
+            queue.push({x: nx, y: ny, d: d + 1});
         }
     }
     if (!best) best = {x: spawn.x, y: Math.max(0, spawn.y - 1)};
     return Game.Items.create('bedroll', best.x, best.y);
+}
+
+/**
+ * The first time the player sleeps through a night, a fishing pole turns up
+ * on the shore near their camp, halfway through the night (call after each
+ * Game.Clock.updateSleep with the sleep it was given). Returns its entity on
+ * the step it's left, else null.
+ */
+function deliverFishingPole(sleep, playerEid) {
+    if (!sleep || sleep.kind !== 'night' || Game.state.fishingPoleGiven) return null;
+    if (Game.state.area !== 'overworld') return null;
+    if (Game.Clock.totalMinutes() < (sleep.from + sleep.to) / 2) return null;
+    const pos = Game.ECS.getComponent(playerEid, 'position');
+    if (!pos) return null;
+    const spot = shoreSpotNear(pos.x, pos.y, playerEid);
+    if (!spot) return null;   // nowhere fitting: try again another night
+    Game.state.fishingPoleGiven = true;
+    sleep.fishingPoleLeft = true;
+    return Game.Items.create('fishingPole', spot.x, spot.y);
+}
+
+/**
+ * Open ground beside water a few steps from (x, y), for leaving something
+ * on the shore: sand first, then in sight of the player, then about 3 steps
+ * away. Null if there's none within 6 steps.
+ */
+function shoreSpotNear(x, y, playerEid) {
+    const grid = Game.world.dungeonGrid;
+    const vision = Game.ECS.getComponent(playerEid, 'vision');
+    const R = 6;
+    let best = null;
+    for (let ty = y - R; ty <= y + R; ty++) {
+        for (let tx = x - R; tx <= x + R; tx++) {
+            if (!inBounds(tx, ty) || (tx === x && ty === y)) continue;
+            const tile = grid[ty][tx];
+            if (!tile.walkable) continue;
+            const sand = tile.special === 'sand';
+            if (!sand && tile.special && tile.special !== 'grass') continue;
+            if (!campSiteAt(tx, ty).water) continue;
+            if (Game.ECS.getEntitiesAt(tx, ty).length) continue;
+            const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));
+            const seen = !vision || !vision.visible || vision.visible.has(tx + ',' + ty);
+            const score = (sand ? 0 : 100) + (seen ? 0 : 50) + Math.abs(d - 3) * 5 + Math.abs(tx - x) + Math.abs(ty - y);
+            if (!best || score < best.score) best = {x: tx, y: ty, score};
+        }
+    }
+    return best;
 }
 
 /**
@@ -1312,10 +1464,12 @@ Game.Items = {
     spawnAvoiding: spawnItemsAvoiding,
     placeStartBedroll,
     campSiteAt,
+    waterDirectionFrom,
     campHint,
     sleepHealing,
     healWhileSleeping,
     wakeUp,
+    deliverFishingPole,
     dropLoot,
     pickupAt: pickupItemsAt,
     useInventoryItem,

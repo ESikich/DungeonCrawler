@@ -96,7 +96,33 @@ Game.Clock = {
      */
     minutesPerTurn() {
         if (Game.state.area === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
+        if (this.atShore()) return this.shoreStepMinutes();
         return this.MINUTES_PER_TURN * this.forestTimeScale();
+    },
+
+    /** Whether the player is down at a shore (zoomed in by the fishing pole). */
+    atShore() {
+        return Game.state.area !== 'dungeon' && !!Game.Forest && Game.Forest.atShore();
+    },
+
+    // At a shore, a step takes as long as the ground it lands on: sand is
+    // quick, wading slow, and each darker grass twice the one before.
+    SHORE_STEP_MINUTES: {sand: 0.5, lightGrass: 1, grass: 2, darkGrass: 4, wading: 2},
+
+    /** Minutes for a turn at a shore: by the tile the player stands on (after the step). */
+    shoreStepMinutes() {
+        const m = this.SHORE_STEP_MINUTES;
+        const eid = Game.world && Game.world.playerEid;
+        const p = eid !== undefined && Game.ECS.getComponent(eid, 'position');
+        const grid = Game.world && Game.world.dungeonGrid;
+        const tile = p && grid && grid[p.y] && grid[p.y][p.x];
+        if (!tile) return m.lightGrass;
+        if (tile.special === 'sand') return m.sand;
+        if (tile.special === 'water' || tile.special === 'ocean') return m.wading;
+        const same = (c) => tile.color && tile.color[0] === c[0] && tile.color[1] === c[1] && tile.color[2] === c[2];
+        if (same(Tile.darkGrass().color)) return m.darkGrass;
+        if (same(Tile.grass().color)) return m.grass;
+        return m.lightGrass;
     },
 
     /**
@@ -128,8 +154,8 @@ Game.Clock = {
 
     // On top of each turn's advance the clock also runs by itself: outdoors in
     // daylight a game minute per real second (outdoors at night it moves only
-    // with turns; in a forest, slowed by forestTimeScale), and underground at
-    // true real time, any hour.
+    // with turns; in a forest, slowed by forestTimeScale), and underground and
+    // down at a shore at true real time, any hour.
     REALTIME_MINUTES_PER_SECOND: 1,
     DUNGEON_MINUTES_PER_SECOND: 1 / 60,
     _realtimeCarry: 0,
@@ -261,6 +287,15 @@ Game.Clock = {
         const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         return `${weekdays[d.weekday]} ${months[d.month - 1]} ${d.day}, ${d.year}`;
+    },
+
+    /** A moment (absolute game minutes) as e.g. "Sep 7, 2019 07:19". */
+    momentText(total) {
+        const day = Math.floor(total / this.MINUTES_PER_DAY);
+        const m = total - day * this.MINUTES_PER_DAY;
+        const d = Game.Astro.date(day);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${months[d.month - 1]} ${d.day}, ${d.year} ` + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
     },
 
     // --- The real sky ---
