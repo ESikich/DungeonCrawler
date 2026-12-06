@@ -563,6 +563,12 @@ Game.Leaves = {
     grid: null,
     lastSeconds: null,
     random: Math.random,
+    // Optional: (grid, x, y) -> {rate, leaves} for the tree there, or null for
+    // the defaults. rate multiplies how often it drops a leaf; leaves is its
+    // sprite's leaf pixels, [x, y, r, g, b] in a SPRITE_SIZE sprite: a leaf
+    // starts at one of them, in its colour. No leaf pixels, no leaves.
+    source: null,
+    SPRITE_SIZE: 32,
 
     reset() {
         this.list = [];
@@ -613,11 +619,26 @@ Game.Leaves = {
             for (let x = 0; x < cols; x++) {
                 if (this.list.length >= this.MAX) return;
                 if (grid[y][x].special !== 'tree') continue;
-                const rate = this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain;
+                const source = this.source ? this.source(grid, x, y) : null;
+                if (source && (source.rate <= 0 || (source.leaves && !source.leaves.length))) continue;
+                const rate = (this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain) *
+                    (source ? source.rate : 1);
                 if (this.random() >= rate * dt) continue;
+                let lx, ly, color;
+                if (source && source.leaves) {
+                    // From a real leaf of the sprite, in its colour.
+                    const leaf = source.leaves[Math.floor(this.random() * source.leaves.length)];
+                    lx = (x + (leaf[0] + this.random()) / this.SPRITE_SIZE) * T;
+                    ly = (y + (leaf[1] + this.random()) / this.SPRITE_SIZE) * T;
+                    color = [leaf[2], leaf[3], leaf[4]];
+                } else {
+                    lx = (x + 0.2 + this.random() * 0.6) * T;
+                    ly = (y + 0.1 + this.random() * 0.4) * T;
+                    color = this.COLORS[Math.floor(this.random() * this.COLORS.length)];
+                }
                 this.list.push({
-                    x: (x + 0.2 + this.random() * 0.6) * T,
-                    y: (y + 0.1 + this.random() * 0.4) * T,
+                    x: lx,
+                    y: ly,
                     vx: this.BASE_DRIFT * wind.strength * wind.dirX * heavy,
                     vy: this.BASE_DRIFT * wind.strength * wind.dirY * heavy,
                     fall: 6 + this.random() * 8,
@@ -625,7 +646,7 @@ Game.Leaves = {
                     // Rain brings them down sooner.
                     life: (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain),
                     phase: this.random() * Math.PI * 2,
-                    color: this.COLORS[Math.floor(this.random() * this.COLORS.length)]
+                    color: color
                 });
             }
         }

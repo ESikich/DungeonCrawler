@@ -79,8 +79,8 @@ Game.Renderer = (function() {
             ctx.drawImage(image, x, y, T, T);
             return;
         }
-        const srcW = image.naturalWidth;
-        const srcH = image.naturalHeight;
+        const srcW = image.naturalWidth || image.width;
+        const srcH = image.naturalHeight || image.height;
         for (let i = 0; i < SWAY_SLICES.length - 1; i++) {
             const top = Math.round(srcH * SWAY_SLICES[i] / 32);
             const rows = Math.round(srcH * SWAY_SLICES[i + 1] / 32) - top;
@@ -92,9 +92,184 @@ Game.Renderer = (function() {
         }
     }
 
-    function renderCaster(tile, x, y, screenX, screenY, seconds) {
-        const image = tileImages[tile.special];
-        const loaded = image && image.complete && image.naturalWidth > 0;
+    // --- Seasonal trees (Game.Foliage) ---
+    // Game.FoliageArt (foliage-art.js, built from tiles/tree_fall.png by
+    // scripts/build-foliage-art.js) holds 4 leaf stages (full, 2/3, 1/3, bare):
+    // per stage, the ramp step of every leaf pixel and its opacity, plus the
+    // branches. A tree is drawn by painting any ramp (or a blend, or patches of
+    // several) onto its stage's map. Sprites are built in pixel buffers and
+    // written once, never read back from a canvas (that would shift the
+    // colours of semi-transparent pixels).
+    const TREE_PATTERNS = 8;
+    const TREE_CACHE_MAX = 800;
+    const treeArt = {ready: false, index: [], alpha: [], branch: [], patterns: [], cache: new Map()};
+
+    function decodeBase64(text) {
+        const bin = atob(text);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+    }
+
+    function prepareTreeArt() {
+        try {
+            for (const stage of Game.FoliageArt.stages) {
+                const index = Int8Array.from(decodeBase64(stage.index), v => v === 255 ? -1 : v);
+                treeArt.index.push(index);
+                treeArt.alpha.push(decodeBase64(stage.alpha));
+                treeArt.branch.push(decodeBase64(stage.branch));
+            }
+            prepareTreeShapes();
+            // Leaf cover of the full sprite: falling leaves scale against it.
+            treeArt.fullCover = treeArt.alpha[0].reduce((sum, a, i) => sum + (treeArt.index[0][i] >= 0 ? a / 255 : 0), 0);
+            // Patch patterns: smooth blotches, plus the top and sides turning first.
+            for (let n = 0; n < TREE_PATTERNS; n++) {
+                const grid = [];
+                for (let j = 0; j < 11; j++) {
+                    grid.push([]);
+                    for (let i = 0; i < 11; i++) {
+                        const h = Math.sin(n * 91.7 + i * 12.9898 + j * 78.233) * 43758.5453;
+                        grid[j].push(h - Math.floor(h));
+                    }
+                }
+                const pattern = new Float32Array(1024);
+                for (let y = 0; y < 32; y++) {
+                    for (let x = 0; x < 32; x++) {
+                        const fx = x / 4, fy = y / 4;
+                        const i = Math.floor(fx), j = Math.floor(fy);
+                        let tx = fx - i, ty = fy - j;
+                        tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+                        const a = grid[j][i] + (grid[j][i + 1] - grid[j][i]) * tx;
+                        const b = grid[j + 1][i] + (grid[j + 1][i + 1] - grid[j + 1][i]) * tx;
+                        const exposure = (16 - y) / 16 * 0.35 + Math.abs(x - 15.5) / 16 * 0.25;
+                        pattern[y * 32 + x] = a + (b - a) * ty - 0.5 + exposure;
+                    }
+                }
+                treeArt.patterns.push(pattern);
+            }
+            treeArt.ready = true;
+        } catch (e) {
+            console.warn('Fall tree sprites unavailable:', e && e.message);
+        }
+    }
+
+    /** A 32x32 canvas of a tree in state `st` (Game.Foliage.state) with traits `g`. */
+    function fallTreeSprite(st, g) {
+        const spread = g.patchAmt * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, st.progress)));
+        const pos = Math.round(st.pos * 8) / 8;
+        const wither = Math.round(st.wither * 8) / 8;
+        const spreadQ = Math.round(spread * 4) / 4;
+        const key = st.stage + '|' + pos + '|' + Math.round(g.end * 4) + '|' + wither + '|' + g.shade + '|' + g.patch + '|' + spreadQ;
+        let sprite = treeArt.cache.get(key);
+        if (sprite) {
+            treeArt.cache.delete(key);
+            treeArt.cache.set(key, sprite);     // most recently used last
+            return sprite;
+        }
+        sprite = document.createElement('canvas');
+        sprite.width = sprite.height = 32;
+        const sctx = sprite.getContext('2d');
+        const img = sctx.createImageData(32, 32);
+        img.data.set(treeArt.branch[st.stage]);
+        const index = treeArt.index[st.stage], alpha = treeArt.alpha[st.stage];
+        const pattern = treeArt.patterns[g.patch % TREE_PATTERNS];
+        const ramps = new Map();
+        const top = g.end + 0.3;
+        const leaves = [];      // its leaf pixels [x, y, r, g, b]: where falling leaves start, in their colours
+        const solid = [];       // ...falling back to any solid leaf pixel
+        let cover = 0;          // how much leaf it shows (opacity-weighted pixels)
+        for (let i = 0; i < 1024; i++) {
+            const k = index[i];
+            if (k < 0) continue;
+            // Patches run ahead of or behind the tree as a whole; quarter steps keep the palette small.
+            let p = pos > 0 ? pos + spreadQ * pattern[i] : 0;
+            p = Math.round(clamp(p, 0, top) * 4) / 4;
+            let ramp = ramps.get(p);
+            if (!ramp) {
+                ramp = Game.Foliage.rampAt(p, wither);
+                ramps.set(p, ramp);
+            }
+            const c = ramp[k > 0 ? clamp(k + g.shade, 1, 15) : 0];
+            const o = i * 4;
+            img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = alpha[i];
+            // Leaves start from solid, mid-to-light pixels: the dark steps are
+            // outline and canopy shadow, not darker leaves, and would fall as dirt specks.
+            cover += alpha[i] / 255;
+            if (alpha[i] >= 128) {
+                const leaf = [i & 31, i >> 5, c[0], c[1], c[2]];
+                solid.push(leaf);
+                if (k >= 6) leaves.push(leaf);
+            }
+        }
+        sprite.leaves = leaves.length ? leaves : solid;
+        sprite.leafCover = cover;
+        sctx.putImageData(img, 0, 0);
+        treeArt.cache.set(key, sprite);
+        if (treeArt.cache.size > TREE_CACHE_MAX) treeArt.cache.delete(treeArt.cache.keys().next().value);
+        return sprite;
+    }
+
+    /** {state, genes} of the tree at (x, y) of `grid` on `day`, or null (no foliage info). */
+    function treeLook(grid, x, y, day) {
+        if (!Game.Foliage || day === null || !grid) return null;
+        const genes = Game.Foliage.treeAt(grid, x, y);
+        if (!genes) return null;
+        return {genes, state: Game.Foliage.state(day, genes)};
+    }
+
+    // Falling leaves start from a leaf pixel of the tree's sprite as drawn, in
+    // its colour, and fall in proportion to how much leaf the sprite shows
+    // (relative to the full sprite; a summer tree counts as full), times how
+    // fast the tree is dropping them. A sprite with no leaves drops none.
+    function leafSource(day) {
+        if (day === null || !treeArt.ready || !Game.FoliageArt.summerLeaves) return null;
+        const summerLeaves = Game.FoliageArt.summerLeaves;
+        const SUMMER = {rate: 1, leaves: summerLeaves};
+        return (grid, x, y) => {
+            const look = treeLook(grid, x, y, day);
+            if (!look) return null;
+            if (look.state.summer) return SUMMER;
+            const sprite = fallTreeSprite(look.state, look.genes);
+            return {rate: look.state.leafRate * sprite.leafCover / treeArt.fullCover, leaves: sprite.leaves};
+        };
+    }
+
+    function foliageDay() {
+        return Game.Foliage && Game.state.area === 'overworld' ? Game.Foliage.today() : null;
+    }
+
+    // Grass and water colours follow the season (dormant grass, colder water).
+    const seasonTint = {fade: 0, colors: new Map()};
+    function updateSeasonTint(day) {
+        const fade = day === null ? 0 : Game.Foliage.grassFade(day);
+        if (Math.abs(fade - seasonTint.fade) > 0.002) {
+            seasonTint.fade = fade;
+            seasonTint.colors.clear();
+        }
+    }
+    function tintedFill(tile) {
+        const fade = seasonTint.fade;
+        const water = tile.special === 'water' || tile.special === 'ocean';
+        // Grass, and the ground under trees (a tree tile's own colour is dark grass).
+        const grass = (tile.walkable && (!tile.special || tile.special === 'grass')) || tile.special === 'tree';
+        if (fade <= 0 || !(water || grass) || Game.state.area !== 'overworld') return `rgb(${tile.color.join(',')})`;
+        const key = (water ? 'w' : 'g') + tile.color.join(',');
+        let fill = seasonTint.colors.get(key);
+        if (!fill) {
+            const c = water ? Game.Foliage.waterColor(tile.color, fade) : Game.Foliage.grassColor(tile.color, fade);
+            fill = `rgb(${c.join(',')})`;
+            seasonTint.colors.set(key, fill);
+        }
+        return fill;
+    }
+
+    function renderCaster(tile, x, y, screenX, screenY, seconds, grid = null, day = null) {
+        let image = tileImages[tile.special];
+        if (tile.special === 'tree' && treeArt.ready) {
+            const look = treeLook(grid, x, y, day);
+            if (look && !look.state.summer) image = fallTreeSprite(look.state, look.genes);
+        }
+        const loaded = image && image.complete !== false && (image.naturalWidth || image.width) > 0;
         if (tile.special === 'tree' && Game.Wind) {
             const lean = Game.Wind.lean(x, y, seconds);
             if (loaded) {
@@ -135,7 +310,7 @@ Game.Renderer = (function() {
 
         if (tile.glyph === '<' || tile.glyph === '>') return '#f6d365';
         if (!tile.walkable) return '#33343a';
-        return `rgb(${tile.color.join(',')})`;
+        return tintedFill(tile);
     }
 
     // Forest chunks can be smaller than the play area; center them in it.
@@ -203,7 +378,8 @@ Game.Renderer = (function() {
     // at each ground point, the share of the light's disc its spheres hide.
     // This gives real umbra and penumbra (sharp near the caster, soft far
     // away). All casters of a kind share it, and it only changes when the
-    // light moves, so it is cached. White = full shadow, on opaque black.
+    // light moves, so it is cached. Stored as the light let through: black =
+    // full shadow, on opaque white.
     const shadowSprites = new Map();
     function shadowSprite(kind, light) {
         const T = Game.config.TILE_SIZE;
@@ -265,7 +441,7 @@ Game.Renderer = (function() {
                     }
                     lit *= 1 - cover;
                 }
-                const v = Math.round(255 * (1 - lit));
+                const v = Math.round(255 * lit);
                 const i = (py * cols + px) * 4;
                 data[i] = data[i + 1] = data[i + 2] = v;
                 data[i + 3] = 255;
@@ -278,10 +454,255 @@ Game.Renderer = (function() {
         return sprite;
     }
 
-    // Shadows go on one layer as coverage (white = full shadow), merged with
-    // 'lighten' (the max), so overlapping shadows never stack darker. The
-    // layer is then turned into a light multiplier and multiplied onto the
-    // scene.
+    // --- Tree shadows cast from the sprite ---
+    // The sprite is read as a solid: each row is a slice of the tree at that
+    // height (row 31.4 = the ground, 32 rows = one tile tall), and each slice
+    // is taken to be round, as deep as it is wide. Every opaque pixel becomes
+    // a short column of points through that depth, and each point's shadow is
+    // the light's ray carried down to the ground. So a full canopy casts a
+    // round shadow at noon and a long one at sunset, always attached to the
+    // trunk; a sparse slice (a thinning tree) gets fewer points through its
+    // depth. Trunk and branches are thin, so they cast as a flat silhouette
+    // facing the light: a bare tree's shadow is its branches, not a blob.
+    // Leaves let light through, and each one the light passes takes its share:
+    // what gets through is multiplied leaf by leaf (exp of the summed
+    // density along the ray), so the thick middle of a crown is deep shade
+    // and its thin rim pale and broken, and two crowns overlapping darken a
+    // little more, never past full shade. Wood blocks all light.
+    // The edge softens with height, by the sun's size (sharp at the trunk).
+    // Shape depends only on the leaf stage, not colour, so there are five
+    // shapes (summer + four fall stages), cached per light direction.
+    const TREE_GROUND_ROW = 31.36;     // where the trunk meets the ground (SHADOW_CASTERS.tree.groundY)
+    const TREE_SWAY_ROW = 22;          // rows above this sway with the wind (SWAY_BASE)
+    const LEAF_DENSITY = 0.12;         // optical depth per pixel of path through leaves (20 px of crown: 91% shade)
+    const LEAF_DAPPLE = 0.5;           // leaves clump: density varies +-50% from point to point
+    const SHADOW_SOFT_BASE = 0.35;     // px of extra softness everywhere (pixel-art edges)
+    // The sun's disc blurs a shadow's edge by ~0.93% of the distance from the
+    // caster to the ground, so the far tips of a long shadow are the softest.
+    // Real twigs are far thinner than a pixel branch, so the physical blur is
+    // scaled up to soften tips the way it does in life (1 = physical).
+    const PENUMBRA_SCALE = 2.5;
+    const TREE_SHADOW_CACHE_MAX = 60;
+    const treeShapes = {};
+    const treeShadows = new Map();
+
+    function prepareTreeShapes() {
+        const art = Game.FoliageArt;
+        if (art.summerShape) {
+            treeShapes.summer = {alpha: decodeBase64(art.summerShape.alpha), leaf: decodeBase64(art.summerShape.leaf)};
+        }
+        for (let stage = 0; stage < treeArt.index.length; stage++) {
+            const alpha = new Uint8Array(1024), leaf = new Uint8Array(1024);
+            for (let i = 0; i < 1024; i++) {
+                if (treeArt.index[stage][i] >= 0) { alpha[i] = treeArt.alpha[stage][i]; leaf[i] = 1; }
+                else alpha[i] = treeArt.branch[stage][i * 4 + 3];
+            }
+            treeShapes['fall' + stage] = {alpha, leaf};
+        }
+    }
+
+    function shadowHash(a, b, c) {
+        const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+        return h - Math.floor(h);
+    }
+
+    /**
+     * Rasterise shadow points into a sprite of the light let through (white =
+     * lit, on opaque white). A point is [x, y, leaf, h, wood]: `leaf` is its
+     * leaves' optical depth times the ground area it covers, spread along a
+     * streak in `dir`; `wood` the share of light its wood blocks, a
+     * 1-pixel stamp along that streak. Leaf depth adds up (light through
+     * several leaves multiplies); wood merges by max (opaque wood is opaque).
+     */
+    function rasterTreeShadow(points, dir, streak, soft, size) {
+        if (!points.length) return null;
+        const pad = Math.ceil(soft * 3) + 2;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        const ex = Math.abs(dir[0]) * streak / 2 + size, ey = Math.abs(dir[1]) * streak / 2 + size;
+        for (const p of points) {
+            minX = Math.min(minX, p[0] - ex); maxX = Math.max(maxX, p[0] + ex);
+            minY = Math.min(minY, p[1] - ey); maxY = Math.max(maxY, p[1] + ey);
+        }
+        const left = Math.floor(minX) - pad, top = Math.floor(minY) - pad;
+        const width = Math.ceil(maxX) + pad - left, height = Math.ceil(maxY) + pad - top;
+        // Supersample 2x for smooth edges; coarser for huge (very long, faint) shadows.
+        let q = 2;
+        while (q > 0.25 && width * height * q * q > SHADOW_PIXEL_BUDGET * 4) q /= 2;
+        const bw = Math.max(1, Math.ceil(width * q)), bh = Math.max(1, Math.ceil(height * q));
+        const depth = new Float32Array(bw * bh);   // leaves: optical depth
+        const wood = new Float32Array(bw * bh);    // wood: share of light blocked
+        const box = size * q;                       // one sprite pixel, in buffer cells
+        const blk = Math.max(1, Math.round(box));
+        const steps = Math.max(1, Math.ceil(streak * q / Math.min(1, box)));
+        for (const p of points) {
+            const amount = p[2] / steps;   // optical depth x area, per sample
+            for (let s = 0; s < steps; s++) {
+                const t = ((s + 0.5) / steps - 0.5) * streak;
+                const fx = (p[0] + dir[0] * t - left) * q, fy = (p[1] + dir[1] * t - top) * q;
+                if (amount > 0) {
+                    // Spread over a one-pixel box, by area, so the sum is exact
+                    // (no seams where neighbouring boxes meet).
+                    const x0 = fx - box / 2, y0 = fy - box / 2;
+                    const density = amount / (size * size);   // per unit area
+                    for (let yy = Math.floor(y0); yy < Math.ceil(y0 + box); yy++) {
+                        if (yy < 0 || yy >= bh) continue;
+                        const oy = Math.min(yy + 1, y0 + box) - Math.max(yy, y0);
+                        if (oy <= 0) continue;
+                        for (let xx = Math.floor(x0); xx < Math.ceil(x0 + box); xx++) {
+                            if (xx < 0 || xx >= bw) continue;
+                            const ox = Math.min(xx + 1, x0 + box) - Math.max(xx, x0);
+                            if (ox > 0) depth[yy * bw + xx] += density * ox * oy;
+                        }
+                    }
+                }
+                if (p[4] > 0) {
+                    const cx = Math.floor(fx - blk / 2 + 0.5), cy = Math.floor(fy - blk / 2 + 0.5);
+                    for (let j = 0; j < blk; j++) {
+                        const yy = cy + j;
+                        if (yy < 0 || yy >= bh) continue;
+                        for (let i = 0; i < blk; i++) {
+                            const xx = cx + i;
+                            if (xx < 0 || xx >= bw) continue;
+                            const o = yy * bw + xx;
+                            if (wood[o] < p[4]) wood[o] = p[4];
+                        }
+                    }
+                }
+            }
+        }
+        const raw = document.createElement('canvas');
+        raw.width = bw; raw.height = bh;
+        const rc = raw.getContext('2d');
+        const img = rc.createImageData(bw, bh);
+        for (let o = 0; o < depth.length; o++) {
+            const v = Math.round(Math.exp(-depth[o]) * (1 - wood[o]) * 255);
+            img.data[o * 4] = img.data[o * 4 + 1] = img.data[o * 4 + 2] = v;
+            img.data[o * 4 + 3] = 255;
+        }
+        rc.putImageData(img, 0, 0);
+        // Soften (penumbra); opaque white around it keeps 'multiply' merging exact.
+        const canvas = document.createElement('canvas');
+        canvas.width = bw; canvas.height = bh;
+        const cc = canvas.getContext('2d');
+        cc.fillStyle = '#fff';
+        cc.fillRect(0, 0, bw, bh);
+        if (soft * q > 0.3) cc.filter = `blur(${(soft * q).toFixed(2)}px)`;
+        cc.drawImage(raw, 0, 0);
+        return {canvas, left, top, width: bw / q, height: bh / q};
+    }
+
+    /**
+     * Rasterise points whose blur grows with height: points are grouped into
+     * bands of similar blur (steps of sqrt 2), each band is blurred on its
+     * own, and the bands are multiplied together (each passes its share of
+     * the light), so the base stays crisp and the far tips go soft.
+     */
+    function rasterBlurBands(points, dir, streak, blurAt, size) {
+        if (!points.length) return null;
+        const bands = new Map();
+        for (const p of points) {
+            const level = Math.max(0, Math.round(2 * Math.log2(blurAt(p[3]) / SHADOW_SOFT_BASE)));
+            if (!bands.has(level)) bands.set(level, []);
+            bands.get(level).push(p);
+        }
+        const parts = [];
+        for (const [level, list] of bands) {
+            const part = rasterTreeShadow(list, dir, streak, SHADOW_SOFT_BASE * Math.pow(2, level / 2), size);
+            if (part) parts.push(part);
+        }
+        if (parts.length === 1) return parts[0];
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, q = Infinity;
+        for (const part of parts) {
+            left = Math.min(left, part.left); top = Math.min(top, part.top);
+            right = Math.max(right, part.left + part.width); bottom = Math.max(bottom, part.top + part.height);
+            q = Math.min(q, part.canvas.width / part.width);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil((right - left) * q));
+        canvas.height = Math.max(1, Math.ceil((bottom - top) * q));
+        const c = canvas.getContext('2d');
+        c.fillStyle = '#fff';
+        c.fillRect(0, 0, canvas.width, canvas.height);
+        c.globalCompositeOperation = 'multiply';
+        c.imageSmoothingEnabled = true;
+        for (const part of parts) {
+            c.drawImage(part.canvas, (part.left - left) * q, (part.top - top) * q, part.width * q, part.height * q);
+        }
+        return {canvas, left, top, width: canvas.width / q, height: canvas.height / q};
+    }
+
+    /** {lower, upper} shadow sprites (trunk, swaying crown) of tree shape `name` under `light`, in px from the trunk base. */
+    function treeShadow(name, light) {
+        const shape = treeShapes[name];
+        if (!shape) return null;
+        const T = Game.config.TILE_SIZE;
+        const altitude = Math.max(light.altitude, 0.5) * Math.PI / 180;
+        const dirLength = Math.hypot(light.dirX, light.dirY) || 1;
+        const dx = light.dirX / dirLength, dy = light.dirY / dirLength;
+        const key = name + '|' + (Math.round(altitude * 180 / Math.PI * 4) / 4) + '|' + Math.round(Math.atan2(dy, dx) * 180 / Math.PI * 2) / 2 + '|' + T;
+        let cached = treeShadows.get(key);
+        if (cached) return cached;
+
+        const scale = T / 32;
+        const cot = Math.min(Math.cos(altitude) / Math.sin(altitude), SHADOW_MAX_TILES);
+        // A ray crosses a leaf volume v over ground area v / sin(altitude), so
+        // a point carries v x density / sin(altitude) of optical depth x area
+        // (sin from the capped cot, to match the capped length).
+        const slant = Math.sqrt(1 + cot * cot);
+        const dir = [dx, dy], perp = [-dy, dx];
+        const lower = [], upper = [];
+        for (let sy = 0; sy < 32; sy++) {
+            let minX = 32, maxX = -1, count = 0;
+            for (let sx = 0; sx < 32; sx++) {
+                if (shape.alpha[sy * 32 + sx] > 24) { minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); count++; }
+            }
+            if (maxX < 0) continue;
+            const half = (maxX - minX + 1) / 2, centre = (minX + maxX + 1) / 2;
+            // How full the slice is: sparse slices get few points through their depth.
+            const density = clamp(count / (maxX - minX + 1) * 1.15, 0.12, 1);
+            const h = Math.max(0, TREE_GROUND_ROW - (sy + 0.5));
+            const list = sy < TREE_SWAY_ROW ? upper : lower;
+            for (let sx = 0; sx < 32; sx++) {
+                const a = shape.alpha[sy * 32 + sx];
+                if (a <= 24) continue;
+                const u = sx + 0.5 - 16;
+                const off = sx + 0.5 - centre;
+                const depth = Math.sqrt(Math.max(0.25, half * half - off * off));
+                // Enough points through the depth to join up, given how long each streak is.
+                const leaf = shape.leaf[sy * 32 + sx];
+                const k = leaf ? Math.max(1, Math.round((2 * depth / Math.max(0.75, cot)) * density)) : 1;
+                // The leaves this point stands for: a 1 x 1 x (depth share)
+                // block, thinned in a sparse slice.
+                const volume = 2 * depth * density / k;
+                for (let j = 0; j < k; j++) {
+                    const jitter = leaf && density < 1 ? (shadowHash(sx, sy, j) - 0.5) * (2 * depth / k) : 0;
+                    const d = leaf ? -depth + (j + 0.5) * (2 * depth / k) + jitter : 0;
+                    const clump = 1 + LEAF_DAPPLE * (2 * shadowHash(sy, sx, j + 7) - 1);
+                    const leafDepth = leaf ? LEAF_DENSITY * clump * volume * slant * (a / 255) * scale * scale : 0;
+                    const along = h * cot + d;
+                    list.push([(u * perp[0] + along * dir[0]) * scale, (u * perp[1] + along * dir[1]) * scale, leafDepth, h, leaf ? 0 : a / 255]);
+                }
+            }
+        }
+        // Penumbra: each point's shadow blurs by its distance to the ground
+        // (height / sin(altitude)) times the sun's angular diameter. The
+        // penumbra's full width is about 3 standard deviations of the blur.
+        const blurAt = (h) => PENUMBRA_SCALE * (h * scale / Math.sin(altitude)) * Math.tan(SOURCE_RADIUS * 2) / 3 + SHADOW_SOFT_BASE;
+        const streak = Math.max(1, cot) * scale;
+        cached = {
+            lower: rasterBlurBands(lower, dir, streak, blurAt, scale),
+            upper: rasterBlurBands(upper, dir, streak, blurAt, scale)
+        };
+        treeShadows.set(key, cached);
+        if (treeShadows.size > TREE_SHADOW_CACHE_MAX) treeShadows.delete(treeShadows.keys().next().value);
+        return cached;
+    }
+
+    // Shadows go on one layer as the light let through (white = lit),
+    // multiplied together: where leafy shadows overlap the light passes both
+    // (darker, but never past full shade, as opaque shadow is already 0).
+    // The layer is then turned into a light multiplier and multiplied onto
+    // the scene.
     function renderShadows(grid, originX, originY) {
         const light = directLight(Game.Clock.minutes()); // the sun, or the moon at night
         if (!light.up || light.strength <= 0.01) return;
@@ -300,7 +721,7 @@ Game.Renderer = (function() {
         const g = shadowCtx;
         g.save();
         g.globalCompositeOperation = 'source-over';
-        g.fillStyle = '#000';
+        g.fillStyle = '#fff';
         g.fillRect(0, 0, W, H);
 
         const rows = gridHeight(grid);
@@ -308,12 +729,13 @@ Game.Renderer = (function() {
         g.beginPath();
         g.rect(originX, originY, cols * T, rows * T);
         g.clip();
-        g.globalCompositeOperation = 'lighten';
+        g.globalCompositeOperation = 'multiply';
         g.imageSmoothingEnabled = true;
 
         const sprites = {};
         for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
         const seconds = windSeconds();
+        const day = foliageDay();
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
                 const kind = grid[y][x].special;
@@ -326,15 +748,30 @@ Game.Renderer = (function() {
                     : 0;
                 const baseX = originX + x * T + Math.round(T / 2);
                 const baseY = originY + y * T + Math.round(T * caster.groundY);
+                if (kind === 'tree') {
+                    // Cast from the sprite's own shape (summer, or its fall stage).
+                    const look = treeLook(grid, x, y, day);
+                    const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
+                    const shadow = treeShapes[name] ? treeShadow(name, light) : null;
+                    if (shadow) {
+                        if (shadow.lower) g.drawImage(shadow.lower.canvas, baseX + shadow.lower.left, baseY + shadow.lower.top, shadow.lower.width, shadow.lower.height);
+                        if (shadow.upper) g.drawImage(shadow.upper.canvas, baseX + shadow.upper.left + sway, baseY + shadow.upper.top, shadow.upper.width, shadow.upper.height);
+                        continue;
+                    }
+                }
                 g.drawImage(sprite.canvas, baseX + sprite.left + sway, baseY + sprite.top, sprite.width, sprite.height);
             }
         }
         g.restore();
 
-        // Coverage -> light multiplier: scale by opacity (blue-leaning, as
-        // skylight fills shadows), then invert, so lit ground = white.
+        // Light let through -> light multiplier: invert to the share of light
+        // blocked, scale by opacity (blue-leaning, as skylight fills
+        // shadows), then invert back, so lit ground = white.
         const k = SHADOW_OPACITY * light.strength;
         g.save();
+        g.globalCompositeOperation = 'difference';
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = 'multiply';
         g.fillStyle = `rgb(${SHADOW_TINT.map(t => Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);
@@ -656,6 +1093,7 @@ Game.Renderer = (function() {
             lightCtx = lightCanvas.getContext('2d');
 
             loadTileImage('tree', 'tiles/tree.png');
+            if (Game.Foliage && Game.FoliageArt) prepareTreeArt();
             loadTileImage('rock', 'tiles/rock.png');
             loadTileImage('sand', 'tiles/sand.png');
             loadTileImage('dungeonEntrance', 'tiles/dungeonEntrance.png');
@@ -778,6 +1216,8 @@ Game.Renderer = (function() {
             const left = offsetX + origin.x;
             const top = offsetY + origin.y;
             const outdoors = Game.state.area === 'overworld';
+            const day = foliageDay();
+            updateSeasonTint(day);
 
             // Outdoors: ground first, then shadows, then trees/rocks on top
             // (trees swaying in the wind). Indoors tiles draw in one pass.
@@ -802,7 +1242,7 @@ Game.Renderer = (function() {
                     renderCaster(tile, x, y,
                         left + x * Game.config.TILE_SIZE,
                         top + y * Game.config.TILE_SIZE,
-                        seconds);
+                        seconds, grid, day);
                 }
             }
         },
@@ -815,6 +1255,7 @@ Game.Renderer = (function() {
             }
             const seconds = windSeconds();
             const sky = Game.Weather ? Game.Weather.sky() : {rain: 0, snow: 0};
+            Game.Leaves.source = leafSource(foliageDay());
             Game.Leaves.update(world.dungeonGrid, seconds, sky.rain * (1 - sky.snow));
             const origin = gridOrigin(world.dungeonGrid);
 
@@ -984,7 +1425,7 @@ Game.Renderer = (function() {
 
             if (isVisible) {
                 // Fully visible
-                ctx.fillStyle = `rgb(${tile.color.join(',')})`;
+                ctx.fillStyle = tintedFill(tile);
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
 
                 if (deferCasterImage && SHADOW_CASTERS[tile.special]) {
@@ -1402,6 +1843,7 @@ Game.Renderer = (function() {
         },
 
         renderOverworldMapOverlay(gameState, world) {
+            updateSeasonTint(foliageDay());
             ctx.fillStyle = 'rgba(0,0,0,0.82)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 

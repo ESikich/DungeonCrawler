@@ -505,7 +505,10 @@ Game.Systems = (function() {
             },
 
             cloneGrid(grid) {
-                return grid.map(row => row.map(tile => this.cloneValue(tile)));
+                const clone = grid.map(row => row.map(tile => this.cloneValue(tile)));
+                // Where the grid is in the world (overworld section or forest chunk).
+                if (grid.place) clone.place = grid.place;
+                return clone;
             },
 
             cloneRooms(rooms) {

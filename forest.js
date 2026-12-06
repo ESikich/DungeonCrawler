@@ -257,6 +257,11 @@ Game.Forest = (function() {
             });
         });
 
+        // Where this chunk is (cloneGrid carries it): its trees' species carry
+        // on from around the overworld tree the path started at (Game.Foliage).
+        const section = Game.world.overworldSection || {x: 0, y: 0};
+        const root = path()[0] || {treeX: treeX, treeY: treeY};
+        grid.place = {kind: 'forest', key: key, section: {x: section.x, y: section.y}, rootX: root.treeX, rootY: root.treeY};
         return grid;
     }
 

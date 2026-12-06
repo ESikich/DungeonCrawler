@@ -1284,6 +1284,9 @@ function generateOverworldSection(section) {
     Game.state.area = 'overworld';
     Game.state.floor = 0;
     Game.world.dungeonGrid = [];
+    // Where this grid is in the world (cloneGrid carries it): trees use it to
+    // know which tree they are (see Game.Foliage).
+    Game.world.dungeonGrid.place = {kind: 'overworld', x: section.x, y: section.y};
     Game.world.rooms = [new Room(1, 1, Game.config.DUNGEON_WIDTH - 2, Game.config.DUNGEON_HEIGHT - 2, 'overworld')];
     Game.world.stairsPos = { x: null, y: null };
     Game.world.overworldSection = { x: section.x, y: section.y };

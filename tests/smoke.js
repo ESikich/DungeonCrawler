@@ -1939,6 +1939,154 @@ function testMonsterCreatedEvent() {
     assert(result.hasAi, 'Game.Monsters.createFromData should still create an AI entity');
 }
 
+function testFallFoliage() {
+    const result = run(`
+        (function() {
+            const F = Game.Foliage;
+            const start = Game.Astro.START_DATE;
+            const dayOf = (y, m, d) => Math.round((Date.UTC(y, m - 1, d) - Date.UTC(start.year, start.month - 1, start.day)) / 86400000);
+            const year = start.year + 1;
+            const trees = [];
+            for (let i = 0; i < 300; i++) trees.push(F.genes(i * 2.3, i * 1.7, i, 99));
+            const share = (m, d, test) => trees.filter(g => test(F.state(dayOf(year, m, d) + 0.5, g), g)).length / trees.length;
+
+            const season = F.season(dayOf(year, 8, 1));
+            const peakDate = (name) => season.species[name].peak;   // days after Aug 1
+
+            const genesA = F.genes(10, 20, 10, 20), genesB = F.genes(10, 20, 10, 20);
+
+            // Trees know which grid they belong to.
+            if (Game.state.area !== 'overworld') Game.Systems.World.exitDungeon();
+            Game.world.forestPath = [];
+            Game.world.overworldTransition = null;
+            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            const grid = Game.world.dungeonGrid;
+            let tx = -1, ty = -1;
+            for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].special === 'tree') { tx = x; ty = y; break; }
+            const sameTree = tx < 0 || F.treeAt(grid, tx, ty) === F.treeAt(grid, tx, ty);
+            const strangerUnknown = F.treeAt(grid.map(r => r.slice()), 0, 0) === null;
+            const cloneSame = tx < 0 || F.treeAt(Game.Systems.World.cloneGrid(grid), tx, ty) === F.treeAt(grid, tx, ty);
+
+            // Screen slides: both sides are copies, and must show the same trees as the grids they copy.
+            const genesOf = (g) => {
+                const out = [];
+                for (let y = 0; y < g.length; y++) for (let x = 0; x < g[0].length; x++) if (g[y][x].special === 'tree') out.push(F.treeAt(g, x, y));
+                return out;
+            };
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const W = Game.config.DUNGEON_WIDTH;
+            for (let y = 0; y < Game.world.dungeonGrid.length; y++) Game.world.dungeonGrid[y][W - 1] = Tile.grass();
+            const before = genesOf(Game.world.dungeonGrid);
+            p.x = W - 1; p.y = 5;
+            Game.Systems.Movement.handleMove(Game.world.playerEid, W, 5);
+            const slide = Game.world.overworldTransition;
+            const slideOk = !!slide && slide.fromGrid.place && slide.toGrid.place &&
+                JSON.stringify(genesOf(slide.fromGrid)) === JSON.stringify(before) &&
+                JSON.stringify(genesOf(slide.toGrid)) === JSON.stringify(genesOf(Game.world.dungeonGrid)) &&
+                genesOf(slide.fromGrid).every(g => g !== null);
+            Game.world.overworldTransition = null;
+
+            // Into a forest chunk: the slide's far side is the chunk, with its own place.
+            const g2 = Game.world.dungeonGrid;
+            g2[8][12] = Tile.tree(); g2[8][11] = Tile.grass();
+            p.x = 11; p.y = 8;
+            Game.Systems.Movement.handleMove(Game.world.playerEid, 12, 8);
+            const fslide = Game.world.overworldTransition;
+            const forestOk = !!fslide && fslide.toGrid.place && fslide.toGrid.place.kind === 'forest' &&
+                fslide.fromGrid.place && fslide.fromGrid.place.kind === 'overworld' &&
+                JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.dungeonGrid));
+            Game.world.overworldTransition = null;
+            Game.world.forestPath = [];
+            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+
+            // A source with rate 0 (a bare tree) drops no leaves.
+            const L = Game.Leaves;
+            const forest = [];
+            for (let y = 0; y < 10; y++) { const row = []; for (let x = 0; x < 10; x++) row.push({special: 'tree'}); forest.push(row); }
+            L.reset();
+            L.source = () => ({rate: 0, colors: null});
+            L.update(forest, 0, 1);
+            for (let i = 1; i <= 120; i++) { Game.Wind.drive(i / 60, 1, 0, 1, 1.5); L.update(forest, i / 60, 1); }
+            const bareLeaves = L.list.length;
+
+            // Leaves start on the sprite's leaf pixels, in their colours; none from an empty sprite.
+            const run = (source) => {
+                let r = 7;
+                L.random = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
+                L.reset();
+                L.source = source;
+                L.update(forest, 0, 0);
+                const seen = new Set();
+                let spawned = 0, onPixel = true, colourOk = true;
+                for (let i = 1; i <= 3600; i++) {
+                    Game.Wind.drive(i / 60, 1, 0, 1, 1.5);
+                    L.update(forest, i / 60, 0);
+                    for (const l of L.list) {
+                        if (seen.has(l)) continue;
+                        seen.add(l);
+                        spawned++;
+                        const T = Game.config.TILE_SIZE;
+                        const px = ((l.x / T) % 1) * 32, py = ((l.y / T) % 1) * 32;
+                        const hit = source(forest, 0, 0).leaves.find(p => p[0] === Math.floor(px + 1e-6) && p[1] === Math.floor(py + 1e-6));
+                        if (!hit) onPixel = false;
+                        else if (l.color.join() !== [hit[2], hit[3], hit[4]].join()) colourOk = false;
+                    }
+                }
+                L.random = Math.random;
+                return {spawned, onPixel, colourOk};
+            };
+            const fullLeaves = [], thirdLeaves = [];
+            for (let i = 0; i < 300; i++) fullLeaves.push([4 + (i % 24), 2 + Math.floor(i / 24), 200, 100 + (i % 50), 30]);
+            for (let i = 0; i < 100; i++) thirdLeaves.push(fullLeaves[i * 3]);
+            const full = run(() => ({rate: 1, leaves: fullLeaves}));
+            const third = run(() => ({rate: thirdLeaves.length / fullLeaves.length, leaves: thirdLeaves}));
+            const empty = run(() => ({rate: 1, leaves: []}));
+            L.source = null;
+            L.reset();
+            Game.Wind.undrive();
+
+            return {
+                julySummer: share(7, 15, st => st.summer),
+                sep1Summer: share(9, 1, st => st.summer),
+                oct15Coloured: share(10, 15, st => !st.summer && st.stage <= 1),
+                nov25BareNonMarcescent: share(11, 25, (st, g) => g.marcescent || st.bare),
+                marcescentHold: trees.filter(g => g.marcescent).every(g => { const st = F.state(dayOf(year, 12, 20), g); return st.stage === 2 && st.wither > 0.5; }),
+                anyMarcescent: trees.some(g => g.marcescent),
+                maplePeak: peakDate('sugarMaple'),
+                redMaplePeak: peakDate('redMaple'),
+                oakPeak: peakDate('oak'),
+                deterministic: JSON.stringify(genesA) === JSON.stringify(genesB),
+                rampGreen: JSON.stringify(F.rampAt(0)) === JSON.stringify(F.RAMPS.green),
+                rampGold: JSON.stringify(F.rampAt(1)) === JSON.stringify(F.RAMPS.gold),
+                grassJuly: F.grassFade(dayOf(year, 7, 15)),
+                grassDec: F.grassFade(dayOf(year, 12, 5)),
+                sameTree, strangerUnknown, cloneSame, slideOk, forestOk, bareLeaves, full, third, empty
+            };
+        })()
+    `);
+    assert(result.julySummer === 1, 'Every tree should be in summer leaf in mid-July');
+    assert(result.sep1Summer > 0.95, 'Almost no trees should have turned by Sep 1');
+    assert(result.oct15Coloured > 0.5, 'Most trees should show fall colour with leaves on in mid-October');
+    assert(result.nov25BareNonMarcescent > 0.95, 'Trees other than marcescent oaks should be bare by late November');
+    assert(result.anyMarcescent && result.marcescentHold, 'Marcescent oaks should keep withered leaves into winter');
+    // Days after Aug 1: Oct 1 = 61.
+    assert(result.maplePeak >= 61 && result.maplePeak <= 85, 'Sugar maples should reach full colour in October (got day ' + result.maplePeak + ')');
+    assert(result.redMaplePeak < result.oakPeak && result.maplePeak < result.oakPeak, 'Maples should peak before oaks');
+    assert(result.deterministic, 'A tree\'s traits should depend only on where it stands');
+    assert(result.rampGreen && result.rampGold, 'Colour positions 0 and 1 should be the green and gold ramps');
+    assert(result.grassJuly === 0 && result.grassDec > 0.6, 'Grass should be green in July and dormant by December');
+    assert(result.sameTree, 'treeAt should return the same tree each time');
+    assert(result.strangerUnknown, 'A grid with no place should have no tree identities');
+    assert(result.cloneSame, 'A copy of a grid should show the same trees');
+    assert(result.slideOk, 'Both sides of an overworld screen slide should show the same trees as before and after');
+    assert(result.forestOk, 'Entering a forest should slide from the overworld grid to the chunk, each with its own trees');
+    assert(result.bareLeaves === 0, 'A bare tree (leaf rate 0) should drop no leaves');
+    assert(result.empty.spawned === 0, 'A sprite with no leaf pixels should drop no leaves');
+    assert(result.full.spawned > 20 && result.full.onPixel && result.full.colourOk, "Falling leaves should start on the sprite's leaf pixels, in their colours");
+    const ratio = result.third.spawned / result.full.spawned;
+    assert(ratio > 0.2 && ratio < 0.5, 'A sprite with a third of the leaves should drop about a third as many (got ' + ratio.toFixed(2) + ')');
+}
+
 testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
 testNamespaceAliases();
@@ -1967,6 +2115,7 @@ testSnowAndWind();
 testFallingLeaves();
 testFireflies();
 testForestChunks();
+testFallFoliage();
 testCombatDamageEvent();
 testItemCreatedEvent();
 testItemTaxonomy();

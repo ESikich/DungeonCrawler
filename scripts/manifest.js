@@ -11,6 +11,8 @@ const browserScripts = [
     'monsters.js',
     'systems.js',
     'forest.js',
+    'foliage.js',
+    'foliage-art.js',
     'hud.js',
     'renderer.js',
     'visual-effects.js',
@@ -35,6 +37,7 @@ const smokeScripts = [
     'monsters.js',
     'systems.js',
     'forest.js',
+    'foliage.js',
     'main.js'
 ];
 

@@ -137,6 +137,11 @@
         button('Jan 15', toDate(1, 15)), button('Apr 15', toDate(4, 15)), button('Jul 15', toDate(7, 15)),
         button('Oct 15', toDate(10, 15)), button('Dec 21', toDate(12, 21))
     ]));
+    // Fall foliage: first colour, maples peaking, metro peak, oaks peaking, mostly bare.
+    panel.appendChild(el('div', {class: 'buttons'}, [
+        button('Sep 25', toDate(9, 25)), button('Oct 8', toDate(10, 8)), button('Oct 15', toDate(10, 15)),
+        button('Oct 25', toDate(10, 25)), button('Nov 5', toDate(11, 5))
+    ]));
 
     // Fast-forward: game minutes per real second.
     const speed = el('select', {}, [
@@ -267,8 +272,31 @@
             `shown: rain ${sky.rain.toFixed(2)} snow ${sky.snow.toFixed(2)} cover ${sky.cover.toFixed(2)}`,
             `system #${sim.cycle}: ${phaseName(sim.phase)} (${sim.phase.toFixed(2)})`,
             `sun ${hhmm(Game.Clock.sunrise())}–${hhmm(Game.Clock.sunset())}  moon ${Game.Clock.moonPhaseName().toLowerCase()}`,
-            `normals: ${Math.round(Game.Climate.at(Game.Climate.HIGH, Game.Climate.dayOfYear(day)))}/${Math.round(Game.Climate.at(Game.Climate.LOW, Game.Climate.dayOfYear(day)))}°F`
+            `normals: ${Math.round(Game.Climate.at(Game.Climate.HIGH, Game.Climate.dayOfYear(day)))}/${Math.round(Game.Climate.at(Game.Climate.LOW, Game.Climate.dayOfYear(day)))}°F`,
+            foliageLine()
         ].join('\n');
+    }
+
+    // Trees on this screen by look, and how dormant the grass is.
+    function foliageLine() {
+        const F = Game.Foliage, grid = Game.world.dungeonGrid;
+        if (!F || Game.state.area !== 'overworld' || !grid) return 'trees: (indoors)';
+        const today = F.today();
+        const n = {green: 0, turning: 0, full: 0, thinning: 0, bare: 0};
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                if (grid[y][x].special !== 'tree') continue;
+                const g = F.treeAt(grid, x, y);
+                if (!g) continue;
+                const st = F.state(today, g);
+                if (st.summer) n.green++;
+                else if (st.bare) n.bare++;
+                else if (st.stage > 0) n.thinning++;
+                else if (st.progress >= 1) n.full++;
+                else n.turning++;
+            }
+        }
+        return `trees: ${n.green} green ${n.turning} turning ${n.full} full ${n.thinning} thinning ${n.bare} bare  grass ${F.grassFade(today).toFixed(2)}`;
     }
 
     // Fast-forward and refresh, a few times a second.
