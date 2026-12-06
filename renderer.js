@@ -92,7 +92,7 @@ Game.Renderer = (function() {
     function renderSwayingImage(image, x, y, lean) {
         const T = Game.config.TILE_SIZE;
         const shift = lean * Game.Wind.MAX_SHIFT;
-        if (Math.round(shift) === 0) {
+        if (Math.round(shift) === 0 || Game.Perf.skip.sway) {
             ctx.drawImage(image, x, y, T, T);
             return;
         }
@@ -798,7 +798,7 @@ Game.Renderer = (function() {
 
         // A cloud blocks the sun, so cast shadows fade out beneath it instead
         // of stacking with the cloud's shade (mask: white, alpha = density).
-        if (updateCloudField()) {
+        if (!Game.Perf.skip.clouds && updateCloudField()) {
             g.globalCompositeOperation = 'source-over';
             g.imageSmoothingEnabled = true;
             g.drawImage(cloudMaskCanvas, 0, 0, cloudMaskCanvas.width * CLOUD_CELL, cloudMaskCanvas.height * CLOUD_CELL);
@@ -956,7 +956,7 @@ Game.Renderer = (function() {
     }
 
     function renderCloudShadows() {
-        if (updateCloudField()) {
+        if (!Game.Perf.skip.clouds && updateCloudField()) {
             ctx.save();
             ctx.globalCompositeOperation = 'multiply';
             ctx.imageSmoothingEnabled = true;
@@ -965,7 +965,7 @@ Game.Renderer = (function() {
         }
         // Under an overcast the colour drains out of the day.
         const grey = Game.state.area === 'overworld' && Game.Weather ? Game.Weather.grey() : 0;
-        if (grey > 0.01) {
+        if (grey > 0.01 && !Game.Perf.skip.grey) {
             ctx.save();
             ctx.globalCompositeOperation = 'saturation';
             ctx.globalAlpha = grey;
@@ -1152,39 +1152,56 @@ Game.Renderer = (function() {
         renderGameView(gameState, world, playerEid) {
             const shakeOffset = Game.VisualEffects ? Game.VisualEffects.DungeonShake.getOffset() : {x: 0, y: 0};
 
+            const P = Game.Perf;
+            const off = P.skip;
+            let t = P.begin();
             ctx.save();
             ctx.translate(shakeOffset.x, shakeOffset.y);
             if (Game.Weather) {
                 Game.Weather.tick(windSeconds());
                 updateWind(windSeconds());
             }
+            t = P.lap('render.weather', t);
             if (world.overworldTransition) {
                 this.renderOverworldTransition(world, playerEid);
+                t = P.lap('render.slide', t);
             } else {
-                this.renderDungeon(world, playerEid);
+                this.renderDungeon(world, playerEid);   // times its own parts
+                t = P.begin();
                 this.renderEntities(playerEid, gridOrigin(world.dungeonGrid));
                 this.renderExplosions(Game.effects.explosions);
-                this.renderLighting(playerEid);
+                t = P.lap('render.entities', t);
+                if (!off.lighting) this.renderLighting(playerEid);
+                t = P.lap('render.lighting', t);
             }
             renderCloudShadows();
-            renderFog();
+            t = P.lap('render.clouds', t);
+            if (!off.fog) renderFog();
+            t = P.lap('render.fog', t);
             // Rain falls through the light, so night and overcast dim it too.
-            this.renderRain(world);
-            renderTimeOfDayTint();
+            if (!off.rain) this.renderRain(world);
+            t = P.lap('render.rain', t);
+            if (!off.tint) renderTimeOfDayTint();
             if (Game.Weather) renderLightning(windSeconds());
+            t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
-            if (!world.overworldTransition) this.renderFireflies(world);
+            if (!world.overworldTransition && !off.fireflies) this.renderFireflies(world);
+            t = P.lap('render.fireflies', t);
             ctx.restore();
             
-            if (gameState.uiMode === 'game' && !gameState.sleep) this.renderCampHint(playerEid);
+            if (!off.hud) {
+                if (gameState.uiMode === 'game' && !gameState.sleep) this.renderCampHint(playerEid);
 
-            // UI rendering (delegated to HUD module)
-            Game.HUD.render(ctx, gameState, playerEid);
-            Game.HUD.renderMessages(ctx, world.messages);
+                // UI rendering (delegated to HUD module)
+                Game.HUD.render(ctx, gameState, playerEid);
+                Game.HUD.renderMessages(ctx, world.messages);
+            }
+            t = P.lap('render.hud', t);
 
             if (Game.VisualEffects) {
                 Game.VisualEffects.render(ctx);
             }
+            P.end('render.vfx', t);
             
             // Overlays
             if (gameState.uiMode === 'inventory') {
@@ -1240,6 +1257,9 @@ Game.Renderer = (function() {
             const outdoors = Game.state.area === 'overworld';
             const day = foliageDay();
             updateSeasonTint(day);
+            const P = Game.Perf;
+            const timed = grid === Game.world.dungeonGrid && !Game.world.overworldTransition;
+            let t = P.begin();
 
             // Outdoors: ground first, then shadows, then trees/rocks on top
             // (trees swaying in the wind). Indoors tiles draw in one pass.
@@ -1249,13 +1269,16 @@ Game.Renderer = (function() {
                 }
             }
 
+            if (timed) t = P.lap('render.ground', t);
             if (!outdoors) return;
-            if (shadowsActive()) renderShadows(grid, left, top);
+            if (shadowsActive() && !P.skip.shadows) renderShadows(grid, left, top);
+            if (timed) t = P.lap('render.shadows', t);
             // Falling leaves go between the ground and the trees, so canopies
             // cover them. Only for the live grid (not the slide transition).
-            if (grid === Game.world.dungeonGrid && !Game.world.overworldTransition) {
+            if (timed && !P.skip.leaves) {
                 this.renderLeaves(Game.world);
             }
+            if (timed) t = P.lap('render.leaves', t);
             const seconds = windSeconds();
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
@@ -1267,6 +1290,7 @@ Game.Renderer = (function() {
                         seconds, grid, day);
                 }
             }
+            if (timed) P.end('render.trees', t);
         },
 
         renderLeaves(world) {

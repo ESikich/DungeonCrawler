@@ -284,9 +284,16 @@ window.addEventListener('load', function () {
       if (typeof Game !== 'undefined' && Game.state) {
         crtShader.setArea(Game.state.area);
       }
-      if (crtShader.render(gameCanvas) === false) {
-        useCssCrtCurve();
-        return;
+      if (!Game.Perf.skip.crt) {
+        // The upload waits for the game canvas's pending drawing, so this
+        // section can include GPU work queued by the renderer.
+        const t = Game.Perf.begin();
+        const ok = crtShader.render(gameCanvas);
+        Game.Perf.end('crt', t);
+        if (ok === false) {
+          useCssCrtCurve();
+          return;
+        }
       }
       requestAnimationFrame(renderCRT);
     })();

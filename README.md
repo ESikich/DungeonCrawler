@@ -39,6 +39,12 @@ npm run check
 
 `npm test` runs the smoke harness for dungeon generation, event emissions, namespace aliases, and turn processing. `npm run check` syntax-checks all JavaScript files.
 
+## Performance profiling
+
+Open `http://localhost:8080/?bench` on the machine you want to measure and leave the window in front for about 8 minutes. It plays fixed scenes (day, forest, autumn, rain, snow, fog, night, screen slide, dungeon) with a seeded world and frozen clock, turns the expensive features off one at a time, and shows a table of what each one costs; **Download JSON** saves the results. `?profile` adds the instrumentation without the benchmark: press `F8` for a live overlay of fps and per-section timings, and set `Game.Perf.skip.<feature> = true` in the console (or `Game.Perf.set({noise: true, crt: true})`) to switch features off live. Without either parameter none of this runs.
+
+`node scripts/profile.js` runs the same benchmark in Chrome on this machine via the DevTools protocol and writes a report to `perf-results/`. `--cpu 4` throttles the CPU, `--gpu soft` renders on a software GPU (a rough stand-in for a weak integrated GPU), `--cpuprofile` adds JS CPU profiles per scene; see the top of the script for the rest.
+
 ## Weather
 
 The overworld's weather is simulated for Minneapolis–St. Paul (`climate.js`): weather systems pass every few days, driving temperature, dew point, humidity, pressure, wind, cloud, rain, snow, thunder and fog together. It is calibrated against the 1991–2020 normals:

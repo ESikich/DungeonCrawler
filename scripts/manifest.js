@@ -1,5 +1,6 @@
 const browserScripts = [
     'globals.js',
+    'profiler.js',
     'utils.js',
     'astro.js',
     'climate.js',
@@ -26,6 +27,7 @@ const browserScripts = [
 
 const smokeScripts = [
     'globals.js',
+    'profiler.js',
     'utils.js',
     'astro.js',
     'climate.js',

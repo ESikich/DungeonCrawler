@@ -63,8 +63,11 @@ Game.Controller = (function() {
         // Game loop
         startGameLoop() {
             const loop = () => {
+                let t = Game.Perf.begin();
                 this.update();
+                t = Game.Perf.lap('update', t);
                 this.render();
+                Game.Perf.end('render', t);
                 gameLoop = requestAnimationFrame(loop);
             };
             loop();
