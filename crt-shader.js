@@ -25,11 +25,10 @@ class CRTShader {
     };
   }
 
-  setArea(area) {
-    const overworld = area === 'overworld';
-    this.settings.glow = !overworld;
-    this.settings.brightness = overworld ? 1.08 : 1.3;
-    this.settings.saturation = overworld ? 1.12 : 1.3;
+  setOutdoors(outdoors) {
+    this.settings.glow = !outdoors;
+    this.settings.brightness = outdoors ? 1.08 : 1.3;
+    this.settings.saturation = outdoors ? 1.12 : 1.3;
   }
 
   initShaders() {
@@ -282,7 +281,7 @@ window.addEventListener('load', function () {
 
     (function renderCRT() {
       if (typeof Game !== 'undefined' && Game.state) {
-        crtShader.setArea(Game.state.area);
+        crtShader.setOutdoors(Game.Areas.outdoors());
       }
       if (!Game.Perf.skip.crt) {
         // The upload waits for the game canvas's pending drawing, so this

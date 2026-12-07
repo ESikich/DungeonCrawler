@@ -4,12 +4,71 @@
  *  Places are kept when the player leaves them (grids, and the things on
  *  the ground or the monsters there) and restored when they come back.
  *  Movement asks here whether a step leaves the area (leaveOutdoors) and
- *  what stepping onto a tile does (arriveAt); the forest's own chunks are
- *  Game.Forest; the map generators are Game.OverworldGen and
- *  Game.DungeonGen, which return grids that are put live here.
+ *  what stepping onto a tile does (arriveAt). The rest of the game asks
+ *  here where the player is (where, outdoors, depth, timeScale) and goes
+ *  through here into forests and shores; the chunks themselves are
+ *  Game.Forest, which only this file uses. The map generators are
+ *  Game.OverworldGen and Game.DungeonGen, which return grids that are put
+ *  live here.
+ *
+ *  Game.state.area is 'outdoors' (an overworld screen, or a forest or
+ *  shore chunk inside one) or 'dungeon'. Only this file reads it: ask
+ *  where() or outdoors() instead.
  *  ========================= */
 
 Game.Areas = {
+    /**
+     * Where the player is: 'overworld' (a screen of the map), 'forest' or
+     * 'shore' (a chunk zoomed in from one; see depth), or 'dungeon'.
+     */
+    where() {
+        if (Game.state.area === 'dungeon') return 'dungeon';
+        if (!Game.Forest.isActive()) return 'overworld';
+        return Game.Forest.atShore() ? 'shore' : 'forest';
+    },
+
+    /** Whether the player is outdoors (overworld, forest or shore): under the sky and the weather. */
+    outdoors() {
+        return Game.state.area === 'outdoors';
+    },
+
+    /** How many chunks deep the player is: 0 on an overworld screen or underground, 1 or more in a forest or at a shore. */
+    depth() {
+        return this.outdoors() ? Game.Forest.depth() : 0;
+    },
+
+    /** The size of a forest chunk `level` chunks deep, {width, height}. */
+    chunkSize(level) {
+        return Game.Forest.sizeForDepth(level);
+    },
+
+    /**
+     * How fast time runs where the player is, relative to the overworld (1).
+     * Each chunk is the inside of one tile of the level above, so each level
+     * divides it by the chunk's width: time slows the deeper you go.
+     */
+    timeScale() {
+        let scale = 1;
+        for (let level = 1; level <= this.depth(); level++) scale /= this.chunkSize(level).width;
+        return scale;
+    },
+
+    /**
+     * Walk into the forest inside the tree at (treeX, treeY), moving in
+     * direction (dx, dy). Returns true if the player went in.
+     */
+    enterForest(treeX, treeY, dx, dy) {
+        return Game.Forest.enter(treeX, treeY, dx, dy);
+    },
+
+    /**
+     * Zoom into the shore at the player's feet, with the water `waterTile`
+     * (lake or ocean) in direction (wdx, wdy). Returns true if the player went.
+     */
+    enterShore(wdx, wdy, waterTile) {
+        return Game.Forest.enterShore(wdx, wdy, waterTile);
+    },
+
     /**
      * A new world's start screen made live (see OverworldGen.generateStart).
      * Returns where the player starts, {x, y}.
@@ -18,7 +77,7 @@ Game.Areas = {
         const start = Game.OverworldGen.generateStart();
         const section = {x: 0, y: 0};
         const entrance = start.entrance;
-        Game.state.area = 'overworld';
+        Game.state.area = 'outdoors';
         Game.state.floor = 0;
         Game.world.grid = start.grid;
         Game.world.rooms = [new Room(1, 1, Game.config.SCREEN_WIDTH - 2, Game.config.SCREEN_HEIGHT - 2, 'overworld')];
@@ -57,7 +116,7 @@ Game.Areas = {
     arriveAt(x, y, fromX, fromY) {
         const t = Game.world.grid[y][x];
         if (!t) return;
-        if (t.kind === 'dungeonEntrance' && Game.state.area === 'overworld') this.enterDungeon();
+        if (t.kind === 'dungeonEntrance' && this.outdoors()) this.enterDungeon();
         if (t.kind === 'downStairs') this.nextLevel();
         if (t.kind === 'dungeonExit') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
     },
@@ -180,7 +239,7 @@ Game.Areas = {
     },
 
     canDescendFromCurrentFloor() {
-        if (Game.state.area !== 'dungeon') return false;
+        if (this.where() !== 'dungeon') return false;
         const targetFloor = Game.state.floor - 1;
         return Math.abs(targetFloor) <= this.getActiveDungeonMaxDepth();
     },
@@ -218,7 +277,7 @@ Game.Areas = {
     },
 
     saveCurrentDungeonLevel() {
-        if (Game.state.area !== 'dungeon' || Game.state.floor >= 0) return;
+        if (this.where() !== 'dungeon' || Game.state.floor >= 0) return;
 
         Game.world.dungeonLevels[this.dungeonLevelKey(Game.state.floor)] = {
             grid: this.cloneGrid(Game.world.grid),
@@ -239,7 +298,7 @@ Game.Areas = {
     // Items lying on the ground belong to their screen: save them with
     // it, and swap them out when the player moves to another one.
     saveOutdoorEntities() {
-        if (Game.state.area !== 'overworld') return;
+        if (!this.outdoors()) return;
         if (!Game.world.outdoorEntities) Game.world.outdoorEntities = {};
         Game.world.outdoorEntities[this.outdoorPlaceKey()] = this.snapshotNonPlayerEntities();
     },
@@ -251,7 +310,7 @@ Game.Areas = {
     },
 
     saveCurrentOverworldSection() {
-        if (Game.state.area !== 'overworld') return;
+        if (!this.outdoors()) return;
         if (Game.Forest.isActive()) {
             Game.Forest.saveCurrent();
             return;
@@ -304,7 +363,7 @@ Game.Areas = {
             Game.world.overworldSections[key] = this.cloneGrid(grid);
         }
 
-        Game.state.area = 'overworld';
+        Game.state.area = 'outdoors';
         Game.state.floor = 0;
         Game.world.grid = grid;
         Game.world.rooms = [new Room(1, 1, Game.config.SCREEN_WIDTH - 2, Game.config.SCREEN_HEIGHT - 2, 'overworld')];
@@ -470,7 +529,7 @@ Game.Areas = {
         this.saveCurrentDungeonLevel();
         this.clearNonPlayerEntities();
         Game.state.floor = 0;
-        Game.state.area = 'overworld';
+        Game.state.area = 'outdoors';
         Game.Systems.TurnProcessor.noteAreaChange();
         Game.world.overworldTransition = null;
 

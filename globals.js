@@ -33,7 +33,7 @@ const Game = {
             day: 0,
             floor: 0,
             playerGold: 0,
-            area: 'overworld',
+            area: 'outdoors',     // or 'dungeon': ask Game.Areas.where() or outdoors(), not this
             goldMultiplier: 1,
             xpMultiplier: 1,
             sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep

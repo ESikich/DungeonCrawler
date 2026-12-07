@@ -171,6 +171,16 @@ function testRulesDontOpenScreens() {
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
 }
 
+function testOnlyAreasKnowsWhereThePlayerIs() {
+    // Where the player is goes through Game.Areas (where, outdoors, depth,
+    // timeScale, enterForest, enterShore): only areas.js uses the forest
+    // and shore chunks (Game.Forest) or reads Game.state.area.
+    const allowed = new Set(['areas.js', 'forest.js', 'globals.js']);
+    const offenders = browserScripts.filter(file => !allowed.has(file) &&
+        /Game\.Forest|state\.area/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
+    assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Forest or Game.state.area: ' + offenders.join(', '));
+}
+
 function testIndexScriptOrderMatchesManifest() {
     const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
     const scriptSources = [...html.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map(match => match[1]);
@@ -188,5 +198,6 @@ module.exports = {
     testScreenStack,
     testModulesKeepTheirNames,
     testRulesDontOpenScreens,
+    testOnlyAreasKnowsWhereThePlayerIs,
     testIndexScriptOrderMatchesManifest
 };

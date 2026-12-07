@@ -12,7 +12,7 @@ Game.Camp = (function() {
     // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter
     // under a tree until it clears (or night falls).
     function useBedroll(playerEid) {
-        if (Game.state.area !== 'overworld') {
+        if (!Game.Areas.outdoors()) {
             addMessage("You can't camp down here! Head back outside.");
             return false;
         }
@@ -81,7 +81,7 @@ Game.Camp = (function() {
      * where it would work (shown as a badge on screen), else null.
      */
     function campHint(playerEid) {
-        if (Game.state.area !== 'overworld') return null;
+        if (!Game.Areas.outdoors()) return null;
         const inv = Game.ECS.getComponent(playerEid, 'inventory');
         if (!inv || !inv.items.some(item => item.effect === 'sleep')) return null;
         const pos = Game.ECS.getComponent(playerEid, 'position');
@@ -182,7 +182,7 @@ Game.Camp = (function() {
      */
     function deliverFishingPole(sleep, playerEid) {
         if (!sleep || sleep.kind !== 'night' || Game.state.fishingPoleGiven) return null;
-        if (Game.state.area !== 'overworld') return null;
+        if (!Game.Areas.outdoors()) return null;
         if (Game.Clock.totalMinutes() < (sleep.from + sleep.to) / 2) return null;
         const pos = Game.ECS.getComponent(playerEid, 'position');
         if (!pos) return null;

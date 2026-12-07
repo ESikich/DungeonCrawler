@@ -44,7 +44,8 @@
         // fishing, at true real time, any hour.
         update(dt) {
             if (!Game.Clock.realtimeHeld) {
-                Game.Clock.tick(dt, Game.state.area === 'dungeon' || Game.Clock.atShore());
+                const where = Game.Areas.where();
+                Game.Clock.tick(dt, where === 'dungeon' || where === 'shore');
             }
         },
 
@@ -195,7 +196,7 @@
     Screens.define('map', {
         // view: top-left screen shown; transition: a pan sliding the view, {from, to, startTime, duration}
         create() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 addMessage('You can only check the map in the overworld.');
                 return false;
             }
@@ -713,10 +714,12 @@
         const inventory = Game.ECS.getComponent(playerEid, 'inventory');
         const status = Game.ECS.getComponent(playerEid, 'status');
         const effects = getActiveEffects(status);
-        const forestDepth = Game.Forest.depth();
-        const area = gameState.area !== 'overworld'
-            ? `Floor ${gameState.floor}`
-            : (forestDepth > 0 ? (Game.Forest.atShore() ? 'Shore' : `Forest (L${forestDepth})`) : 'Overworld');
+        const area = {
+            overworld: 'Overworld',
+            forest: `Forest (L${Game.Areas.depth()})`,
+            shore: 'Shore',
+            dungeon: `Floor ${gameState.floor}`
+        }[Game.Areas.where()];
 
         ctx.fillStyle = 'rgba(20,20,40,0.96)';
         ctx.fillRect(panelX, panelY, panelWidth, panelHeight);

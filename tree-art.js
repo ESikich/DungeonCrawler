@@ -150,7 +150,7 @@ Game.TreeArt = (function() {
     }
 
     function foliageDay() {
-        return Game.state.area === 'overworld' ? Game.Foliage.today() : null;
+        return Game.Areas.outdoors() ? Game.Foliage.today() : null;
     }
 
     // Each leaf stage's shape (opacity, and which pixels are leaf), for

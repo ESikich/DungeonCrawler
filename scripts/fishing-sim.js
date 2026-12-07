@@ -138,7 +138,7 @@ function simulate(opts) {
                 p.x = home.x - 6 + i; p.y = row;
                 Game.world.grid[p.y][p.x] = Tile.grass();
                 Game.Areas.saveCurrentOverworldSection();
-                Game.Forest.enterShore(1, 0, kind === 'lake' ? Tile.water() : Tile.ocean());
+                Game.Areas.enterShore(1, 0, kind === 'lake' ? Tile.water() : Tile.ocean());
                 Game.world.overworldTransition = null;
                 const g = Game.world.grid;
                 const me = Game.ECS.getComponent(eid, 'position');

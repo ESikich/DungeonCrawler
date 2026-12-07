@@ -238,7 +238,7 @@ Game.Perf = (function() {
                 if (grid[y][x].kind === 'tree' && grid[y][x - 1].walkable) {
                     p.x = x - 1;
                     p.y = y;
-                    if (Game.Forest.enter(x, y, 1, 0)) return true;
+                    if (Game.Areas.enterForest(x, y, 1, 0)) return true;
                 }
             }
         }

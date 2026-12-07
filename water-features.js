@@ -1,6 +1,6 @@
 /** =========================
  *  Water Features - reeds, lily pads, underwater weeds and rocks in the
- *  water of shore chunks (see Game.Forest.enterShore).
+ *  water of shore chunks (see Game.Areas.enterShore).
  *
  *  Features are layers on a water tile (tile.features, bottom first), which
  *  stays lake 'water' or 'ocean' underneath, so everything that looks for

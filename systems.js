@@ -22,7 +22,7 @@ Game.Systems = (function() {
                 if (!pos) return;
                 if (eid === Game.world.playerEid && Game.world.overworldTransition) return;
 
-                const playerOutdoors = eid === Game.world.playerEid && Game.state.area === 'overworld';
+                const playerOutdoors = eid === Game.world.playerEid && Game.Areas.outdoors();
                 const stepX = Math.sign(toX - pos.x);
                 const stepY = Math.sign(toY - pos.y);
 

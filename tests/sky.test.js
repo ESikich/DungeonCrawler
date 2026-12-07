@@ -86,13 +86,13 @@ function testDayNightClock() {
             const savedArea = Game.state.area;
             at(0, 12 * 60);
             Game.state.area = 'dungeon'; C.advance(); const dungeonTurn = Game.state.timeMinutes - 12 * 60;
-            Game.state.area = 'overworld'; C.advance(); const outdoorTurn = Game.state.timeMinutes - 12 * 60 - dungeonTurn;
+            Game.state.area = 'outdoors'; C.advance(); const outdoorTurn = Game.state.timeMinutes - 12 * 60 - dungeonTurn;
 
             // In a level-1 forest, crossing the chunk (its width in steps) takes one overworld step.
             const savedPath = Game.world.forestPath;
             Game.world.forestPath = [{key: 'smoke', treeX: 0, treeY: 0}];
             at(0, 12 * 60); C._stepCarry = 0;
-            const width1 = Game.Forest.sizeForDepth(1).width;
+            const width1 = Game.Areas.chunkSize(1).width;
             for (let i = 0; i < width1 - 1; i++) C.advance();
             const forestAlmost = Game.state.timeMinutes - 12 * 60;
             C.advance();
@@ -104,7 +104,7 @@ function testDayNightClock() {
             C.tick(1); const forestTick = Game.state.timeMinutes - 12 * 60;
             Game.world.forestPath = [{key: 'a'}, {key: 'b'}];
             const forest2Step = C.minutesPerTurn();
-            const forest2Scale = C.forestTimeScale();
+            const forest2Scale = Game.Areas.timeScale();
             Game.world.forestPath = savedPath; C._stepCarry = 0;
             Game.state.area = savedArea;
 
@@ -995,7 +995,7 @@ function testFallFoliage() {
             const genesA = F.genes(10, 20, 10, 20), genesB = F.genes(10, 20, 10, 20);
 
             // Trees know which grid they belong to.
-            if (Game.state.area !== 'overworld') Game.Areas.exitDungeon();
+            if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
             Game.world.forestPath = [];
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});

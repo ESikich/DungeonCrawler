@@ -390,7 +390,7 @@ function testBedroll() {
             Game.world.messages = [];
             const dungeonUse = Game.Items.useInventoryItem(index);
             const dungeonMsg = (Game.world.messages[Game.world.messages.length - 1] || {}).text || '';
-            Game.state.area = 'overworld';
+            Game.state.area = 'outdoors';
 
             // Picked up, it's gone from the screen for good.
             W.saveCurrentOverworldSection();

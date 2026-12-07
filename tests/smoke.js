@@ -10,6 +10,7 @@ const {
     testScreenStack,
     testModulesKeepTheirNames,
     testRulesDontOpenScreens,
+    testOnlyAreasKnowsWhereThePlayerIs,
     testIndexScriptOrderMatchesManifest,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,
@@ -66,6 +67,7 @@ testSkyUpdatesWithoutRenderer();
 testScreenStack();
 testModulesKeepTheirNames();
 testRulesDontOpenScreens();
+testOnlyAreasKnowsWhereThePlayerIs();
 initializeSession();
 testGeneratedDungeon();
 testOverworldSeedChangesBetweenGames();

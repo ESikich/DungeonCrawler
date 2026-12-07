@@ -42,7 +42,7 @@ Game.Shadows = (function() {
     }
 
     function shadowsActive() {
-        return Game.state.area === 'overworld' && directLight(Game.Clock.minutes()).strength > 0.01;
+        return Game.Areas.outdoors() && directLight(Game.Clock.minutes()).strength > 0.01;
     }
 
     // Fraction of a light disc of angular radius `sigma` hidden by a disc of

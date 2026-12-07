@@ -1,7 +1,7 @@
 /** =========================
  *  Fishing - what bites, where and when.
  *
- *  In a shore chunk (Game.Forest.enterShore) the fishing pole casts to a
+ *  In a shore chunk (Game.Areas.enterShore) the fishing pole casts to a
  *  tile up to RANGE away. A cast waits up to MAX_WAIT game minutes for a
  *  bite; the better the odds, the sooner one comes. Each species has a bite
  *  rate (bites per hour) that multiplies together:

@@ -258,7 +258,7 @@ Game.Tackle = (function() {
         const water = env.water.lake;
         const out = [];
         const add = (id, ok, why, mean) => out.push({id, name: GATHER[id].name, minutes: GATHER[id].minutes, ok, why: ok ? '' : why, mean: ok ? mean : 0});
-        if (!at || Game.state.area !== 'overworld') {
+        if (!at || !Game.Areas.outdoors()) {
             for (const id of Object.keys(GATHER)) add(id, false, 'only outdoors');
             return out;
         }
@@ -343,7 +343,7 @@ Game.Tackle = (function() {
 
     /** Rows of the tackle box screen: the rigs, then gathering. */
     function rows() {
-        const iced = Game.Fishing.environment().iced && !(Game.Forest.atShore() && nearOcean());
+        const iced = Game.Fishing.environment().iced && !(Game.Areas.where() === 'shore' && nearOcean());
         const s = state();
         const out = RIGS.map(r => {
             const u = usable(r, iced);

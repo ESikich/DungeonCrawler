@@ -117,7 +117,7 @@ Game.Controller = (function() {
 
         // Once a day, outdoors, shortly before dark: warn that night is coming.
         checkSunsetWarning() {
-            if (!Game.Screens.inPlay() || Game.state.area !== 'overworld') return;
+            if (!Game.Screens.inPlay() || !Game.Areas.outdoors()) return;
             if (Game.Clock.isSleeping() || Game.state.sunsetWarnedDay === Game.Clock.day()) return;
             if (!Game.Clock.isNearSunset()) return;
             Game.state.sunsetWarnedDay = Game.Clock.day();

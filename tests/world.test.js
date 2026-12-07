@@ -12,7 +12,7 @@ function testGeneratedDungeon() {
             playerEid: Game.world.playerEid,
             playerWalkable: playerPos ? Game.world.grid[playerPos.y][playerPos.x].walkable : false,
             playerHp: playerHealth ? playerHealth.hp : 0,
-            area: Game.state.area,
+            area: Game.Areas.where(),
             entranceX: Game.world.dungeonEntrancePos.x,
             entranceY: Game.world.dungeonEntrancePos.y
         });
@@ -131,7 +131,7 @@ function testTurnProcessing() {
 function testOverworldMapToggle() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
 
@@ -191,7 +191,7 @@ function testDungeonEntryAndExit() {
             Game.Areas.enterDungeon();
             const dungeonPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const entryTile = Game.world.grid[dungeonPos.y][dungeonPos.x];
-            const inDungeon = Game.state.area === 'dungeon' && Game.state.floor === -1;
+            const inDungeon = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
             const hasUpStairs = entryTile && entryTile.glyph === '<';
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
 
@@ -204,7 +204,7 @@ function testDungeonEntryAndExit() {
                 inDungeon,
                 hasUpStairs,
                 hasDownStairs,
-                area: Game.state.area,
+                area: Game.Areas.where(),
                 floor: Game.state.floor,
                 returnedWalkable: returnTile && returnTile.walkable,
                 returnedOppositeExitSide: overworldPos.x === entrance.x + 1 &&
@@ -241,10 +241,10 @@ function testDungeonBacktrackingAndPersistence() {
             }
 
             Game.Areas.nextLevel();
-            const reachedLowerFloor = Game.state.area === 'dungeon' && Game.state.floor === -2;
+            const reachedLowerFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -2;
 
             Game.Areas.previousLevel();
-            const returnedToFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
+            const returnedToFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 1 &&
                 markerTile.color[1] === 2 && markerTile.color[2] === 3;
@@ -255,7 +255,7 @@ function testDungeonBacktrackingAndPersistence() {
                 reachedLowerFloor,
                 returnedToFirstFloor,
                 markerPersisted,
-                finalArea: Game.state.area,
+                finalArea: Game.Areas.where(),
                 finalFloor: Game.state.floor
             };
         })();
@@ -270,7 +270,7 @@ function testDungeonBacktrackingAndPersistence() {
 function testDungeonMaxDepthMatchesEntryLevel() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
 
@@ -297,7 +297,7 @@ function testDungeonMaxDepthMatchesEntryLevel() {
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
             Game.Areas.nextLevel();
 
-            const stoppedAtFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
+            const stoppedAtFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
             const activeDungeon = Game.Areas.getActiveDungeon();
             const maxDepth = activeDungeon ? activeDungeon.maxDepth : null;
 
@@ -315,7 +315,7 @@ function testDungeonMaxDepthMatchesEntryLevel() {
 function testDungeonStairsRespectMaxDepth() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
 
@@ -351,7 +351,7 @@ function testDungeonStairsRespectMaxDepth() {
 
             Game.Systems.Movement.handleMove(Game.world.playerEid, stairs.x, stairs.y);
             const afterFloor = Game.state.floor;
-            const stillActiveDungeon = Game.state.area === 'dungeon' &&
+            const stillActiveDungeon = Game.Areas.where() === 'dungeon' &&
                 Game.world.activeDungeonId === section.x + ',' + section.y;
 
             Game.Areas.exitDungeon();
@@ -368,7 +368,7 @@ function testDungeonStairsRespectMaxDepth() {
 function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
 
@@ -402,7 +402,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
             const secondEntryMaxDepth = Game.Areas.getActiveDungeon().maxDepth;
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
             Game.Areas.nextLevel();
-            const stayedOnFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
+            const stayedOnFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
 
             Game.Areas.exitDungeon();
             return {foundSection: true, firstEntryMaxDepth, secondEntryMaxDepth, hasDownStairs, stayedOnFirstFloor};
@@ -419,7 +419,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
 function testAdditionalDungeonEntrancePersistence() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
 
@@ -489,7 +489,7 @@ function testAdditionalDungeonEntrancePersistence() {
 function testOverworldSectionTravelAndPersistence() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 Game.Areas.exitDungeon();
             }
             // Walking into a tree at a section edge enters the forest, so make
@@ -508,7 +508,7 @@ function testOverworldSectionTravelAndPersistence() {
             p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
             Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
 
-            const movedEast = Game.state.area === 'overworld' &&
+            const movedEast = Game.Areas.where() === 'overworld' &&
                 Game.world.overworldSection.x === 1 &&
                 Game.world.overworldSection.y === 0 &&
                 p.x === 0;
@@ -555,7 +555,7 @@ function testScreenSeams() {
         (function() {
             const saved = {
                 seed: Game.world.overworldSeed, sections: Game.world.overworldSections, edges: Game.world.overworldEdges,
-                grid: Game.world.grid, section: Game.world.overworldSection, area: Game.state.area,
+                grid: Game.world.grid, section: Game.world.overworldSection, area: Game.Areas.where(),
                 dungeons: Game.world.dungeons, rooms: Game.world.rooms
             };
             const blocked = (t) => t.kind === 'tree' || t.kind === 'rock';
@@ -616,7 +616,7 @@ function testScreenSeams() {
 function testForestChunks() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') Game.Areas.exitDungeon();
+            if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
             Game.world.forestPath = [];
             Game.world.forestSections = {};
             Game.world.overworldTransition = null;
@@ -636,6 +636,7 @@ function testForestChunks() {
             Game.world.overworldTransition = null;
 
             const depth1 = Game.Forest.depth();
+            const where1 = Game.Areas.where() + ':' + Game.Areas.depth();
             const grid1 = Game.world.grid;
             const size1 = {w: grid1[0].length, h: grid1.length};
             const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
@@ -647,6 +648,7 @@ function testForestChunks() {
             Game.Systems.Movement.handleMove(Game.world.playerEid, 1, p.y);
             Game.world.overworldTransition = null;
             const depth2 = Game.Forest.depth();
+            const where2 = Game.Areas.where() + ':' + Game.Areas.depth();
             const size2 = {w: Game.world.grid[0].length, h: Game.world.grid.length};
 
             // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
@@ -661,6 +663,7 @@ function testForestChunks() {
             const emerged = Game.Forest.depth() === 0 &&
                 Game.world.overworldSection.x === 0 && Game.world.overworldSection.y === 0 &&
                 p.x === tx - 1 && p.y === ty;
+            const whereOut = Game.Areas.where() + ':' + Game.Areas.depth();
 
             // Re-entering the same tree restores the same chunk.
             Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
@@ -677,6 +680,7 @@ function testForestChunks() {
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             return {
+                where1, where2, whereOut,
                 depth1, size1, enteredWestEdge, overworldUntouched, depth2, size2,
                 backToDepth1, markerKept, emerged, persisted, blockedAtMax,
                 sizes: [1, 2, 3, 4].map(d => Game.Forest.sizeForDepth(d)),
@@ -695,6 +699,8 @@ function testForestChunks() {
     assert(result.markerKept, 'forest chunks should keep their changes');
     assert(result.emerged, 'walking off the first chunk should return to the overworld beside the tree');
     assert(result.persisted, 're-entering a tree should restore the same chunk');
+    assert(result.where1 === 'forest:1' && result.where2 === 'forest:2' && result.whereOut === 'overworld:0',
+        'Areas.where() and depth() should follow the player into forests and out: ' + [result.where1, result.where2, result.whereOut]);
     assert(result.blockedAtMax, 'forests should not go deeper than the maximum depth');
     assert(result.sizes.every(s => s.width % 2 === 1 && s.height % 2 === 1 && s.width >= 3 && s.height >= 3),
         'forest chunk sizes should be odd and at least 3x3');

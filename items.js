@@ -512,13 +512,13 @@ Game.Items = (function() {
         },
 
         // Beside water, the fishing pole takes you down to the shore (see
-        // Game.Forest.enterShore); at the shore, it aims a cast.
+        // Game.Areas.enterShore); at the shore, it aims a cast.
         fish(item, playerEid) {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 addMessage('Stand right next to WATER to fish!');
                 return false;
             }
-            if (Game.Forest.atShore()) {
+            if (Game.Areas.where() === 'shore') {
                 // Pick where to cast, starting from `target` (the 'cast' screen).
                 const target = Game.Fishing.startTarget();
                 if (!target) {
@@ -534,7 +534,7 @@ Game.Items = (function() {
                 addMessage('Stand right next to WATER to fish!');
                 return false;
             }
-            if (!Game.Forest.enterShore(dir.x, dir.y, dir.tile)) {
+            if (!Game.Areas.enterShore(dir.x, dir.y, dir.tile)) {
                 addMessage("You cast your line... but nothing's biting yet.");
                 return false;
             }

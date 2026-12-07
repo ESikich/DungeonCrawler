@@ -100,7 +100,7 @@ Game.Renderer = (function() {
         const water = Tile.isWater(tile);
         // Grass, and the ground under trees (a tree tile's own colour is dark grass).
         const grass = Tile.isGrass(tile) || tile.kind === 'tree';
-        if (fade <= 0 || !(water || grass) || Game.state.area !== 'overworld') return `rgb(${tile.color.join(',')})`;
+        if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return `rgb(${tile.color.join(',')})`;
         const key = (water ? 'w' : 'g') + tile.color.join(',');
         let fill = seasonTint.colors.get(key);
         if (!fill) {
@@ -281,7 +281,7 @@ Game.Renderer = (function() {
             }
             const left = offsetX + origin.x;
             const top = offsetY + origin.y;
-            const outdoors = Game.state.area === 'overworld';
+            const outdoors = Game.Areas.outdoors();
             const day = Game.TreeArt.today();
             updateSeasonTint(day);
             const P = Game.Perf;
@@ -334,7 +334,7 @@ Game.Renderer = (function() {
         },
 
         renderLeaves(world) {
-            if (Game.state.area !== 'overworld') {
+            if (!Game.Areas.outdoors()) {
                 if (Game.Leaves.list.length) Game.Leaves.reset();
                 return;
             }
@@ -373,7 +373,7 @@ Game.Renderer = (function() {
 
 
         renderFireflies(world) {
-            if (Game.state.area !== 'overworld') return;
+            if (!Game.Areas.outdoors()) return;
             const seconds = animationSeconds();
             const shelter = Game.Fireflies.shelter(Game.Weather.sky().rain, Game.Weather.conditions().temp);
             Game.Fireflies.update(world.grid, seconds, Game.Clock.minutes(), shelter);
@@ -431,9 +431,9 @@ Game.Renderer = (function() {
         renderTile(tile, x, y, vision, offsetX = 0, offsetY = 0, deferCasterImage = false) {
             const screenX = x * Game.config.TILE_SIZE + offsetX;
             const screenY = y * Game.config.TILE_SIZE + offsetY;
-            const isOverworld = Game.state.area === 'overworld';
-            const isVisible = isOverworld || vision.visible.has(`${x},${y}`);
-            const isSeen = isOverworld || vision.seen.has(`${x},${y}`);
+            const isOutdoors = Game.Areas.outdoors();
+            const isVisible = isOutdoors || vision.visible.has(`${x},${y}`);
+            const isSeen = isOutdoors || vision.seen.has(`${x},${y}`);
 
             if (isVisible) {
                 // Fully visible
@@ -475,10 +475,10 @@ Game.Renderer = (function() {
                 const pos = Game.ECS.getComponent(eid, 'position');
                 const desc = Game.ECS.getComponent(eid, 'descriptor');
                 const hp = Game.ECS.getComponent(eid, 'health');
-                const isOverworld = Game.state.area === 'overworld';
+                const isOutdoors = Game.Areas.outdoors();
                 
                 // Skip dead entities or invisible ones
-                if ((hp && hp.hp <= 0) || (!isOverworld && !vision.visible.has(`${pos.x},${pos.y}`))) {
+                if ((hp && hp.hp <= 0) || (!isOutdoors && !vision.visible.has(`${pos.x},${pos.y}`))) {
                     continue;
                 }
                 
@@ -552,7 +552,7 @@ Game.Renderer = (function() {
         
         // Lighting system with improved LOS edge visibility
         renderLighting(playerEid) {
-            if (Game.state.area === 'overworld') return;
+            if (Game.Areas.outdoors()) return;
 
             const pos = Game.ECS.getComponent(playerEid, 'position');
             const vision = Game.ECS.getComponent(playerEid, 'vision');

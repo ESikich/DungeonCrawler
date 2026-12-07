@@ -286,7 +286,7 @@ Game.Weather = {
     afterTurn() {
         const type = this.precipType();
         const stormy = this.storminess() > 0.2;
-        const outdoors = Game.state.area === 'overworld' && typeof addMessage === 'function';
+        const outdoors = Game.Areas.outdoors() && typeof addMessage === 'function';
         if (outdoors && this._lastType !== undefined) {
             if (type !== this._lastType) {
                 if (!type) addMessage(this._lastType === 'snow' ? 'The snow stops.' : 'The rain stops.');
