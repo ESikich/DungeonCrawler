@@ -333,7 +333,7 @@ Game.Leaves = {
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
                 if (this.list.length >= this.MAX) return;
-                if (grid[y][x].special !== 'tree') continue;
+                if (grid[y][x].kind !== 'tree') continue;
                 const source = this.source ? this.source(grid, x, y) : null;
                 if (source && (source.rate <= 0 || (source.leaves && !source.leaves.length))) continue;
                 const rate = (this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain) *
@@ -448,8 +448,7 @@ Game.Fireflies = {
             for (let dx = -r; dx <= r; dx++) {
                 const tx = x + dx;
                 if (tx < 0 || tx >= cols || dx * dx + dy * dy > r * r) continue;
-                const special = grid[ty][tx].special;
-                if (special === 'water' || special === 'ocean') count++;
+                if (Tile.isWater(grid[ty][tx])) count++;
             }
         }
         return count;
@@ -461,7 +460,7 @@ Game.Fireflies = {
         const trees = [];
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                if (grid[y][x].special !== 'tree') continue;
+                if (grid[y][x].kind !== 'tree') continue;
                 const weight = this.waterCount(grid, x, y);
                 if (weight > 0) trees.push({x, y, weight});
             }

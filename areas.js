@@ -39,14 +39,14 @@ Game.Areas = {
      */
     leaveOutdoors(toX, toY, stepX, stepY) {
         if (!inBounds(toX, toY)) {
-            if (Game.Forest && Game.Forest.isActive()) {
+            if (Game.Forest.isActive()) {
                 Game.Forest.exit(stepX, stepY);
             } else {
                 this.changeOverworldSection(toX, toY);
             }
             return true;
         }
-        if (Game.Forest && Game.world.grid[toY][toX].special === 'tree') {
+        if (Game.world.grid[toY][toX].kind === 'tree') {
             Game.Forest.enter(toX, toY, stepX, stepY);
             return true;
         }
@@ -57,9 +57,9 @@ Game.Areas = {
     arriveAt(x, y, fromX, fromY) {
         const t = Game.world.grid[y][x];
         if (!t) return;
-        if (t.special === 'dungeonEntrance' && Game.state.area === 'overworld') this.enterDungeon();
-        if (t.special === 'downStairs') this.nextLevel();
-        if (t.special === 'dungeonExit') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
+        if (t.kind === 'dungeonEntrance' && Game.state.area === 'overworld') this.enterDungeon();
+        if (t.kind === 'downStairs') this.nextLevel();
+        if (t.kind === 'dungeonExit') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
     },
 
     cloneValue(value) {
@@ -140,7 +140,7 @@ Game.Areas = {
             return dungeon;
         }
 
-        const found = findTile(Game.world.grid, tile => tile.special === 'dungeonEntrance');
+        const found = findTile(Game.world.grid, tile => tile.kind === 'dungeonEntrance');
         if (found) {
             Game.world.dungeonEntrancePos = found;
             return Game.OverworldGen.rememberDungeonEntrance(section, found);
@@ -154,7 +154,7 @@ Game.Areas = {
         const section = Game.world.overworldSection || {x: 0, y: 0};
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         const tile = p && inBounds(p.x, p.y) ? Game.world.grid[p.y][p.x] : null;
-        const entrance = tile && tile.special === 'dungeonEntrance'
+        const entrance = tile && tile.kind === 'dungeonEntrance'
             ? {x: p.x, y: p.y}
             : (Game.world.dungeonEntrancePos || {x: 12, y: 4});
         const dungeon = Game.OverworldGen.rememberDungeonEntrance(section, entrance);
@@ -186,14 +186,14 @@ Game.Areas = {
     },
 
     findDownStairs() {
-        return findTile(Game.world.grid, tile => tile.special === 'downStairs');
+        return findTile(Game.world.grid, tile => tile.kind === 'downStairs');
     },
 
     removeDownStairs() {
         const grid = Game.world.grid;
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                if (grid[y][x].special === 'downStairs') {
+                if (grid[y][x].kind === 'downStairs') {
                     grid[y][x] = Tile.floor();
                 }
             }
@@ -252,7 +252,7 @@ Game.Areas = {
 
     saveCurrentOverworldSection() {
         if (Game.state.area !== 'overworld') return;
-        if (Game.Forest && Game.Forest.isActive()) {
+        if (Game.Forest.isActive()) {
             Game.Forest.saveCurrent();
             return;
         }
@@ -350,7 +350,7 @@ Game.Areas = {
 
         this.loadOverworldSection(nextSection);
 
-        if (Game.Forest && Game.world.grid[p.y][p.x].special === 'tree') {
+        if (Game.world.grid[p.y][p.x].kind === 'tree') {
             // Arriving straight into a tree: walk into its forest instead.
             if (Game.Forest.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
         }
@@ -420,7 +420,7 @@ Game.Areas = {
             return;
         }
 
-        const exit = arrivalMode === 'upStairs' ? findTile(Game.world.grid, tile => tile.special === 'dungeonExit') : null;
+        const exit = arrivalMode === 'upStairs' ? findTile(Game.world.grid, tile => tile.kind === 'dungeonExit') : null;
         if (exit) {
             p.x = exit.x;
             p.y = exit.y;

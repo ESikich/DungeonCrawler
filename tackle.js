@@ -141,9 +141,9 @@ Game.Tackle = (function() {
         if (!rig) return 1;
         const likes = (LIKES[sp.id] || {})[rig.offer];
         let f = likes === undefined ? 0.5 : likes;
-        const feet = h.depth * (Game.Fishing ? Game.Fishing.FEET_PER_DEPTH : 3);
+        const feet = h.depth * Game.Fishing.FEET_PER_DEPTH;
         const weedy = h.layers.some(k => k === 'weeds' || k === 'lilyPad');
-        const structure = Game.Fishing ? Game.Fishing.structureOf(h) : 0;
+        const structure = Game.Fishing.structureOf(h);
         if (rig.method === 'bobber') {
             // Set shallow: bottom feeders in deep water swim under it.
             if (feet > 12 && BOTTOM.has(sp.id)) f *= 0.35;
@@ -227,7 +227,7 @@ Game.Tackle = (function() {
         return p ? {p, tile: g[p.y] && g[p.y][p.x], grid: g} : null;
     }
 
-    const isWater = (t) => !!t && (t.special === 'water' || t.special === 'ocean');
+    const isWater = Tile.isWater;
 
     /** Water at or beside the player: {cover (0-1, rocks and weeds around), ocean} or null. */
     function waterBy(at) {
@@ -236,7 +236,7 @@ Game.Tackle = (function() {
             const t = at.grid[at.p.y + dy] && at.grid[at.p.y + dy][at.p.x + dx];
             if (!isWater(t)) continue;
             water++;
-            if (t.special === 'ocean') ocean = true;
+            if (t.kind === 'ocean') ocean = true;
             if ((t.features || []).some(k => k === 'rock' || k === 'weeds' || k === 'lilyPad' || k === 'reeds')) cover++;
         }
         return water ? {cover: cover / water, ocean} : null;
@@ -263,7 +263,7 @@ Game.Tackle = (function() {
             return out;
         }
         // Worms: dig in grass; more after rain, at night (nightcrawlers come up), in damp dark grass.
-        const grassy = !!at.tile && at.tile.walkable && (at.tile.special === 'grass' || (!at.tile.special && at.tile.glyph === ''));
+        const grassy = Tile.isGrass(at.tile);
         const frozen = env.iced || water < 38;
         const ground = !at.tile ? 0 : at.tile.color && at.tile.color[1] <= 110 ? 1.3 : at.tile.color && at.tile.color[1] >= 150 ? 0.8 : 1;
         add('worm', grassy && !frozen, frozen ? 'the ground is frozen' : 'stand on grass',
@@ -343,7 +343,7 @@ Game.Tackle = (function() {
 
     /** Rows of the tackle box screen: the rigs, then gathering. */
     function rows() {
-        const iced = Game.Fishing.environment().iced && !(Game.Forest && Game.Forest.atShore() && nearOcean());
+        const iced = Game.Fishing.environment().iced && !(Game.Forest.atShore() && nearOcean());
         const s = state();
         const out = RIGS.map(r => {
             const u = usable(r, iced);

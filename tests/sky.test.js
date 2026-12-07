@@ -718,7 +718,7 @@ function testSnowAndWind() {
             // Leaves: rain knocks more down and they fall faster; a west wind blows them west.
             const L = Game.Leaves;
             const forest = [];
-            for (let y = 0; y < 17; y++) { const row = []; for (let x = 0; x < 25; x++) row.push({special: (x + y) % 3 === 0 ? 'tree' : 'grass'}); forest.push(row); }
+            for (let y = 0; y < 17; y++) { const row = []; for (let x = 0; x < 25; x++) row.push({kind: (x + y) % 3 === 0 ? 'tree' : 'grass'}); forest.push(row); }
             const leafRun = (rain, dirX) => {
                 let lr = 5;
                 L.random = () => { lr = (lr * 16807) % 2147483647; return lr / 2147483647; };
@@ -1001,7 +1001,7 @@ function testFallFoliage() {
             Game.Areas.loadOverworldSection({x: 0, y: 0});
             const grid = Game.world.grid;
             let tx = -1, ty = -1;
-            for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].special === 'tree') { tx = x; ty = y; break; }
+            for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].kind === 'tree') { tx = x; ty = y; break; }
             const sameTree = tx < 0 || F.treeAt(grid, tx, ty) === F.treeAt(grid, tx, ty);
             const strangerUnknown = F.treeAt(grid.map(r => r.slice()), 0, 0) === null;
             const cloneSame = tx < 0 || F.treeAt(Game.Areas.cloneGrid(grid), tx, ty) === F.treeAt(grid, tx, ty);
@@ -1009,7 +1009,7 @@ function testFallFoliage() {
             // Screen slides: both sides are copies, and must show the same trees as the grids they copy.
             const genesOf = (g) => {
                 const out = [];
-                for (let y = 0; y < g.length; y++) for (let x = 0; x < g[0].length; x++) if (g[y][x].special === 'tree') out.push(F.treeAt(g, x, y));
+                for (let y = 0; y < g.length; y++) for (let x = 0; x < g[0].length; x++) if (g[y][x].kind === 'tree') out.push(F.treeAt(g, x, y));
                 return out;
             };
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
@@ -1045,7 +1045,7 @@ function testFallFoliage() {
             // A source with rate 0 (a bare tree) drops no leaves.
             const L = Game.Leaves;
             const forest = [];
-            for (let y = 0; y < 10; y++) { const row = []; for (let x = 0; x < 10; x++) row.push({special: 'tree'}); forest.push(row); }
+            for (let y = 0; y < 10; y++) { const row = []; for (let x = 0; x < 10; x++) row.push({kind: 'tree'}); forest.push(row); }
             L.reset();
             L.source = () => ({rate: 0, colors: null});
             L.update(forest, 0, 1);

@@ -71,7 +71,7 @@ Game.Clock = {
 
     /** Whether the player is down at a shore (zoomed in by the fishing pole). */
     atShore() {
-        return Game.state.area !== 'dungeon' && !!Game.Forest && Game.Forest.atShore();
+        return Game.state.area !== 'dungeon' && Game.Forest.atShore();
     },
 
     // At a shore, a step takes as long as the ground it lands on: sand is
@@ -86,11 +86,10 @@ Game.Clock = {
         const grid = Game.world && Game.world.grid;
         const tile = p && grid && grid[p.y] && grid[p.y][p.x];
         if (!tile) return m.lightGrass;
-        if (tile.special === 'sand') return m.sand;
-        if (tile.special === 'water' || tile.special === 'ocean') return m.wading;
-        const same = (c) => tile.color && tile.color[0] === c[0] && tile.color[1] === c[1] && tile.color[2] === c[2];
-        if (same(Tile.darkGrass().color)) return m.darkGrass;
-        if (same(Tile.grass().color)) return m.grass;
+        if (tile.kind === 'sand') return m.sand;
+        if (Tile.isWater(tile)) return m.wading;
+        if (tile.kind === 'darkGrass') return m.darkGrass;
+        if (tile.kind === 'grass') return m.grass;
         return m.lightGrass;
     },
 
@@ -101,7 +100,7 @@ Game.Clock = {
      */
     forestTimeScale() {
         let scale = 1;
-        const depth = Game.Forest && Game.state.area !== 'dungeon' ? Game.Forest.depth() : 0;
+        const depth = Game.state.area !== 'dungeon' ? Game.Forest.depth() : 0;
         for (let level = 1; level <= depth; level++) {
             scale /= Game.Forest.sizeForDepth(level).width;
         }
@@ -178,7 +177,7 @@ Game.Clock = {
     /** Minutes from now until the bad weather clears, or night falls. */
     minutesUntilWeatherClears() {
         return this.minutesUntil(
-            () => !Game.Weather || !Game.Weather.isStormy() || this.phase() !== 'day',
+            () => !Game.Weather.isStormy() || this.phase() !== 'day',
             5, this.SHELTER_MAX_MINUTES);
     },
 

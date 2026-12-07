@@ -96,7 +96,7 @@ Game.Forest = (function() {
     }
 
     function sampleTile(tile) {
-        if (tile && tile.special === 'ocean') {
+        if (tile && tile.kind === 'ocean') {
             return tile.walkable ? Tile.shallowWater() : Tile.water();
         }
         return tile;
@@ -113,10 +113,10 @@ Game.Forest = (function() {
 
     function tileCategory(tile) {
         if (!tile) return 'grass';
-        if (tile.special === 'tree') return 'tree';
-        if (tile.special === 'rock') return 'rock';
-        if (tile.special === 'sand') return 'sand';
-        if (tile.special === 'water' || tile.special === 'ocean') return 'water';
+        if (tile.kind === 'tree') return 'tree';
+        if (tile.kind === 'rock') return 'rock';
+        if (tile.kind === 'sand') return 'sand';
+        if (Tile.isWater(tile)) return 'water';
         return 'grass';
     }
 
@@ -164,7 +164,7 @@ Game.Forest = (function() {
             const key = cell.x + ',' + cell.y;
             if (painted.has(key)) continue;
             if (cell.x <= 0 || cell.y <= 0 || cell.x >= width - 1 || cell.y >= height - 1) continue;
-            if (grid[cell.y][cell.x].special === 'tree' && painted.size > targetSize / 3) continue;
+            if (grid[cell.y][cell.x].kind === 'tree' && painted.size > targetSize / 3) continue;
 
             grid[cell.y][cell.x] = patchTile(category);
             painted.add(key);
@@ -217,7 +217,7 @@ Game.Forest = (function() {
         const portalY = scaleCoordinate(treeY, parentH, size.height);
         const openEdges = [];
         edgeNeighbors.forEach(function(edge) {
-            if (edge.tile.walkable || edge.tile.special === 'tree') {
+            if (edge.tile.walkable || edge.tile.kind === 'tree') {
                 openEdges.push(edge);
                 return;
             }
@@ -225,7 +225,7 @@ Game.Forest = (function() {
                 const x = edge.dx < 0 ? 0 : edge.dx > 0 ? size.width - 1 : i;
                 const y = edge.dy < 0 ? 0 : edge.dy > 0 ? size.height - 1 : i;
                 grid[y][x] = new Tile(edge.tile.walkable, edge.tile.opaque,
-                    edge.tile.color.slice(), edge.tile.glyph, edge.tile.special);
+                    edge.tile.color.slice(), edge.tile.glyph, edge.tile.kind);
             }
         });
         openEdges.forEach(function(edge) {
@@ -258,7 +258,7 @@ Game.Forest = (function() {
         const size = sizeForDepth(index + 1);
         const W = size.width;
         const H = size.height;
-        const ocean = waterTile && waterTile.special === 'ocean';
+        const ocean = waterTile && waterTile.kind === 'ocean';
         const ratios = neighborRatios(index, spotX, spotY);
 
         // 'along' runs toward the water (0 at the land edge); 'across' runs along the shore.
@@ -302,14 +302,14 @@ Game.Forest = (function() {
         Game.OverworldGen.applyShorelineSand(grid);
         Game.OverworldGen.applyGrassTones(grid);
         Game.OverworldGen.applyWaterTones(grid);
-        if (Game.WaterFeatures) Game.WaterFeatures.scatter(grid, key);
+        Game.WaterFeatures.scatter(grid, key);
 
         // Keep the way clear from the land edge to the water's edge in the
         // middle, where the player arrives (see shoreArrival).
         const mid = Math.floor(acrossLen / 2);
         for (let l = 0; l < waterFrom[mid]; l++) {
             const c = toXY(mid, l);
-            if (Game.WaterFeatures && Game.WaterFeatures.clearRock(grid[c.y][c.x])) continue;   // a beach rock
+            if (Game.WaterFeatures.clearRock(grid[c.y][c.x])) continue;   // a beach rock
             if (!grid[c.y][c.x].walkable) grid[c.y][c.x] = Tile.grass();
         }
 
@@ -334,8 +334,7 @@ Game.Forest = (function() {
         let arrive = toXY(0);
         for (let l = 0; l < alongLen; l++) {
             const c = toXY(l);
-            const special = grid[c.y][c.x].special;
-            if (special === 'water' || special === 'ocean') break;
+            if (Tile.isWater(grid[c.y][c.x])) break;
             arrive = c;
         }
         return arrive;
@@ -521,7 +520,7 @@ Game.Forest = (function() {
             }
 
             const tile = Game.world.grid[ty][tx];
-            if (tile.special === 'tree' && depth() < MAX_DEPTH) {
+            if (tile.kind === 'tree' && depth() < MAX_DEPTH) {
                 // The neighbouring tile is forest too: walk straight into it.
                 return this.enter(tx, ty, dx, dy, fromGrid);
             }

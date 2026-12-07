@@ -64,7 +64,7 @@ Game.WaterFeatures = (function() {
     }
 
     function isWater(tile) {
-        return !!tile && (tile.special === 'water' || tile.special === 'ocean');
+        return Tile.isWater(tile);
     }
 
     /** Steps from each water tile to the nearest land (1 = right at the edge); null on land. */
@@ -118,7 +118,7 @@ Game.WaterFeatures = (function() {
             for (let x = 0; x < grid[y].length; x++) {
                 const d = dist[y][x];
                 if (d === null) continue;
-                const ocean = grid[y][x].special === 'ocean';
+                const ocean = grid[y][x].kind === 'ocean';
                 const depth = d === 1 ? 1
                     : Math.max(1.2, d + (patch(x, y, 60, 4.5) - 0.5) * 3 + (patch(x, y, 61, 2.2) - 0.5) * 1.2);
                 const tile = depth <= 1.6 ? (ocean ? Tile.shallowOcean() : Tile.shallowWater())
@@ -141,7 +141,7 @@ Game.WaterFeatures = (function() {
         const H = grid.length, W = grid[0].length;
         const r = (x, y, salt) => random(hash, x, y, salt);
         const patch = (x, y, salt, scale) => patchField(hash, x, y, salt, scale);
-        const isSand = tile => tile.special === 'sand';
+        const isSand = tile => tile.kind === 'sand';
         shapeBottom(grid, hash, dist);
         const depthAt = (x, y) => grid[y][x].depth;
 
@@ -156,7 +156,7 @@ Game.WaterFeatures = (function() {
             for (let dy = -1; dy <= 1; dy++) {
                 for (let dx = -1; dx <= 1; dx++) {
                     const t = grid[y + dy] && grid[y + dy][x + dx];
-                    if (t && t.special === 'water') return true;
+                    if (t && t.kind === 'water') return true;
                 }
             }
             return false;
@@ -171,7 +171,7 @@ Game.WaterFeatures = (function() {
         // bottom around them, so even deep ones can).
         const WEED_THRESHOLD = 0.55;   // bed score needed (see weedScore)
         function weedScore(x, y) {
-            const ocean = grid[y][x].special === 'ocean';
+            const ocean = grid[y][x].kind === 'ocean';
             return weedSuitability(depthAt(x, y), ocean) * 0.8
                 + (patch(x, y, 40, ocean ? 3.5 : 2.8) - 0.5) * 1.3
                 + (r(x, y, 52) - 0.5) * 0.25;
@@ -180,7 +180,7 @@ Game.WaterFeatures = (function() {
         for (let y = 0; y < H; y++) {
             for (let x = 0; x < W; x++) {
                 if (dist[y][x] === null || !rocks[y][x] || r(x, y, 42) >= 0.75) continue;
-                const ocean = grid[y][x].special === 'ocean';
+                const ocean = grid[y][x].kind === 'ocean';
                 const depth = depthAt(x, y);
                 if (Math.max(weedSuitability(depth, ocean), weedSuitability(depth - 1.5, ocean)) <= 0) continue;
                 rockBeds.push({x, y, radius: (ocean ? 0.2 : 0.3) + r(x, y, 51) * 0.5});
@@ -208,13 +208,13 @@ Game.WaterFeatures = (function() {
                     if (rock) {
                         tile.features = ['rock'];
                         tile.walkable = false;
-                    } else if (tile.walkable && (tile.special === 'sand' || !tile.special || tile.special === 'grass')
+                    } else if (tile.walkable && (tile.kind === 'sand' || Tile.isGrass(tile))
                         && besideLake(x, y) && patch(x, y, 10, 3.5) > 0.5 && r(x, y, 12) < 0.55) {
                         tile.features = ['reeds'];
                     }
                     continue;
                 }
-                const ocean = tile.special === 'ocean';
+                const ocean = tile.kind === 'ocean';
                 const layers = [];
                 if (rock) layers.push('rock');
 
@@ -577,9 +577,9 @@ Game.WaterFeatures = (function() {
     }
 
     function drawLayer(ctx, kind, tile, x, y, px, py, seconds) {
-        const where = tile.special === 'ocean' ? 'ocean' : tile.special === 'water' ? 'lake' : 'land';
+        const where = tile.kind === 'ocean' ? 'ocean' : tile.kind === 'water' ? 'lake' : 'land';
         let bend = 0;
-        if (kind === 'reeds' && Game.Wind) {
+        if (kind === 'reeds') {
             bend = Math.round(Game.Wind.lean(x, y, seconds) * 2);
         } else if (kind === 'weeds') {
             bend = Math.round(Math.sin(seconds * 0.7 + random(23, x, y, 9) * Math.PI * 2) * 1.6);

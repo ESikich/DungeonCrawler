@@ -43,7 +43,7 @@
         // daylight; underground (no sky) and at a shore, zoomed in for
         // fishing, at true real time, any hour.
         update(dt) {
-            if (Game.Clock && !Game.Clock.realtimeHeld) {
+            if (!Game.Clock.realtimeHeld) {
                 Game.Clock.tick(dt, Game.state.area === 'dungeon' || Game.Clock.atShore());
             }
         },
@@ -598,7 +598,7 @@
             for (let y = 0; y < tileH; y++) {
                 for (let x = 0; x < tileW; x++) {
                     const tile = entry.grid[y] && entry.grid[y][x];
-                    if (!tile || tile.special !== 'dungeonEntrance') continue;
+                    if (!tile || tile.kind !== 'dungeonEntrance') continue;
                     ctx.fillStyle = '#000';
                     ctx.fillRect(chunkX + x * cellSize, chunkY + y * cellSize, cellSize, cellSize);
                 }
@@ -713,7 +713,7 @@
         const inventory = Game.ECS.getComponent(playerEid, 'inventory');
         const status = Game.ECS.getComponent(playerEid, 'status');
         const effects = getActiveEffects(status);
-        const forestDepth = Game.Forest ? Game.Forest.depth() : 0;
+        const forestDepth = Game.Forest.depth();
         const area = gameState.area !== 'overworld'
             ? `Floor ${gameState.floor}`
             : (forestDepth > 0 ? (Game.Forest.atShore() ? 'Shore' : `Forest (L${forestDepth})`) : 'Overworld');
@@ -768,23 +768,21 @@
         if (stats) ctx.fillText(`EVA: ${stats.evasion}`, rightX, y);
         y += 34;
 
-        if (Game.Weather) {
-            // The weather outside (even when underground: you know what you left).
-            const w = Game.Weather.conditions();
-            ctx.fillStyle = '#88f';
-            ctx.fillText(`WEATHER  ${Game.Weather.label()}`, leftX, y);
-            y += 28;
-            ctx.fillStyle = '#ddd';
-            ctx.fillText(`Temp: ${Math.round(w.temp)}°F`, leftX, y);
-            ctx.fillText(`Wind: ${Game.WeatherSim.compass(w.windDir)} ${Math.round(w.wind)} mph`, rightX, y);
-            y += 28;
-            ctx.fillText(`Dew point: ${Math.round(w.dew)}°F`, leftX, y);
-            ctx.fillText(`Humidity: ${Math.round(w.humidity)}%`, rightX, y);
-            y += 28;
-            ctx.fillText(`Clouds: ${Math.round(w.cover * 100)}%`, leftX, y);
-            ctx.fillText(`Pressure: ${Math.round(w.pressure)} hPa`, rightX, y);
-            y += 34;
-        }
+        // The weather outside (even when underground: you know what you left).
+        const w = Game.Weather.conditions();
+        ctx.fillStyle = '#88f';
+        ctx.fillText(`WEATHER  ${Game.Weather.label()}`, leftX, y);
+        y += 28;
+        ctx.fillStyle = '#ddd';
+        ctx.fillText(`Temp: ${Math.round(w.temp)}°F`, leftX, y);
+        ctx.fillText(`Wind: ${Game.WeatherSim.compass(w.windDir)} ${Math.round(w.wind)} mph`, rightX, y);
+        y += 28;
+        ctx.fillText(`Dew point: ${Math.round(w.dew)}°F`, leftX, y);
+        ctx.fillText(`Humidity: ${Math.round(w.humidity)}%`, rightX, y);
+        y += 28;
+        ctx.fillText(`Clouds: ${Math.round(w.cover * 100)}%`, leftX, y);
+        ctx.fillText(`Pressure: ${Math.round(w.pressure)} hPa`, rightX, y);
+        y += 34;
 
         ctx.fillStyle = '#88f';
         ctx.fillText('STATUS', leftX, y);

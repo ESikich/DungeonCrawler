@@ -558,7 +558,7 @@ function testScreenSeams() {
                 grid: Game.world.grid, section: Game.world.overworldSection, area: Game.state.area,
                 dungeons: Game.world.dungeons, rooms: Game.world.rooms
             };
-            const blocked = (t) => t.special === 'tree' || t.special === 'rock';
+            const blocked = (t) => t.kind === 'tree' || t.kind === 'rock';
             const around = [];
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) around.push({x: -2 + dx, y: -1 + dy}); // land near the start (far out is ocean)
             const visit = (order) => {
@@ -578,7 +578,7 @@ function testScreenSeams() {
                 const a = visit(around);
                 const b = visit(around.slice().reverse());
                 for (const key of Object.keys(a)) {
-                    const flat = (g) => g.map(r => r.map(t => t.special || '.').join('')).join('/');
+                    const flat = (g) => g.map(r => r.map(t => t.kind || '.').join('')).join('/');
                     if (flat(a[key]) !== flat(b[key])) sameEitherOrder = false;
                 }
                 const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
@@ -639,7 +639,7 @@ function testForestChunks() {
             const grid1 = Game.world.grid;
             const size1 = {w: grid1[0].length, h: grid1.length};
             const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
-            const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].special === 'tree';
+            const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].kind === 'tree';
             grid1[2][2] = Tile.specialFloor([1, 2, 3]);
 
             // Go one level deeper through a tree inside the chunk.
@@ -713,31 +713,30 @@ function testOverworldWaterAndBridgeShapes() {
 
             function isWaterLike(x, y) {
                 if (!inBounds(x, y)) return false;
-                const special = Game.world.grid[y][x].special;
-                return special === 'water' || special === 'ocean';
+                return Tile.isWater(Game.world.grid[y][x]);
             }
 
             function isLandLike(x, y) {
                 return inBounds(x, y) && !isWaterLike(x, y) &&
-                    Game.world.grid[y][x].special !== 'bridge';
+                    Game.world.grid[y][x].kind !== 'bridge';
             }
 
             function isBridgeApproach(x, y) {
                 return inBounds(x, y) &&
                     Game.world.grid[y][x].walkable &&
                     !isWaterLike(x, y) &&
-                    Game.world.grid[y][x].special !== 'bridge' &&
-                    Game.world.grid[y][x].special !== 'dungeonEntrance';
+                    Game.world.grid[y][x].kind !== 'bridge' &&
+                    Game.world.grid[y][x].kind !== 'dungeonEntrance';
             }
 
             function isBridge(x, y) {
-                return inBounds(x, y) && Game.world.grid[y][x].special === 'bridge';
+                return inBounds(x, y) && Game.world.grid[y][x].kind === 'bridge';
             }
 
             for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
                 for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
-                    const special = Game.world.grid[y][x].special;
-                    if (special === 'water') {
+                    const kind = Game.world.grid[y][x].kind;
+                    if (kind === 'water') {
                         let adjacentWater = 0;
                         for (const dir of [[1,0], [-1,0], [0,1], [0,-1]]) {
                             if (isWaterLike(x + dir[0], y + dir[1])) adjacentWater++;
@@ -745,7 +744,7 @@ function testOverworldWaterAndBridgeShapes() {
                         if (adjacentWater === 0) isolatedWater++;
                     }
 
-                    if (special === 'bridge') {
+                    if (kind === 'bridge') {
                         let startX = x;
                         let endX = x;
                         while (isBridge(startX - 1, y)) startX--;
@@ -774,7 +773,7 @@ function testOverworldWaterAndBridgeShapes() {
                         if (!validSpan) invalidBridges++;
                     }
 
-                    if (special === 'bridge') {
+                    if (kind === 'bridge') {
                         const key = x + ',' + y;
                         if (!visitedBridge.has(key)) {
                             bridgeComponents++;

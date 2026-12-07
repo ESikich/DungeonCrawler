@@ -61,7 +61,7 @@ Game.WeatherView = (function() {
 
     /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
     function updateCloudField() {
-        if (Game.state.area !== 'overworld' || !Game.Clouds || !Game.Clock) return false;
+        if (Game.state.area !== 'overworld' ) return false;
         // The weather decides the clouds. They only show when there's sun or
         // moonlight for them to block, or rain cells to darken the sky.
         const sky = Game.Weather.sky();
@@ -139,7 +139,7 @@ Game.WeatherView = (function() {
             ctx.restore();
         }
         // Under an overcast the colour drains out of the day.
-        const grey = Game.state.area === 'overworld' && Game.Weather ? Game.Weather.grey() : 0;
+        const grey = Game.state.area === 'overworld' ? Game.Weather.grey() : 0;
         if (grey > 0.01 && !Game.Perf.skip.grey) {
             ctx.save();
             ctx.globalCompositeOperation = 'saturation';
@@ -153,7 +153,7 @@ Game.WeatherView = (function() {
     // Fog: a pale veil over everything, lit (and darkened at night) by the
     // light that follows; it thickens in slow drifting banks.
     function renderFog(ctx) {
-        if (Game.state.area !== 'overworld' || !Game.Weather) return;
+        if (Game.state.area !== 'overworld') return;
         const fog = Game.Weather.sky().fog;
         if (fog <= 0.01) return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
@@ -187,7 +187,7 @@ Game.WeatherView = (function() {
     // Lightning: the sky flashes (screen blend, so it lifts even the night),
     // and a close strike draws its bolt with a glow.
     function renderLightning(ctx, seconds) {
-        if (!Game.Lightning || Game.state.area !== 'overworld') return;
+        if (Game.state.area !== 'overworld') return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
         const storm = Game.Weather.sky().storm;
         const strike = Game.Lightning.update(seconds, storm, W, H);
@@ -229,8 +229,8 @@ Game.WeatherView = (function() {
     }
 
     function renderTint(ctx) {
-        if (Game.state.area !== 'overworld' || !Game.Clock) return;
-        const light = Game.Weather ? Game.Weather.ambient(Game.Clock.minutes()) : Game.Clock.ambient(Game.Clock.minutes());
+        if (Game.state.area !== 'overworld') return;
+        const light = Game.Weather.ambient(Game.Clock.minutes());
         if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
         // Multiply = coloured light falling on the scene; it can only darken.
         ctx.save();
@@ -243,7 +243,6 @@ Game.WeatherView = (function() {
     // Rain and snow: streaks, flakes and their landings (Game.Rain), aimed
     // at the rain cells, rippling on water.
     function renderRain(ctx, world) {
-        if (!Game.Rain || !Game.Weather) return;
         if (Game.state.area !== 'overworld') {
             if (Game.Rain.lastSeconds !== null) Game.Rain.reset();
             return;
@@ -262,7 +261,7 @@ Game.WeatherView = (function() {
                 if (sliding) return false;
                 const row = grid[Math.floor((py - origin.y) / T)];
                 const tile = row && row[Math.floor((px - origin.x) / T)];
-                return !!tile && (tile.special === 'water' || tile.special === 'ocean');
+                return Tile.isWater(tile);
             },
             rainCellAt,
             {snow: sky.snow, windX: sky.windX});

@@ -343,7 +343,7 @@ Game.Fishing = (function() {
     // --- Where the cast lands ---
 
     function isWater(tile) {
-        return !!tile && (tile.special === 'water' || tile.special === 'ocean');
+        return Tile.isWater(tile);
     }
 
     function layersOf(tile) {
@@ -387,7 +387,7 @@ Game.Fishing = (function() {
             layers: layersOf(tile),
             around,
             depth,
-            ocean: tile.special === 'ocean',
+            ocean: tile.kind === 'ocean',
             edge: 4 * mix * (1 - mix),
             edgeOf: plants >= rocks ? 'weeds' : 'rocks',
             steep
@@ -495,7 +495,7 @@ Game.Fishing = (function() {
         const abundance = sp.abundance[where];
         const crowding = 1 / (1 + 0.3 * pressure);
         // What's on the line (see Game.Tackle): 1 for a bare hook.
-        const tackle = rig && Game.Tackle ? Game.Tackle.factor(rig, sp, env, h, water, iced) : 1;
+        const tackle = rig ? Game.Tackle.factor(rig, sp, env, h, water, iced) : 1;
         return {abundance, habitat, depth, temp, light, weather: Math.max(0.05, weather), front, run, crowding, tackle};
     }
 

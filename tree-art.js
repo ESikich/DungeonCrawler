@@ -26,7 +26,7 @@ Game.TreeArt = (function() {
     }
 
     function prepareTreeArt() {
-        if (treeArt.ready || !Game.Foliage || !Game.FoliageArt) return;
+        if (treeArt.ready) return;
         try {
             for (const stage of Game.FoliageArt.stages) {
                 const index = Int8Array.from(decodeBase64(stage.index), v => v === 255 ? -1 : v);
@@ -126,7 +126,7 @@ Game.TreeArt = (function() {
 
     /** {state, genes} of the tree at (x, y) of `grid` on `day`, or null (no foliage info). */
     function treeLook(grid, x, y, day) {
-        if (!Game.Foliage || day === null || !grid) return null;
+        if (day === null || !grid) return null;
         const genes = Game.Foliage.treeAt(grid, x, y);
         if (!genes) return null;
         return {genes, state: Game.Foliage.state(day, genes)};
@@ -150,7 +150,7 @@ Game.TreeArt = (function() {
     }
 
     function foliageDay() {
-        return Game.Foliage && Game.state.area === 'overworld' ? Game.Foliage.today() : null;
+        return Game.state.area === 'overworld' ? Game.Foliage.today() : null;
     }
 
     // Each leaf stage's shape (opacity, and which pixels are leaf), for

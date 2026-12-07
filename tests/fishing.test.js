@@ -54,7 +54,7 @@ function testFishingPoleDelivery() {
             Game.Camp.deliverFishingPole(sleep2, eid);
 
             return {early, placed: placed !== null, again, pos, sandAt,
-                onSand: pos && grid[pos.y][pos.x].special === 'sand',
+                onSand: pos && grid[pos.y][pos.x].kind === 'sand',
                 byWater: pos && Game.Camp.campSiteAt(pos.x, pos.y).water,
                 sprite: pos && Game.ECS.getComponent(placed, 'descriptor').sprite,
                 shoreMsg, count: poles().length};
@@ -118,7 +118,7 @@ function testShoreChunks() {
                 const here = g[p.y][p.x];
                 const ahead = g[p.y + dy] && g[p.y + dy][p.x + dx];
                 const behind = g[p.y - dy] && g[p.y - dy][p.x - dx];
-                const isWater = t => t && (t.special === 'water' || t.special === 'ocean');
+                const isWater = Tile.isWater;
                 // The far edge (beyond the water) is water all along.
                 const W = g[0].length, H = g.length;
                 let farWater = true;
@@ -150,8 +150,8 @@ function testShoreChunks() {
             Game.Areas.saveCurrentOverworldSection();
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
-            const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.special)));
-            const oceanShore = Game.world.grid.some(row => row.some(t => t.special === 'ocean'));
+            const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.kind)));
+            const oceanShore = Game.world.grid.some(row => row.some(t => t.kind === 'ocean'));
             const castUse = Game.Items.useInventoryItem(index);
             const castMode = {mode: Game.Screens.name(), target: Game.Screens.find('cast') && Game.Screens.find('cast').target};
             Game.Screens.find('cast').cancel();
@@ -162,7 +162,7 @@ function testShoreChunks() {
             const sideHome = Game.Forest.depth() === 0 && p.x === home.x && p.y === home.y;
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
-            const same = JSON.stringify(Game.world.grid.map(row => row.map(t => t.special))) === first;
+            const same = JSON.stringify(Game.world.grid.map(row => row.map(t => t.kind))) === first;
 
             return {dryUse, dryMsg, dryDepth, faces, oceanShore, castUse, castMode, stillShore, sideHome, same};
         })();
@@ -190,7 +190,7 @@ function testWaterFeatures() {
             const eid = Game.world.playerEid;
             const p = Game.ECS.getComponent(eid, 'position');
             const home = {x: p.x, y: p.y};
-            const isWater = t => t.special === 'water' || t.special === 'ocean';
+            const isWater = Tile.isWater;
             // Visit many shores (different spots), lake and ocean, and tally what grows where.
             function survey(make, spots, row) {
                 const tally = {reeds: 0, lilyPad: 0, weeds: 0, rock: 0, onLand: 0, reedsOffEdge: 0,
@@ -215,7 +215,7 @@ function testWaterFeatures() {
                             if (typeof t.depth !== 'number') tally.noDepth++;
                             if (t.walkable && dist[y][x] > 1) tally.shoals++;
                             // How well the depth suits weeds: over the band, and where weeds grow (off rocks).
-                            const suit = Game.WaterFeatures.weedSuitability(t.depth, t.special === 'ocean');
+                            const suit = Game.WaterFeatures.weedSuitability(t.depth, t.kind === 'ocean');
                             if (suit > 0) { tally.bandSuit += suit; tally.bandCount++; }
                             const f = t.features || [];
                             if (f.includes('weeds') && !f.includes('rock')) { tally.weedSuit += suit; tally.weedCount++; }
@@ -230,14 +230,14 @@ function testWaterFeatures() {
                         if (f.some((k, i) => i > 0 && order.indexOf(f[i - 1]) >= order.indexOf(k))) tally.outOfOrder++;
                         if (has('reeds') && has('rock')) tally.reedsOnRock++;
                         const besideLake = [-1, 0, 1].some(dy => [-1, 0, 1].some(dx =>
-                            g[y + dy] && g[y + dy][x + dx] && g[y + dy][x + dx].special === 'water'));
-                        if (!isWater(t) && t.special === 'sand' && f.join() === 'rock') tally.beachRocks++;
+                            g[y + dy] && g[y + dy][x + dx] && g[y + dy][x + dx].kind === 'water'));
+                        if (!isWater(t) && t.kind === 'sand' && f.join() === 'rock') tally.beachRocks++;
                         else if (!isWater(t) && f.join() === 'reeds') {
                             tally.landReeds++;
                             if (!besideLake) tally.landReedsAway++;
                         } else if (!isWater(t)) tally.onLandNotRock++;
                         if (has('rock') && dist[y][x] >= 4) tally.deepRocks++;
-                        if (has('weeds') && !has('rock') && Game.WaterFeatures.weedSuitability(t.depth, t.special === 'ocean') <= 0) tally.weedsOffBand++;
+                        if (has('weeds') && !has('rock') && Game.WaterFeatures.weedSuitability(t.depth, t.kind === 'ocean') <= 0) tally.weedsOffBand++;
                         if (has('weeds')) {
                             tally.weedTiles++;
                             const friends = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) =>

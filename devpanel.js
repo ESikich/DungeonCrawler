@@ -242,7 +242,7 @@
     }
 
     function refresh() {
-        if (!panel.classList.contains('open') || !Game.Clock || !W()) return;
+        if (!panel.classList.contains('open') || !W()) return;
         const day = Game.Clock.day();
         if (document.activeElement !== dateInput) dateInput.value = dateValue(day);
         dateLabel.textContent = `day ${day} · ${Game.Clock.dateText()}`;
@@ -285,7 +285,7 @@
         const n = {green: 0, turning: 0, full: 0, thinning: 0, bare: 0};
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                if (grid[y][x].special !== 'tree') continue;
+                if (grid[y][x].kind !== 'tree') continue;
                 const g = F.treeAt(grid, x, y);
                 if (!g) continue;
                 const st = F.state(today, g);
@@ -308,7 +308,7 @@
         const perSecond = Number(speed.value);
         // Open and set to Paused: hold the game's real-time clock too,
         // so a time picked here stays put while tuning the sky.
-        if (Game.Clock) Game.Clock.realtimeHeld = perSecond === 0 && panel.classList.contains('open');
+        Game.Clock.realtimeHeld = perSecond === 0 && panel.classList.contains('open');
         if (perSecond > 0 && Game.Screens.has('game')) {
             carry += perSecond * dt;
             const whole = Math.floor(carry);

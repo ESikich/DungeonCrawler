@@ -42,7 +42,7 @@ Game.Shadows = (function() {
     }
 
     function shadowsActive() {
-        return Game.state.area === 'overworld' && Game.Clock && directLight(Game.Clock.minutes()).strength > 0.01;
+        return Game.state.area === 'overworld' && directLight(Game.Clock.minutes()).strength > 0.01;
     }
 
     // Fraction of a light disc of angular radius `sigma` hidden by a disc of
@@ -387,7 +387,7 @@ Game.Shadows = (function() {
         const kinds = rest.kinds;
         for (let y = 0, i = 0; y < rows; y++) {
             const row = grid[y];
-            for (let x = 0; x < cols; x++, i++) if (row[x].special !== kinds[i]) return false;
+            for (let x = 0; x < cols; x++, i++) if (row[x].kind !== kinds[i]) return false;
         }
         return true;
     }
@@ -403,7 +403,7 @@ Game.Shadows = (function() {
             casters.push({canvas, x, y, w, h, tx: sways ? tx : -1, ty, sway: 0});
         for (let y = 0, i = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++, i++) {
-                const kind = grid[y][x].special;
+                const kind = grid[y][x].kind;
                 kinds[i] = kind;
                 const caster = SHADOW_CASTERS[kind];
                 if (!caster) continue;
@@ -487,7 +487,7 @@ Game.Shadows = (function() {
         // with every caster that reaches into them (1 px spare for smoothing).
         const casters = rest.casters;
         const seconds = animationSeconds();
-        const shift = Game.Wind ? Game.Wind.MAX_SHIFT * 0.8 : 0;
+        const shift = Game.Wind.MAX_SHIFT * 0.8;
         const dirty = [];
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const c of casters) {
@@ -562,8 +562,8 @@ Game.Shadows = (function() {
     }
 
     return {
-        /** Whether tiles of kind `special` cast a shadow (and so are drawn over it). */
-        isCaster(special) { return !!SHADOW_CASTERS[special]; },
+        /** Whether tiles of kind `kind` cast a shadow (and so are drawn over it). */
+        isCaster(kind) { return !!SHADOW_CASTERS[kind]; },
         /** Whether shadows are being cast now (outdoors, with the sun or moon up). */
         active: shadowsActive,
         /** Multiply the shadows of `grid` (drawn at originX, originY) onto `ctx`. */

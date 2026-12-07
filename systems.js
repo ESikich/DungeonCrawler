@@ -525,7 +525,7 @@ Game.Systems = (function() {
                 this.changedArea = false;
                 Game.state.turnCount++;
                 Game.Clock.advance();
-                if (Game.Weather) Game.Weather.afterTurn();
+                Game.Weather.afterTurn();
                 return false;
             },
 

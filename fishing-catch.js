@@ -193,7 +193,7 @@ Object.assign(Game.Fishing, (function() {
 
     /** A fish took the bait: live bait is gone whether it's hooked or not. */
     function biteTakesBait(plan) {
-        if (plan.rig && Game.Tackle) Game.Tackle.spendBait(plan.rig);
+        if (plan.rig) Game.Tackle.spendBait(plan.rig);
     }
 
     /** A cast that waited MAX_WAIT minutes for nothing (the clock already ran). */
@@ -315,7 +315,7 @@ Object.assign(Game.Fishing, (function() {
      * in progress, {ok: true, phase, plan, ...}: the 'fishing' screen holds
      * it and passes it to updateFishing, setHook and reelIn.
      */
-    function startCast(x, y, rng = Math.random, rig = Game.Tackle ? Game.Tackle.current() : null) {
+    function startCast(x, y, rng = Math.random, rig = Game.Tackle.current()) {
         const plan = planCast(x, y, rng, rig);
         if (!plan.ok) return plan;
         return {ok: true, phase: 'wait', plan, waited: 0, carry: 0,
@@ -447,7 +447,7 @@ Object.assign(Game.Fishing, (function() {
                 sections: [
                     {heading: null, lines: wrapText(sp.desc, 56)},
                     {heading: 'Where and when', lines: wrapText((guide.where || '') + ' ' + whenItBites(sp)
-                        + (Game.Tackle && Game.Tackle.bestFor(sp.id) ? ' Takes ' + Game.Tackle.bestFor(sp.id) + ' best.' : ''), 56)},
+                        + (Game.Tackle.bestFor(sp.id) ? ' Takes ' + Game.Tackle.bestFor(sp.id) + ' best.' : ''), 56)},
                     {heading: 'Eating', lines: wrapText(guide.eating || '', 56)},
                     {heading: 'Minnesota rules', lines: [].concat(...rules.map(r => wrapText(r, 56)))}
                 ]

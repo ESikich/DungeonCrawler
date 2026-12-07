@@ -68,7 +68,7 @@ Game.OverworldGen = (function() {
         for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
             for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 const tile = grid[y][x];
-                if (!tile || !tile.walkable || tile.special === 'bridge') continue;
+                if (!tile || !tile.walkable || tile.kind === 'bridge') continue;
 
                 const distance = Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
                 if (distance < bestDistance) {
@@ -146,7 +146,7 @@ Game.OverworldGen = (function() {
         for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const tile = grid[y][x];
-                if (!tile || tile.special === 'water' || tile.special === 'ocean' || tile.special === 'bridge') continue;
+                if (!tile || Tile.isWater(tile) || tile.kind === 'bridge') continue;
 
                 const worldX = overworldWorldX(section, x);
                 const worldY = overworldWorldY(section, y);
@@ -465,8 +465,7 @@ Game.OverworldGen = (function() {
                     const x = cx + dx;
                     const y = cy + dy;
                     if (!inGrid(x, y)) continue;
-                    if (grid[y][x].special === 'water' ||
-                        grid[y][x].special === 'ocean') {
+                    if (Tile.isWater(grid[y][x])) {
                         continue;
                     } else {
                         applyOverworldTile(x, y, Tile.grass());
@@ -566,20 +565,19 @@ Game.OverworldGen = (function() {
 
     function isWaterLike(x, y) {
         if (!inGrid(x, y)) return false;
-        const special = grid[y][x].special;
-        return special === 'water' || special === 'ocean';
+        return Tile.isWater(grid[y][x]);
     }
 
     function isLandLike(x, y) {
-        return inGrid(x, y) && !isWaterLike(x, y) && grid[y][x].special !== 'bridge';
+        return inGrid(x, y) && !isWaterLike(x, y) && grid[y][x].kind !== 'bridge';
     }
 
     function isBridgeApproach(x, y) {
         return inGrid(x, y) &&
             grid[y][x].walkable &&
             !isWaterLike(x, y) &&
-            grid[y][x].special !== 'bridge' &&
-            grid[y][x].special !== 'dungeonEntrance';
+            grid[y][x].kind !== 'bridge' &&
+            grid[y][x].kind !== 'dungeonEntrance';
     }
 
     function cleanupTinyWater() {
@@ -587,7 +585,7 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
-                if (grid[y][x].special !== 'water') continue;
+                if (grid[y][x].kind !== 'water') continue;
 
                 let adjacentWater = 0;
                 const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -668,7 +666,7 @@ Game.OverworldGen = (function() {
         if (!isBridgeApproach(startX - 1, y) || !isBridgeApproach(endX + 1, y)) return false;
 
         for (let x = startX; x <= endX; x++) {
-            if (grid[y][x].special !== 'water') return false;
+            if (grid[y][x].kind !== 'water') return false;
         }
         for (let x = startX; x <= endX; x++) {
             if (!isWaterLike(x, y - 1) || !isWaterLike(x, y + 1)) return false;
@@ -697,7 +695,7 @@ Game.OverworldGen = (function() {
         if (!isBridgeApproach(x, startY - 1) || !isBridgeApproach(x, endY + 1)) return false;
 
         for (let y = startY; y <= endY; y++) {
-            if (grid[y][x].special !== 'water') return false;
+            if (grid[y][x].kind !== 'water') return false;
         }
         for (let y = startY; y <= endY; y++) {
             if (!isWaterLike(x - 1, y) || !isWaterLike(x + 1, y)) return false;
@@ -722,7 +720,7 @@ Game.OverworldGen = (function() {
     function hasBridgeNearHorizontalRun(startX, endX, y) {
         for (let yy = y - 1; yy <= y + 1; yy++) {
             for (let x = startX - 1; x <= endX + 1; x++) {
-                if (inGrid(x, yy) && grid[yy][x].special === 'bridge') return true;
+                if (inGrid(x, yy) && grid[yy][x].kind === 'bridge') return true;
             }
         }
         return false;
@@ -731,7 +729,7 @@ Game.OverworldGen = (function() {
     function hasBridgeNearVerticalRun(x, startY, endY) {
         for (let y = startY - 1; y <= endY + 1; y++) {
             for (let xx = x - 1; xx <= x + 1; xx++) {
-                if (inGrid(xx, y) && grid[y][xx].special === 'bridge') return true;
+                if (inGrid(xx, y) && grid[y][xx].kind === 'bridge') return true;
             }
         }
         return false;
@@ -741,8 +739,8 @@ Game.OverworldGen = (function() {
         for (let y = 2; y < Game.config.SCREEN_HEIGHT - 2; y++) {
             let runStart = null;
             for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
-                const special = grid[y][x].special;
-                if (special === 'water') {
+                const kind = grid[y][x].kind;
+                if (kind === 'water') {
                     if (runStart === null) runStart = x;
                 } else {
                     if (runStart !== null) {
@@ -763,8 +761,8 @@ Game.OverworldGen = (function() {
         for (let x = 2; x < Game.config.SCREEN_WIDTH - 2; x++) {
             let runStart = null;
             for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
-                const special = grid[y][x].special;
-                if (special === 'water') {
+                const kind = grid[y][x].kind;
+                if (kind === 'water') {
                     if (runStart === null) runStart = y;
                 } else {
                     if (runStart !== null) {
@@ -789,8 +787,8 @@ Game.OverworldGen = (function() {
         for (let y = 2; y < Game.config.SCREEN_HEIGHT - 2; y++) {
             let runStart = null;
             for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
-                const special = grid[y][x].special;
-                if (special === 'water') {
+                const kind = grid[y][x].kind;
+                if (kind === 'water') {
                     if (runStart === null) runStart = x;
                 } else {
                     if (runStart !== null && isBridgeApproach(runStart - 1, y) && isBridgeApproach(x, y)) {
@@ -804,8 +802,8 @@ Game.OverworldGen = (function() {
         for (let x = 2; x < Game.config.SCREEN_WIDTH - 2; x++) {
             let runStart = null;
             for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
-                const special = grid[y][x].special;
-                if (special === 'water') {
+                const kind = grid[y][x].kind;
+                if (kind === 'water') {
                     if (runStart === null) runStart = y;
                 } else {
                     if (runStart !== null && isBridgeApproach(x, runStart - 1) && isBridgeApproach(x, y)) {
@@ -822,8 +820,8 @@ Game.OverworldGen = (function() {
     function bridgeTileHasValidSpan(x, y) {
         let startX = x;
         let endX = x;
-        while (inGrid(startX - 1, y) && grid[y][startX - 1].special === 'bridge') startX--;
-        while (inGrid(endX + 1, y) && grid[y][endX + 1].special === 'bridge') endX++;
+        while (inGrid(startX - 1, y) && grid[y][startX - 1].kind === 'bridge') startX--;
+        while (inGrid(endX + 1, y) && grid[y][endX + 1].kind === 'bridge') endX++;
 
         if (endX > startX && isBridgeApproach(startX - 1, y) && isBridgeApproach(endX + 1, y)) {
             let waterOnBothSides = true;
@@ -838,8 +836,8 @@ Game.OverworldGen = (function() {
 
         let startY = y;
         let endY = y;
-        while (inGrid(x, startY - 1) && grid[startY - 1][x].special === 'bridge') startY--;
-        while (inGrid(x, endY + 1) && grid[endY + 1][x].special === 'bridge') endY++;
+        while (inGrid(x, startY - 1) && grid[startY - 1][x].kind === 'bridge') startY--;
+        while (inGrid(x, endY + 1) && grid[endY + 1][x].kind === 'bridge') endY++;
 
         if (endY > startY && isBridgeApproach(x, startY - 1) && isBridgeApproach(x, endY + 1)) {
             let waterOnBothSides = true;
@@ -860,7 +858,7 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
-                if (grid[y][x].special === 'bridge' && !bridgeTileHasValidSpan(x, y)) {
+                if (grid[y][x].kind === 'bridge' && !bridgeTileHasValidSpan(x, y)) {
                     toWater.push({x, y});
                 }
             }
@@ -878,7 +876,7 @@ Game.OverworldGen = (function() {
         for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const key = x + ',' + y;
-                if (visited.has(key) || grid[y][x].special !== 'bridge') continue;
+                if (visited.has(key) || grid[y][x].kind !== 'bridge') continue;
 
                 const stack = [{x, y}];
                 const cells = [];
@@ -893,7 +891,7 @@ Game.OverworldGen = (function() {
                         const ny = current.y + dirs[i][1];
                         const nkey = nx + ',' + ny;
                         if (!inGrid(nx, ny) || visited.has(nkey)) continue;
-                        if (grid[ny][nx].special !== 'bridge') continue;
+                        if (grid[ny][nx].kind !== 'bridge') continue;
                         visited.add(nkey);
                         stack.push({x: nx, y: ny});
                     }
@@ -921,11 +919,11 @@ Game.OverworldGen = (function() {
     }
 
     function canBecomeShorelineSand(tile) {
-        return tile.walkable && (!tile.special || tile.special === 'grass');
+        return Tile.isGrass(tile);
     }
 
     function isGrassLikeTile(tile) {
-        return tile.walkable && (!tile.special || tile.special === 'grass');
+        return Tile.isGrass(tile);
     }
 
     function applyShorelineSand() {
@@ -986,9 +984,9 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                const special = grid[y][x].special;
-                if (special === 'tree') forestSources.push({x, y});
-                if (special === 'sand' || special === 'water' || special === 'ocean') shoreSources.push({x, y});
+                const kind = grid[y][x].kind;
+                if (kind === 'tree') forestSources.push({x, y});
+                if (kind === 'sand' || Tile.isWater(grid[y][x])) shoreSources.push({x, y});
             }
         }
 
@@ -1011,7 +1009,7 @@ Game.OverworldGen = (function() {
     }
 
     function isWaterToneSource(tile) {
-        return tile.special !== 'water' && tile.special !== 'ocean' && tile.special !== 'bridge';
+        return !Tile.isWater(tile) && tile.kind !== 'bridge';
     }
 
     function applyWaterTones() {
@@ -1027,11 +1025,11 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < gridHeight(grid); y++) {
             for (let x = 0; x < gridWidth(grid); x++) {
-                const special = grid[y][x].special;
-                if (special !== 'water' && special !== 'ocean') continue;
+                const kind = grid[y][x].kind;
+                if (!Tile.isWater(grid[y][x])) continue;
 
                 const shoreDistance = nearestDistance(x, y, landSources, 6);
-                if (special === 'ocean') {
+                if (kind === 'ocean') {
                     if (shoreDistance <= 1) {
                         applyOverworldTile(x, y, Tile.shallowOcean());
                     } else if (shoreDistance <= 3) {
@@ -1093,9 +1091,9 @@ Game.OverworldGen = (function() {
     /** A border tile, for the seam: 'tree', 'rock', 'open' (plain land) or 'fixed'. */
     function seamKind(tile) {
         if (!tile) return 'fixed';
-        if (tile.special === 'tree') return 'tree';
-        if (tile.special === 'rock') return 'rock';
-        if (tile.walkable && (!tile.special || tile.special === 'grass' || tile.special === 'sand')) return 'open';
+        if (tile.kind === 'tree') return 'tree';
+        if (tile.kind === 'rock') return 'rock';
+        if (Tile.isGrass(tile) || tile.kind === 'sand') return 'open';
         return 'fixed';
     }
 
@@ -1325,7 +1323,7 @@ Game.OverworldGen = (function() {
             const y = spawn.y + dir.dy * step;
             const tile = grid[y][x];
             if (tile.walkable) continue;
-            const isWater = tile.special === 'water' || tile.special === 'ocean';
+            const isWater = Tile.isWater(tile);
             applyOverworldTile(x, y, isWater ? Tile.bridge() : Tile.grass());
         }
     }

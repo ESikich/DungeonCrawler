@@ -37,7 +37,7 @@
             if (step) this.moveAim(step[0], step[1]);
             else if (Keys.isConfirm(key, e)) this.confirm();
             else if (key === 'Escape') this.cancel();
-            else if (Keys.is(key, 't') && Game.Tackle && Game.Tackle.owned()) Screens.open('tackle');
+            else if (Keys.is(key, 't') && Game.Tackle.owned()) Screens.open('tackle');
         },
 
         /** Move the aim a tile, within range of the player. */
@@ -296,7 +296,7 @@
     // aimed tile, and what's there.
     function renderCastOverlay(cast, playerEid) {
         const p = Game.ECS.getComponent(playerEid, 'position');
-        if (!p || !Game.Fishing) return;
+        if (!p) return;
         const grid = Game.world.grid;
         const origin = Game.Draw.gridOrigin(grid);
         const T = Game.config.TILE_SIZE;
@@ -306,7 +306,7 @@
             for (let x = p.x - R; x <= p.x + R; x++) {
                 if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) continue;
                 const t = grid[y][x];
-                if (t.special !== 'water' && t.special !== 'ocean') continue;
+                if (!Tile.isWater(t)) continue;
                 ctx.fillStyle = 'rgba(255,255,255,0.10)';
                 ctx.fillRect(origin.x + x * T, origin.y + y * T, T, T);
             }
@@ -326,7 +326,7 @@
         ctx.strokeRect(origin.x + cast.x * T + 1, origin.y + cast.y * T + 1, T - 2, T - 2);
 
         const lines = [Game.Fishing.describeSpot(h), 'Arrows: aim   Enter: cast   Esc: put away'];
-        const rig = Game.Tackle && Game.Tackle.current();
+        const rig = Game.Tackle.current();
         if (rig) {
             const s = Game.Tackle.state();
             const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
@@ -352,7 +352,6 @@
 
     // The catch log: every species, with how many caught and the biggest.
     function renderFishLogOverlay(gameState) {
-        if (!Game.Fishing) return;
         const log = gameState.fishLog || {};
         const species = Game.Fishing.SPECIES;
         ctx.save();
@@ -360,7 +359,7 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         // Only what's been caught, in the order of the species list.
         const caught = species.filter(s => log[s.id]);
-        const keptToday = Game.FishingRules ? Game.FishingRules.todaysLimits() : [];
+        const keptToday = Game.FishingRules.todaysLimits();
         const panelWidth = 780, panelHeight = Math.max(200, 160 + caught.length * 26);
         const panelX = (canvas.width - panelWidth) / 2;
         const panelY = (canvas.height - panelHeight) / 2;

@@ -28,10 +28,10 @@ Game.Renderer = (function() {
     }
     
     function getTileGlyphColor(tile) {
-        if (tile.special === 'downStairs' || tile.special === 'dungeonExit') return 'gold';
-        if (tile.special === 'tree') return 'rgb(0, 45, 20)';
-        if (tile.special === 'rock') return 'rgb(125, 80, 45)';
-        if (tile.special === 'bridge') return 'rgb(82, 48, 24)';
+        if (tile.kind === 'downStairs' || tile.kind === 'dungeonExit') return 'gold';
+        if (tile.kind === 'tree') return 'rgb(0, 45, 20)';
+        if (tile.kind === 'rock') return 'rgb(125, 80, 45)';
+        if (tile.kind === 'bridge') return 'rgb(82, 48, 24)';
         return 'white';
     }
 
@@ -42,7 +42,7 @@ Game.Renderer = (function() {
     }
 
     function renderTileImage(tile, x, y) {
-        const image = tileImages[tile.special];
+        const image = tileImages[tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
 
         ctx.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
@@ -97,9 +97,9 @@ Game.Renderer = (function() {
     }
     function tintedFill(tile) {
         const fade = seasonTint.fade;
-        const water = tile.special === 'water' || tile.special === 'ocean';
+        const water = Tile.isWater(tile);
         // Grass, and the ground under trees (a tree tile's own colour is dark grass).
-        const grass = (tile.walkable && (!tile.special || tile.special === 'grass')) || tile.special === 'tree';
+        const grass = Tile.isGrass(tile) || tile.kind === 'tree';
         if (fade <= 0 || !(water || grass) || Game.state.area !== 'overworld') return `rgb(${tile.color.join(',')})`;
         const key = (water ? 'w' : 'g') + tile.color.join(',');
         let fill = seasonTint.colors.get(key);
@@ -112,13 +112,13 @@ Game.Renderer = (function() {
     }
 
     function renderCaster(tile, x, y, screenX, screenY, seconds, grid = null, day = null) {
-        let image = tileImages[tile.special];
-        if (tile.special === 'tree' && Game.TreeArt.isReady()) {
+        let image = tileImages[tile.kind];
+        if (tile.kind === 'tree' && Game.TreeArt.isReady()) {
             const look = Game.TreeArt.look(grid, x, y, day);
             if (look && !look.state.summer) image = Game.TreeArt.sprite(look.state, look.genes);
         }
         const loaded = image && image.complete !== false && (image.naturalWidth || image.width) > 0;
-        if (tile.special === 'tree' && Game.Wind) {
+        if (tile.kind === 'tree') {
             const lean = Game.Wind.lean(x, y, seconds);
             if (loaded) {
                 renderSwayingImage(image, screenX, screenY, lean);
@@ -145,7 +145,7 @@ Game.Renderer = (function() {
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
 
-        switch (tile.special) {
+        switch (tile.kind) {
             case 'dungeonEntrance': return '#f6d365';
             case 'tree': return '#0f4f26';
             case 'rock': return '#77736b';
@@ -156,7 +156,7 @@ Game.Renderer = (function() {
             default: break;
         }
 
-        if (tile.special === 'downStairs' || tile.special === 'dungeonExit') return '#f6d365';
+        if (tile.kind === 'downStairs' || tile.kind === 'dungeonExit') return '#f6d365';
         if (!tile.walkable) return '#33343a';
         return tintedFill(tile);
     }
@@ -237,7 +237,7 @@ Game.Renderer = (function() {
             if (!off.rain) Game.WeatherView.renderRain(ctx, world);
             t = P.lap('render.rain', t);
             if (!off.tint) Game.WeatherView.renderTint(ctx);
-            if (Game.Weather) Game.WeatherView.renderLightning(ctx, animationSeconds());
+            Game.WeatherView.renderLightning(ctx, animationSeconds());
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
             if (!world.overworldTransition && !off.fireflies) this.renderFireflies(world);
@@ -301,15 +301,13 @@ Game.Renderer = (function() {
                 return;
             }
             // Reeds, lily pads, weeds and rocks in the water (shore chunks).
-            if (Game.WaterFeatures) {
-                const featureSeconds = animationSeconds();
-                for (let y = 0; y < rows; y++) {
-                    for (let x = 0; x < cols; x++) {
-                        const tile = grid[y][x];
-                        if (!tile.features) continue;
-                        Game.WaterFeatures.draw(ctx, tile, x, y,
-                            left + x * Game.config.TILE_SIZE, top + y * Game.config.TILE_SIZE, featureSeconds);
-                    }
+            const featureSeconds = animationSeconds();
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const tile = grid[y][x];
+                    if (!tile.features) continue;
+                    Game.WaterFeatures.draw(ctx, tile, x, y,
+                        left + x * Game.config.TILE_SIZE, top + y * Game.config.TILE_SIZE, featureSeconds);
                 }
             }
             if (timed) t = P.lap('render.ground', t);
@@ -325,7 +323,7 @@ Game.Renderer = (function() {
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
-                    if (!Game.Shadows.isCaster(tile.special)) continue;
+                    if (!Game.Shadows.isCaster(tile.kind)) continue;
                     renderCaster(tile, x, y,
                         left + x * Game.config.TILE_SIZE,
                         top + y * Game.config.TILE_SIZE,
@@ -336,13 +334,12 @@ Game.Renderer = (function() {
         },
 
         renderLeaves(world) {
-            if (!Game.Leaves) return;
             if (Game.state.area !== 'overworld') {
                 if (Game.Leaves.list.length) Game.Leaves.reset();
                 return;
             }
             const seconds = animationSeconds();
-            const sky = Game.Weather ? Game.Weather.sky() : {rain: 0, snow: 0};
+            const sky = Game.Weather.sky();
             Game.Leaves.source = Game.TreeArt.leafSource(Game.TreeArt.today());
             Game.Leaves.update(world.grid, seconds, sky.rain * (1 - sky.snow));
             const origin = gridOrigin(world.grid);
@@ -376,9 +373,9 @@ Game.Renderer = (function() {
 
 
         renderFireflies(world) {
-            if (!Game.Fireflies || Game.state.area !== 'overworld') return;
+            if (Game.state.area !== 'overworld') return;
             const seconds = animationSeconds();
-            const shelter = Game.Weather ? Game.Fireflies.shelter(Game.Weather.sky().rain, Game.Weather.conditions().temp) : 0;
+            const shelter = Game.Fireflies.shelter(Game.Weather.sky().rain, Game.Weather.conditions().temp);
             Game.Fireflies.update(world.grid, seconds, Game.Clock.minutes(), shelter);
             if (Game.Fireflies.list.length === 0) return;
             const origin = gridOrigin(world.grid);
@@ -443,7 +440,7 @@ Game.Renderer = (function() {
                 ctx.fillStyle = tintedFill(tile);
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
 
-                if (deferCasterImage && Game.Shadows.isCaster(tile.special)) {
+                if (deferCasterImage && Game.Shadows.isCaster(tile.kind)) {
                     return;
                 }
 

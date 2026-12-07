@@ -2,21 +2,34 @@
  *  Tiles and rooms: what a map is made of
  *  ========================= */
 
-// --- Enhanced Tile Constructor ---
-function Tile(walkable, opaque, color, glyph, special) {
+// A tile's kind says what it is ('grass', 'tree', 'water', 'downStairs'...);
+// every tile has one. Its colour and glyph are only how it looks: code that
+// asks what a tile is should go by kind (or Tile.isWater, Tile.isGrass),
+// never by colour.
+function Tile(walkable, opaque, color, glyph, kind) {
     this.walkable = walkable;
     this.opaque = opaque;
     this.color = color || [128, 128, 128];
     this.glyph = glyph === undefined ? '?' : glyph;
-    this.special = special || null; // For special tile properties
+    this.kind = kind;
 }
 
+/** Whether `tile` is water of any kind: a lake or river, or the ocean. */
+Tile.isWater = function(tile) {
+    return !!tile && (tile.kind === 'water' || tile.kind === 'ocean');
+};
+
+/** Whether `tile` is grass of any shade. */
+Tile.isGrass = function(tile) {
+    return !!tile && (tile.kind === 'grass' || tile.kind === 'lightGrass' || tile.kind === 'darkGrass');
+};
+
 Tile.wall = function() {
-    return new Tile(false, true, [100, 100, 100], '#');
+    return new Tile(false, true, [100, 100, 100], '#', 'wall');
 };
 
 Tile.floor = function() {
-    return new Tile(true, false, [50, 50, 50], '.');
+    return new Tile(true, false, [50, 50, 50], '.', 'floor');
 };
 
 Tile.stairs = function() {
@@ -28,15 +41,15 @@ Tile.upStairs = function() {
 };
 
 Tile.grass = function() {
-    return new Tile(true, false, [38, 130, 55], '');
+    return new Tile(true, false, [38, 130, 55], '', 'grass');
 };
 
 Tile.lightGrass = function() {
-    return new Tile(true, false, [52, 155, 68], '', 'grass');
+    return new Tile(true, false, [52, 155, 68], '', 'lightGrass');
 };
 
 Tile.darkGrass = function() {
-    return new Tile(true, false, [28, 105, 45], '', 'grass');
+    return new Tile(true, false, [28, 105, 45], '', 'darkGrass');
 };
 
 Tile.tree = function() {
@@ -59,7 +72,7 @@ Tile.bridge = function() {
     return new Tile(true, false, [126, 82, 42], '=', 'bridge');
 };
 
-// New special tiles
+// Water: lakes and rivers, and the ocean, in tones by depth
 Tile.water = function() {
     return new Tile(false, false, [30, 100, 200], '~', 'water');
 };
@@ -120,8 +133,9 @@ Tile.door = function() {
     return new Tile(true, false, [139, 69, 19], '+', 'door');
 };
 
+// Floor in a colour of its own (special rooms, hazards, shrines).
 Tile.specialFloor = function(color) {
-    return new Tile(true, false, color, '.', 'special');
+    return new Tile(true, false, color, '.', 'floor');
 };
 
 // --- Enhanced Room Constructor ---

@@ -19,7 +19,7 @@ Game.Camp = (function() {
         const pos = Game.ECS.getComponent(playerEid, 'position');
         const spot = pos ? campSiteAt(pos.x, pos.y) : {tree: false, rock: false, water: false};
         const night = Game.Clock.isNight();
-        const stormy = !night && Game.Weather && Game.Weather.isStormy();
+        const stormy = !night && Game.Weather.isStormy();
 
         if (!night && !stormy) {
             addMessage("It's still daytime! Your bedroll is for nighttime, or for hiding from storms.");
@@ -67,10 +67,10 @@ Game.Camp = (function() {
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
                 if ((dx === 0 && dy === 0) || !inBounds(x + dx, y + dy)) continue;
-                const special = grid[y + dy][x + dx].special;
-                if (special === 'tree') camp.tree = true;
-                if (special === 'rock') camp.rock = true;
-                if (special === 'water' || special === 'ocean') camp.water = true;
+                const kind = grid[y + dy][x + dx].kind;
+                if (kind === 'tree') camp.tree = true;
+                if (kind === 'rock') camp.rock = true;
+                if (Tile.isWater(grid[y + dy][x + dx])) camp.water = true;
             }
         }
         return camp;
@@ -87,7 +87,7 @@ Game.Camp = (function() {
         const pos = Game.ECS.getComponent(playerEid, 'position');
         if (!pos) return null;
         const spot = campSiteAt(pos.x, pos.y);
-        if (spot.tree && !Game.Clock.isNight() && Game.Weather && Game.Weather.isStormy()) {
+        if (spot.tree && !Game.Clock.isNight() && Game.Weather.isStormy()) {
             return 'Good spot to wait out the storm!';
         }
         if (spot.water && (spot.tree || spot.rock)) return 'Good camping spot!';
@@ -131,7 +131,7 @@ Game.Camp = (function() {
         if (kind === 'shelter') {
             addMessage(Game.Clock.isNight()
                 ? "It's getting dark! Time to find a camping spot."
-                : (Game.Weather && Game.Weather.isStormy()
+                : (Game.Weather.isStormy()
                     ? 'The storm is still going. Time to move on!'
                     : 'The storm is over. You pack up your bedroll.'));
             Game.Events.emit('player.slept', {entityId: playerEid, kind, healed: 0});
@@ -158,7 +158,7 @@ Game.Camp = (function() {
         let best = null;
         while (queue.length) {
             const {x, y, d} = queue.shift();
-            if (d > 0 && x !== spawn.x && grid[y][x].special !== 'dungeonEntrance') {
+            if (d > 0 && x !== spawn.x && grid[y][x].kind !== 'dungeonEntrance') {
                 const score = Math.abs(d - 2) * 10 + (x < spawn.x ? 1 : 0);  // 2 steps away, east first
                 if (!best || score < best.score) best = {x, y, score};
             }
@@ -209,8 +209,8 @@ Game.Camp = (function() {
                 if (!inBounds(tx, ty) || (tx === x && ty === y)) continue;
                 const tile = grid[ty][tx];
                 if (!tile.walkable) continue;
-                const sand = tile.special === 'sand';
-                if (!sand && tile.special && tile.special !== 'grass') continue;
+                const sand = tile.kind === 'sand';
+                if (!sand && !Tile.isGrass(tile)) continue;
                 if (!campSiteAt(tx, ty).water) continue;
                 if (Game.ECS.getEntitiesAt(tx, ty).length) continue;
                 const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));

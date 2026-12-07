@@ -208,7 +208,6 @@ Game.HUD = (function() {
         },
 
         renderClock(ctx, rightX, y) {
-            if (!Game.Clock) return;
             const isDay = Game.Clock.phase() === 'day';
             const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
             ctx.save();
@@ -218,12 +217,10 @@ Game.HUD = (function() {
             ctx.fillText(label, rightX, y);
             // The temperature, the moon's current phase, then the date, left of the clock.
             let width = ctx.measureText(label).width;
-            if (Game.Weather && Game.WeatherSim) {
-                const temp = Game.Weather.tempText();
-                ctx.fillStyle = COLORS.textDim;
-                ctx.fillText(temp, rightX - width - 12, y);
-                width += ctx.measureText(temp).width + 12;
-            }
+            const temp = Game.Weather.tempText();
+            ctx.fillStyle = COLORS.textDim;
+            ctx.fillText(temp, rightX - width - 12, y);
+            width += ctx.measureText(temp).width + 12;
             const moonX = rightX - width - 14;
             drawMoon(ctx, moonX, y + 8, 7, Game.Clock.moonPhase(), 1);
             ctx.fillStyle = COLORS.textDim;

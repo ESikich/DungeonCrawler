@@ -235,7 +235,7 @@ Game.Perf = (function() {
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         for (let y = 1; y < grid.length - 1; y++) {
             for (let x = 1; x < grid[0].length - 1; x++) {
-                if (grid[y][x].special === 'tree' && grid[y][x - 1].walkable) {
+                if (grid[y][x].kind === 'tree' && grid[y][x - 1].walkable) {
                     p.x = x - 1;
                     p.y = y;
                     if (Game.Forest.enter(x, y, 1, 0)) return true;

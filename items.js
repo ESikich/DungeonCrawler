@@ -518,9 +518,9 @@ Game.Items = (function() {
                 addMessage('Stand right next to WATER to fish!');
                 return false;
             }
-            if (Game.Forest && Game.Forest.atShore()) {
+            if (Game.Forest.atShore()) {
                 // Pick where to cast, starting from `target` (the 'cast' screen).
-                const target = Game.Fishing && Game.Fishing.startTarget();
+                const target = Game.Fishing.startTarget();
                 if (!target) {
                     addMessage('Stand within ' + Game.Fishing.RANGE + ' steps of the water to cast!');
                     return false;
@@ -534,7 +534,7 @@ Game.Items = (function() {
                 addMessage('Stand right next to WATER to fish!');
                 return false;
             }
-            if (!Game.Forest || !Game.Forest.enterShore(dir.x, dir.y, dir.tile)) {
+            if (!Game.Forest.enterShore(dir.x, dir.y, dir.tile)) {
                 addMessage("You cast your line... but nothing's biting yet.");
                 return false;
             }
@@ -543,7 +543,6 @@ Game.Items = (function() {
 
         // The tackle box: pick a rig, or gather bait (see Game.Tackle).
         tackle(item, playerEid) {
-            if (!Game.Tackle) return false;
             Game.Events.emit('tackle.opened');
             return true;
         },
@@ -552,7 +551,7 @@ Game.Items = (function() {
         // The stack stays until the last of it is eaten.
         eat(item, playerEid) {
             const hp = Game.ECS.getComponent(playerEid, 'health');
-            if (!hp || !Game.Fishing) return false;
+            if (!hp) return false;
             const meal = Game.Fishing.eatFillets(item);
             const before = hp.hp;
             hp.hp = clamp(hp.hp + meal.heal, 0, hp.maxHp);
@@ -820,7 +819,7 @@ Game.Items = (function() {
     function waterDirectionFrom(x, y) {
         const grid = Game.world.grid;
         const isWater = (tx, ty) => inBounds(tx, ty)
-            && (grid[ty][tx].special === 'water' || grid[ty][tx].special === 'ocean');
+            && Tile.isWater(grid[ty][tx]);
         const steps = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
         for (const [dx, dy] of steps) {
             if (isWater(x + dx, y + dy)) {
@@ -884,7 +883,7 @@ Game.Items = (function() {
 
                     addMessage('Picked up ' + amount + ' gold! (Total: ' + Game.state.playerGold + ')');
                     Game.ECS.destroyEntity(eid);
-                } else if (item.kind === 'lure' && Game.Tackle) {
+                } else if (item.kind === 'lure') {
                     // Lures don't take a slot: they go in the tackle box.
                     Game.Tackle.addLure(item.lure);
                     Game.ECS.destroyEntity(eid);

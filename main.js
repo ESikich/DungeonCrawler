@@ -107,7 +107,7 @@ Game.Controller = (function() {
         // Once a frame, in a game: ease the shown sky towards the weather,
         // drift the clouds and drive the wind the trees and leaves follow.
         updateSky() {
-            if (!Game.Weather || !Game.world.playerEid || !Game.Screens.has('game')) return;
+            if (!Game.world.playerEid || !Game.Screens.has('game')) return;
             const seconds = animationSeconds();
             Game.Weather.tick(seconds);
             const sky = Game.Weather.sky();
@@ -117,7 +117,7 @@ Game.Controller = (function() {
 
         // Once a day, outdoors, shortly before dark: warn that night is coming.
         checkSunsetWarning() {
-            if (!Game.Clock || !Game.Screens.inPlay() || Game.state.area !== 'overworld') return;
+            if (!Game.Screens.inPlay() || Game.state.area !== 'overworld') return;
             if (Game.Clock.isSleeping() || Game.state.sunsetWarnedDay === Game.Clock.day()) return;
             if (!Game.Clock.isNearSunset()) return;
             Game.state.sunsetWarnedDay = Game.Clock.day();
@@ -164,7 +164,7 @@ Game.Controller = (function() {
             ecs.reset();
             Game.resetRun();
             systems.TurnProcessor.reset();
-            if (Game.Weather) Game.Weather.reset();
+            Game.Weather.reset();
             Game.Screens.reset('game');
 
             const spawn = Game.Areas.newOverworld();
@@ -196,7 +196,7 @@ document.addEventListener('DOMContentLoaded', function() {
     try {
         Game.Controller.init().start();
         // Paint the shore's rocks, weeds and reeds in idle time, so entering a shore doesn't stall.
-        if (Game.WaterFeatures) Game.WaterFeatures.warm();
+        Game.WaterFeatures.warm();
     } catch (error) {
         console.error('Failed to initialize game:', error);
         alert('Failed to initialize game: ' + error.message);
