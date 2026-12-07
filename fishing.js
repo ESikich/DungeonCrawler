@@ -28,7 +28,7 @@
  *
  *  A bite picks a species by its share of the total rate, then a size, and
  *  the fish may still get away (big ones more often). A landed fish waits in
- *  Game.state.catch (uiMode 'catch'; the first of its kind shows a field
+ *  Game.state.catch (the 'catch' screen; the first of its kind shows a field
  *  guide page first) for the player to keep it or let it go (decide);
  *  Minnesota's rules (Game.FishingRules: seasons, size rules, daily limits)
  *  or a full bag can leave only letting it go. Eat them to heal; each has a
@@ -832,7 +832,7 @@ Game.Fishing = (function() {
             mustRelease, choice: mustRelease ? 'release' : 'keep',
             page: record.isNew ? 'guide' : 'choice'
         };
-        Game.state.uiMode = 'catch';
+        Game.Screens.show('catch');
         return {ok: true, waited: plan.wait, bite: true, species: sp.id, size, caught: true, legal: rule.keep, mustRelease, item};
     }
 
@@ -899,7 +899,7 @@ Game.Fishing = (function() {
 
     /**
      * Cast to (x, y) and play it out in real time (see updateFishing):
-     * Game.state.fishing holds it while it runs, in uiMode 'fishing'.
+     * Game.state.fishing holds it while it runs, on the 'fishing' screen.
      * Returns planCast's result.
      */
     function startCast(x, y, rng = Math.random, rig = Game.Tackle ? Game.Tackle.current() : null) {
@@ -907,14 +907,14 @@ Game.Fishing = (function() {
         if (!plan.ok) return plan;
         Game.state.fishing = {phase: 'wait', plan, waited: 0, carry: 0,
             until: plan.wait === Infinity ? MAX_WAIT : plan.wait};
-        Game.state.uiMode = 'fishing';
+        Game.Screens.show('fishing');
         return plan;
     }
 
     /** Back to aiming, after a cast is over (unless a caught fish waits on a choice). */
     function endFishing() {
         Game.state.fishing = null;
-        if (Game.state.uiMode === 'fishing') Game.state.uiMode = Game.state.cast ? 'cast' : 'game';
+        Game.Screens.close('fishing');
     }
 
     /** Run the clock `rate` game minutes a second for `seconds`, up to `limit` minutes in all. */
@@ -975,7 +975,7 @@ Game.Fishing = (function() {
             const step = Math.min(Math.floor(f.carry), LAND_MINUTES - f.reeled);
             if (step > 0) { Game.Clock.advance(step); f.reeled += step; f.carry -= step; }
             if (f.reeled < LAND_MINUTES) return 'reel';
-            Game.state.fishing = null;
+            endFishing();
             landBite(f.plan, false);
             return 'done';
         }
@@ -1035,7 +1035,7 @@ Game.Fishing = (function() {
             addMessage('You let the ' + sp.name + ' go.');
         }
         Game.state.catch = null;
-        Game.state.uiMode = Game.state.cast ? 'cast' : 'game';
+        Game.Screens.close('catch');
         Game.Events.emit('fishing.caught', {species: sp.id, lb: c.size.lb, inches: c.size.inches, kept});
         return {kept};
     }

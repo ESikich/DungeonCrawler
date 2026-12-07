@@ -1,0 +1,848 @@
+/** =========================
+ *  Fishing screens: aiming a cast, the cast playing out, the catch, the
+ *  stringer and cleaning, the tackle box and gathering bait, and the catch
+ *  log. See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle,
+ *  which open and close the screens that follow from what happens (a cast
+ *  going out, a fish landed).
+ *  ========================= */
+
+(function() {
+    'use strict';
+
+    const Keys = Game.Keys;
+    const Screens = Game.Screens;
+    let ctx = null;
+    let canvas = null;
+
+    function bind(context) {
+        ctx = context;
+        canvas = context.canvas;
+    }
+
+    // --- Aiming a cast (Game.state.cast: the tile aimed at) ---
+
+    Screens.define('cast', {
+        input(key, e) {
+            e.preventDefault();
+            const step = Keys.direction(key);
+            if (step) this.moveAim(step[0], step[1]);
+            else if (Keys.isConfirm(key, e)) this.confirm();
+            else if (key === 'Escape') this.cancel();
+            else if (Keys.is(key, 't') && Game.Tackle && Game.Tackle.owned()) Screens.open('tackle');
+        },
+
+        /** Move the aim a tile, within range of the player. */
+        moveAim(dx, dy) {
+            const c = Game.state.cast;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            if (!c || !p) return;
+            const x = c.x + dx, y = c.y + dy;
+            if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) return;
+            c.x = x;
+            c.y = y;
+        },
+
+        /** Cast: it plays out in real time on the 'fishing' screen (the wait, the bite, reeling in). */
+        confirm() {
+            const c = Game.state.cast;
+            if (!c) return;
+            const result = Game.Fishing.startCast(c.x, c.y);
+            if (!result.ok && result.reason === 'land') addMessage('Cast into the water!');
+            else if (!result.ok && result.reason === 'thunder') this.cancel();
+        },
+
+        /** Put the pole away: with fish on the stringer, first decide which to clean and which to let go. */
+        cancel() {
+            if (Game.Fishing.stringerFish().length) {
+                Game.state.stringer.row = 0;
+                Screens.open('stringer');
+                return;
+            }
+            Game.state.cast = null;
+            Screens.close(this);
+        },
+
+        render(context) {
+            if (!Game.state.cast) return;
+            bind(context);
+            renderCastOverlay(Game.state.cast, Game.world.playerEid);
+        }
+    });
+
+    // --- A cast out (Game.state.fishing; see Game.Fishing.startCast) ---
+
+    Screens.define('fishing', {
+        // The clock runs while waiting and reeling in.
+        update(dt) {
+            Game.Fishing.updateFishing(dt);
+        },
+
+        // Strike at a bite, or reel in before one.
+        input(key, e) {
+            e.preventDefault();
+            if (Keys.isConfirm(key, e)) Game.Fishing.setHook();
+            else if (key === 'Escape') Game.Fishing.reelIn();
+        },
+
+        // A click sets the hook, as Space does.
+        click(e) {
+            e.preventDefault();
+            Game.Fishing.setHook();
+        },
+
+        render(context) {
+            const f = Game.state.fishing, cast = Game.state.cast;
+            if (!f || !cast) return;
+            bind(context);
+            renderFishingOverlay(f, cast, Game.world.playerEid);
+        }
+    });
+
+    // --- A fish landed (Game.state.catch): the field guide page for a new kind, then keep or let go ---
+
+    Screens.define('catch', {
+        input(key, e) {
+            e.preventDefault();
+            const c = Game.state.catch;
+            if (!c) { Screens.close(this); return; }
+            if (c.page === 'guide') {
+                if (Keys.isConfirm(key, e) || key === 'Escape' || key === 'ArrowRight') c.page = 'choice';
+                return;
+            }
+            if (Keys.is(key, 'k')) Game.Fishing.decide(true);
+            else if (Keys.is(key, 'r')) Game.Fishing.decide(false);
+            else if (Keys.direction(key)) {
+                if (!c.mustRelease) c.choice = c.choice === 'keep' ? 'release' : 'keep';
+            } else if (Keys.isConfirm(key, e)) Game.Fishing.decide(c.choice === 'keep');
+        },
+
+        render(context) {
+            if (!Game.state.catch) return;
+            bind(context);
+            renderCatchOverlay(Game.Fishing.catchCard(Game.state.catch));
+        }
+    });
+
+    // --- Done fishing: clean or let go each fish on the stringer (Game.state.stringer) ---
+
+    Screens.define('stringer', {
+        input(key, e) {
+            e.preventDefault();
+            const s = Game.state.stringer;
+            if (!s || !s.fish.length) { this.done(); return; }
+            const F = Game.Fishing;
+            const step = Keys.direction(key);
+            if (step && step[1] !== 0) {
+                s.row = (s.row + s.fish.length + step[1]) % s.fish.length;
+            } else if (step || Keys.isSpace(e)) {
+                F.markStringer(s.row);
+            } else if (Keys.is(key, 'c')) {
+                s.fish.forEach((f, i) => F.markStringer(i, 'clean'));
+            } else if (Keys.is(key, 'r')) {
+                s.fish.forEach((f, i) => F.markStringer(i, 'release'));
+            } else if (key === 'Enter') {
+                this.done();
+            } else if (key === 'Escape') {
+                Screens.close(this);   // keep fishing
+            }
+        },
+
+        /** Done choosing: cleaning plays out over time, or with nothing to clean, the pole goes away now. */
+        done() {
+            if (Game.Fishing.startCleaning()) {
+                Screens.swap('cleaning');
+                return;
+            }
+            Game.state.cast = null;
+            Screens.close(this);
+            Screens.close('cast');
+        },
+
+        render(context) {
+            if (!Game.state.stringer) return;
+            bind(context);
+            renderStringerOverlay(Game.Fishing.stringerCard());
+        }
+    });
+
+    // --- Cleaning fish (Game.state.cleaning): the clock runs with it, a fish at a time ---
+
+    Screens.define('cleaning', {
+        update(dt) {
+            if (Game.Fishing.updateCleaning(dt) === 'done') {
+                Game.state.cast = null;
+                Screens.close(this);
+                Screens.close('cast');
+            }
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            if (key === 'Escape') this.stop();
+        },
+
+        /** Stop partway: back to the stringer, to finish or let the rest go. */
+        stop() {
+            Game.Fishing.stopCleaning();
+            Screens.swap('stringer');
+        },
+
+        render(context) {
+            bind(context);
+            renderCleaningOverlay(Game.Fishing.cleaningNow(), Game.Fishing.stringerFish().length, Game.state.cleaning);
+        }
+    });
+
+    // --- The tackle box: pick a rig, or gather bait ---
+
+    Screens.define('tackle', {
+        input(key, e) {
+            e.preventDefault();
+            const step = Keys.direction(key);
+            if (step && step[1] !== 0) Game.Tackle.moveRow(step[1]);
+            else if (Keys.isConfirm(key, e)) {
+                const done = Game.Tackle.choose();
+                if (done === 'gather') Screens.open('gather');
+                else if (done === 'rig') Screens.close(this);
+            } else if (key === 'Escape' || Keys.is(key, 't')) Screens.close(this);
+        },
+
+        render(context) {
+            bind(context);
+            renderTackleOverlay(Game.Tackle.card());
+        }
+    });
+
+    // --- Gathering bait (Game.state.gather): the clock runs with it; then back to the tackle box ---
+
+    Screens.define('gather', {
+        update(dt) {
+            if (Game.Tackle.updateGather(dt)) Screens.close(this);
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            if (key === 'Escape') {   // stop early: keep what's found
+                Game.Tackle.finishGather();
+                Screens.close(this);
+            }
+        },
+
+        render(context) {
+            if (!Game.state.gather) return;
+            bind(context);
+            renderGatherOverlay(Game.state.gather);
+        }
+    });
+
+    // --- The catch log ---
+
+    Screens.define('log', {
+        input(key, e) {
+            e.preventDefault();
+            if (Keys.is(key, 'l') || key === 'Escape') Screens.close(this);
+        },
+
+        render(context) {
+            bind(context);
+            renderFishLogOverlay(Game.state);
+        }
+    });
+
+    // --- Drawing ---
+
+    // Aiming a fishing cast: the water in reach, the line out to the
+    // aimed tile, and what's there.
+    function renderCastOverlay(cast, playerEid) {
+        const p = Game.ECS.getComponent(playerEid, 'position');
+        if (!p || !Game.Fishing) return;
+        const grid = Game.world.dungeonGrid;
+        const origin = Game.Draw.gridOrigin(grid);
+        const T = Game.config.TILE_SIZE;
+        const R = Game.Fishing.RANGE;
+        ctx.save();
+        for (let y = p.y - R; y <= p.y + R; y++) {
+            for (let x = p.x - R; x <= p.x + R; x++) {
+                if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) continue;
+                const t = grid[y][x];
+                if (t.special !== 'water' && t.special !== 'ocean') continue;
+                ctx.fillStyle = 'rgba(255,255,255,0.10)';
+                ctx.fillRect(origin.x + x * T, origin.y + y * T, T, T);
+            }
+        }
+        // The line, from the player to the aim.
+        ctx.strokeStyle = 'rgba(240,240,220,0.7)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(origin.x + (p.x + 0.5) * T, origin.y + (p.y + 0.5) * T);
+        ctx.lineTo(origin.x + (cast.x + 0.5) * T, origin.y + (cast.y + 0.5) * T);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const h = Game.Fishing.habitatAt(grid, cast.x, cast.y);
+        ctx.strokeStyle = h ? '#ffe066' : '#f66';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(origin.x + cast.x * T + 1, origin.y + cast.y * T + 1, T - 2, T - 2);
+
+        const lines = [Game.Fishing.describeSpot(h), 'Arrows: aim   Enter: cast   Esc: put away'];
+        const rig = Game.Tackle && Game.Tackle.current();
+        if (rig) {
+            const s = Game.Tackle.state();
+            const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
+                : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
+            lines.splice(1, 0, 'Rig: ' + rig.name + count + '   T: tackle box');
+        }
+        ctx.font = '16px monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
+        const boxH = 10 + lines.length * 20;
+        const bx = 10, by = Game.config.DUNGEON_PIXEL_HEIGHT - boxH - 10;
+        ctx.fillStyle = 'rgba(10,25,45,0.88)';
+        ctx.fillRect(bx, by, w, boxH);
+        ctx.strokeStyle = '#7bf';
+        ctx.strokeRect(bx, by, w, boxH);
+        lines.forEach((line, i) => {
+            ctx.fillStyle = i === 0 ? '#def' : /^Rig:/.test(line) ? '#ffe6aa' : '#9ab';
+            ctx.fillText(line, bx + 10, by + 15 + i * 20);
+        });
+        ctx.restore();
+    }
+
+    // The catch log: every species, with how many caught and the biggest.
+    function renderFishLogOverlay(gameState) {
+        if (!Game.Fishing) return;
+        const log = gameState.fishLog || {};
+        const species = Game.Fishing.SPECIES;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.8)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        // Only what's been caught, in the order of the species list.
+        const caught = species.filter(s => log[s.id]);
+        const keptToday = Game.FishingRules ? Game.FishingRules.todaysLimits() : [];
+        const panelWidth = 780, panelHeight = Math.max(200, 160 + caught.length * 26);
+        const panelX = (canvas.width - panelWidth) / 2;
+        const panelY = (canvas.height - panelHeight) / 2;
+        ctx.fillStyle = 'rgba(15,30,45,0.96)';
+        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.strokeStyle = '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#fff';
+        ctx.font = '28px monospace';
+        ctx.fillText('Catch Log', panelX + 22, panelY + 16);
+        ctx.font = '17px monospace';
+        ctx.fillStyle = '#9ab';
+        ctx.textAlign = 'right';
+        ctx.fillText(caught.length + ' of ' + species.length + ' kinds', panelX + panelWidth - 22, panelY + 24);
+        ctx.textAlign = 'left';
+        const cols = {name: panelX + 24, count: panelX + 220, best: panelX + 290, when: panelX + 540};
+        if (!caught.length) {
+            ctx.fillStyle = '#bcd';
+            ctx.fillText('No fish yet. Cast from a shore with your fishing pole.', cols.name, panelY + 70);
+        } else {
+            ctx.fillStyle = '#789';
+            ctx.fillText('Fish', cols.name, panelY + 64);
+            ctx.fillText('Caught', cols.count, panelY + 64);
+            ctx.fillText('Best', cols.best, panelY + 64);
+            ctx.fillText('Best caught', cols.when, panelY + 64);
+        }
+        caught.forEach((s, i) => {
+            const e = log[s.id];
+            const y = panelY + 92 + i * 26;
+            ctx.fillStyle = Game.Draw.rarityColor(s.rarity || 'common');
+            ctx.fillText(s.name, cols.name, y);
+            ctx.fillStyle = '#bcd';
+            ctx.fillText('x' + e.caught, cols.count, y);
+            const lb = e.bestLb < 1 ? Math.round(e.bestLb * 16) + ' oz' : e.bestLb.toFixed(1) + ' lb';
+            ctx.fillText(lb + ', ' + e.bestInches + ' in', cols.best, y);
+            const at = e.bestAt !== undefined ? e.bestAt : e.firstAt;
+            ctx.fillText(at !== undefined ? Game.Clock.momentText(at)
+                : Game.Clock.momentText(e.firstDay * Game.Clock.MINUTES_PER_DAY).slice(0, -6), cols.when, y);
+        });
+        ctx.font = '16px monospace';
+        ctx.fillStyle = '#9ab';
+        ctx.fillText('Kept today: ' + (keptToday.length ? keptToday.join(', ') : 'nothing yet'), panelX + 24, panelY + panelHeight - 58);
+        ctx.fillStyle = '#ccc';
+        ctx.fillText('L/Esc: close', panelX + 22, panelY + panelHeight - 28);
+        ctx.restore();
+    }
+
+    // A fish just landed: the field guide page for the first of its kind,
+    // then the choice to keep it or let it go.
+    function renderCatchOverlay(card) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const lineHeight = 22;
+        const guide = !!card.sections;
+        const bodyLines = guide
+            ? card.sections.reduce((n, sec) => n + sec.lines.length + (sec.heading ? 1 : 0) + 0.5, 0)
+            : card.lines.length;
+        const panelWidth = guide ? 680 : 560;
+        const meterHeight = !guide && card.meter ? 104 : 0;
+        const panelHeight = Math.round(140 + bodyLines * lineHeight + (guide ? 0 : 60) + meterHeight);
+        const panelX = Math.round((canvas.width - panelWidth) / 2);
+        const panelY = Math.round((canvas.height - panelHeight) / 2);
+        ctx.fillStyle = 'rgba(15,30,45,0.97)';
+        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.strokeStyle = '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = '28px monospace';
+        ctx.fillStyle = 'yellow';
+        ctx.fillText(card.title, panelX + 24, panelY + 40);
+
+        ctx.font = '17px monospace';
+        let y = panelY + 88;
+        if (guide) {
+            for (const sec of card.sections) {
+                if (sec.heading) {
+                    ctx.fillStyle = '#7bf';
+                    ctx.fillText(sec.heading, panelX + 24, y);
+                    y += lineHeight;
+                }
+                ctx.fillStyle = '#e8e8f0';
+                for (const line of sec.lines) {
+                    ctx.fillText(line, panelX + 24, y);
+                    y += lineHeight;
+                }
+                y += lineHeight / 2;
+            }
+            ctx.textAlign = 'center';
+            ctx.font = '16px monospace';
+            ctx.fillStyle = 'lime';
+            ctx.fillText('[Enter] Next', canvas.width / 2, panelY + panelHeight - 24);
+        } else {
+            ctx.fillStyle = '#e8e8f0';
+            for (const line of card.lines) {
+                ctx.fillStyle = /^You have to|^Your bag/.test(line) || /let it go/.test(line) ? '#fc8' : '#e8e8f0';
+                ctx.fillText(line, panelX + 24, y);
+                y += lineHeight;
+            }
+            if (card.meter) renderSizeMeter(card.meter, panelX + 30, y + 30, panelWidth - 60);
+            // The two choices.
+            // Keeping it means cleaning it later: what that costs, under the button.
+            const keepNote = card.cleanMinutes ? card.cleanMinutes + ' min to clean'
+                + (card.stringerMinutes ? ' (' + (card.stringerMinutes + card.cleanMinutes) + ' in all)' : '') : '';
+            const buttons = [['keep', '[K] Keep it', card.canKeep, keepNote], ['release', '[R] Let it go', true, 'no time']];
+            const bw = 220, gap = 30, bh = 50;
+            let bx = Math.round(canvas.width / 2 - bw - gap / 2);
+            const by = panelY + panelHeight - 100;
+            for (const [id, text, enabled, note] of buttons) {
+                const selected = card.choice === id;
+                ctx.fillStyle = selected ? 'rgba(120,190,255,0.25)' : 'rgba(255,255,255,0.05)';
+                ctx.fillRect(bx, by, bw, bh);
+                ctx.strokeStyle = selected ? '#7bf' : '#456';
+                ctx.strokeRect(bx, by, bw, bh);
+                ctx.textAlign = 'center';
+                ctx.font = '17px monospace';
+                ctx.fillStyle = !enabled ? '#567' : selected ? '#fff' : '#bcd';
+                ctx.fillText(text, bx + bw / 2, by + 17);
+                if (note && enabled) {
+                    ctx.font = '13px monospace';
+                    ctx.fillStyle = id === 'keep' ? '#ffe6aa' : '#9ab';
+                    ctx.fillText(note, bx + bw / 2, by + 36);
+                }
+                bx += bw + gap;
+            }
+            ctx.font = '15px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText(card.canKeep ? 'Arrows to choose, Enter to confirm' : '[Enter] Let it go', canvas.width / 2, panelY + panelHeight - 26);
+        }
+        ctx.restore();
+    }
+
+    // A cast out: the line to a bobber, and a panel along the bottom of
+    // the view: the wait (clock running), the hook set on a bite (strike
+    // while the marker is in the zone), then reeling in.
+    function renderFishingOverlay(f, cast, playerEid) {
+        const p = Game.ECS.getComponent(playerEid, 'position');
+        if (!p) return;
+        const origin = Game.Draw.gridOrigin(Game.world.dungeonGrid);
+        const T = Game.config.TILE_SIZE;
+        const now = Date.now();
+        ctx.save();
+        // The line and the bobber: it bobs while waiting, dips on a bite, and comes in while reeling.
+        let bx = origin.x + (cast.x + 0.5) * T, by = origin.y + (cast.y + 0.5) * T;
+        const px = origin.x + (p.x + 0.5) * T, py = origin.y + (p.y + 0.5) * T;
+        if (f.phase === 'reel') {
+            const t = Math.min(1, ((f.reeled || 0) + f.carry) / Game.Fishing.LAND_MINUTES);
+            bx += (px - bx) * t * 0.85; by += (py - by) * t * 0.85;
+        }
+        const bob = f.phase === 'wait' ? Math.sin(now / 350) * 1.5 : f.phase === 'bite' ? 3 + Math.sin(now / 60) * 2 : 0;
+        ctx.strokeStyle = f.phase === 'wait' ? 'rgba(240,240,220,0.6)' : 'rgba(255,255,240,0.95)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo((px + bx) / 2, Math.max(py, by) + (f.phase === 'wait' ? 10 : 0), bx, by + bob);
+        ctx.stroke();
+        ctx.fillStyle = '#f33';
+        ctx.beginPath();
+        ctx.arc(bx, by + bob - 2, 4, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(bx, by + bob - 2, 4, 0, Math.PI);
+        ctx.fill();
+        if (f.phase === 'bite') {
+            ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.5 * Math.sin(now / 80)})`;
+            ctx.beginPath();
+            ctx.arc(bx, by + 2, 9 + (now / 40) % 8, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        // The panel.
+        const W = 520, H = 92;
+        const x0 = Math.round((canvas.width - W) / 2), y0 = Game.config.DUNGEON_PIXEL_HEIGHT - H - 12;
+        ctx.fillStyle = 'rgba(10,25,45,0.9)';
+        ctx.fillRect(x0, y0, W, H);
+        ctx.strokeStyle = f.phase === 'bite' ? '#ffe066' : '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x0, y0, W, H);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const barX = x0 + 24, barW = W - 48, barY = y0 + 40, barH = 16;
+        const dots = '.'.repeat(1 + Math.floor(now / 400) % 3).padEnd(3, ' ');
+        if (f.phase === 'wait') {
+            ctx.font = '18px monospace';
+            ctx.fillStyle = '#cde';
+            ctx.fillText('Waiting for a bite' + dots, canvas.width / 2, y0 + 20);
+            const share = Math.min(1, (f.waited + f.carry) / Game.Fishing.MAX_WAIT);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(barX, barY + 4, barW, 8);
+            ctx.fillStyle = 'rgba(120,190,255,0.6)';
+            ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText(Game.Clock.text() + '   ' + f.waited + ' min   [Esc] Reel in', canvas.width / 2, y0 + 72);
+        } else if (f.phase === 'bite') {
+            const h = f.hook;
+            ctx.font = 'bold 18px monospace';
+            ctx.fillStyle = '#ffe066';
+            ctx.fillText(h.heavy ? 'A heavy bite! Set the hook!' : 'A bite! Set the hook!', canvas.width / 2, y0 + 20);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(barX, barY, barW, barH);
+            ctx.fillStyle = 'rgba(90,200,120,0.85)';
+            ctx.fillRect(barX + Math.round(barW * h.start), barY, Math.round(barW * h.width), barH);
+            ctx.strokeStyle = '#9ab';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(barX, barY, barW, barH);
+            const mx = barX + barW * h.pos;
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(Math.round(mx) - 2, barY - 5, 4, barH + 10);
+            // Time left to strike.
+            ctx.fillStyle = 'rgba(255,224,102,0.7)';
+            ctx.fillRect(barX, barY + barH + 7, Math.round(barW * Math.max(0, h.left / h.window)), 3);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText('[Space] or click to strike in the green', canvas.width / 2, y0 + 76);
+        } else {
+            ctx.font = '18px monospace';
+            ctx.fillStyle = '#cde';
+            ctx.fillText('Fish on! Reeling it in' + dots, canvas.width / 2, y0 + 20);
+            const share = Math.min(1, ((f.reeled || 0) + f.carry) / Game.Fishing.LAND_MINUTES);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(barX, barY + 4, barW, 8);
+            ctx.fillStyle = 'rgba(90,200,120,0.85)';
+            ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText(Game.Clock.text(), canvas.width / 2, y0 + 72);
+        }
+        ctx.restore();
+    }
+
+    // Putting the pole away: each fish on the stringer, to clean (it takes
+    // time) or let go, with the total time and when it'll be done.
+    function renderStringerOverlay(card) {
+        const shown = 10;
+        const rowH = 26;
+        const first = clamp(card.row - shown + 1, 0, Math.max(0, card.rows.length - shown));
+        const rows = card.rows.slice(first, first + shown);
+        const panelWidth = 640;
+        const panelHeight = 230 + rows.length * rowH;
+        const panelX = Math.round((canvas.width - panelWidth) / 2);
+        const panelY = Math.round((canvas.height - panelHeight) / 2);
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(15,30,45,0.97)';
+        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.strokeStyle = '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.font = '28px monospace';
+        ctx.fillStyle = 'yellow';
+        ctx.fillText(card.title, panelX + 24, panelY + 40);
+        ctx.font = '16px monospace';
+        ctx.fillStyle = '#bcd';
+        ctx.fillText('Your stringer: clean each fish to keep it, or let it go.', panelX + 24, panelY + 78);
+        // Column heads.
+        const cx = {name: panelX + 40, size: panelX + 250, time: panelX + 420, choice: panelX + 500};
+        let y = panelY + 110;
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#7bf';
+        ctx.fillText('Fish', cx.name, y);
+        ctx.fillText('Size', cx.size, y);
+        ctx.fillText('Clean', cx.time, y);
+        y += rowH;
+        ctx.font = '16px monospace';
+        rows.forEach((r, i) => {
+            const selected = first + i === card.row;
+            if (selected) {
+                ctx.fillStyle = 'rgba(120,190,255,0.18)';
+                ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
+                ctx.fillStyle = '#7bf';
+                ctx.fillText('>', panelX + 24, y);
+            }
+            const clean = r.choice === 'clean';
+            ctx.fillStyle = clean ? '#e8e8f0' : '#89a';
+            ctx.fillText(r.name, cx.name, y);
+            ctx.fillText(r.size, cx.size, y);
+            ctx.fillText(r.minutes + ' min', cx.time, y);
+            ctx.fillStyle = clean ? 'rgba(90,200,120,1)' : '#fc8';
+            ctx.fillText(clean ? 'Clean it' : 'Let it go', cx.choice, y);
+            y += rowH;
+        });
+        if (card.rows.length > shown) {
+            ctx.fillStyle = '#89a';
+            ctx.font = '13px monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText((first + 1) + '-' + (first + rows.length) + ' of ' + card.rows.length, panelX + panelWidth - 24, panelY + 110);
+            ctx.textAlign = 'left';
+            ctx.font = '16px monospace';
+        }
+        y += 8;
+        ctx.fillStyle = '#e8e8f0';
+        ctx.fillText(card.summary, panelX + 24, y);
+        y += 22;
+        ctx.fillStyle = '#9ab';
+        ctx.font = '14px monospace';
+        ctx.fillText(card.note, panelX + 24, y);
+        ctx.textAlign = 'center';
+        ctx.font = '15px monospace';
+        ctx.fillStyle = 'lime';
+        ctx.fillText('[Enter] Done   [Esc] Keep fishing', canvas.width / 2, panelY + panelHeight - 44);
+        ctx.fillStyle = '#9ab';
+        ctx.fillText('Up/Down pick, Space switch, [C] clean all, [R] let all go', canvas.width / 2, panelY + panelHeight - 22);
+        ctx.restore();
+    }
+
+    // The tackle box: rigs to tie on (dim when out of the bait or lure,
+    // with why), then the ways to gather live bait here; the stock below.
+    function renderTackleOverlay(card) {
+        const rowH = 24;
+        const panelWidth = 700;
+        const rigs = card.rows.filter(r => r.kind === 'rig').length;
+        const panelHeight = 200 + card.rows.length * rowH + 30;
+        const panelX = Math.round((canvas.width - panelWidth) / 2);
+        const panelY = Math.max(8, Math.round((canvas.height - panelHeight) / 2));
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(15,30,45,0.97)';
+        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.strokeStyle = '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.font = '26px monospace';
+        ctx.fillStyle = 'yellow';
+        ctx.fillText(card.title, panelX + 24, panelY + 34);
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#bcd';
+        ctx.fillText('Live bait:  ' + card.bait, panelX + 24, panelY + 64);
+        ctx.fillText('Lures:      ' + card.lures, panelX + 24, panelY + 84);
+        let y = panelY + 116;
+        card.rows.forEach((r, i) => {
+            if (i === 0 || i === rigs) {
+                ctx.font = '14px monospace';
+                ctx.fillStyle = '#7bf';
+                ctx.fillText(i === 0 ? 'Rig' : 'Gather bait', panelX + 24, y);
+                y += rowH;
+            }
+            if (i === card.row) {
+                ctx.fillStyle = 'rgba(120,190,255,0.18)';
+                ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
+                ctx.fillStyle = '#7bf';
+                ctx.font = '16px monospace';
+                ctx.fillText('>', panelX + 26, y);
+            }
+            ctx.font = '16px monospace';
+            ctx.fillStyle = r.ok ? '#e8e8f0' : '#678';
+            ctx.fillText(r.name, panelX + 44, y);
+            if (r.kind === 'rig' && r.selected) {
+                ctx.fillStyle = 'rgba(90,200,120,1)';
+                ctx.fillText('on the line', panelX + 290, y);
+            }
+            if (!r.ok) {
+                ctx.fillStyle = '#c96';
+                ctx.font = '14px monospace';
+                ctx.fillText(r.why, panelX + 420, y);
+            }
+            y += rowH;
+        });
+        // What the highlighted row is for.
+        const sel = card.rows[card.row];
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#cde';
+        if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#9ab';
+        ctx.fillText('Up/Down pick   Enter: tie on / gather   Esc: close', canvas.width / 2, panelY + panelHeight - 18);
+        ctx.restore();
+    }
+
+    // Gathering bait: a band over the world, with the clock running.
+    function renderGatherOverlay(g) {
+        const y = canvas.height / 2;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(10,20,30,0.85)';
+        ctx.fillRect(0, y - 62, canvas.width, 124);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const verb = {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name;
+        ctx.font = '26px monospace';
+        ctx.fillStyle = '#cde';
+        ctx.fillText(verb + '.'.repeat(1 + Math.floor(Date.now() / 400) % 3).padEnd(3, ' '), canvas.width / 2, y - 34);
+        const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(bx, by, bw, 12);
+        ctx.fillStyle = 'rgba(200,170,90,0.9)';
+        ctx.fillRect(bx, by, Math.round(bw * Math.min(1, (g.done + g.carry) / g.minutes)), 12);
+        ctx.strokeStyle = '#9ab';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, bw, 12);
+        ctx.font = '17px monospace';
+        ctx.fillStyle = '#ffe6aa';
+        ctx.fillText(Game.Clock.text() + '   ' + g.done + ' of ' + g.minutes + ' min', canvas.width / 2, y + 26);
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#9ab';
+        ctx.fillText('[Esc] Stop (keep what you have)', canvas.width / 2, y + 48);
+        ctx.restore();
+    }
+
+    // Cleaning fish: a band over the world (the clock visibly running),
+    // with the fish being cleaned and how far along it is.
+    function renderCleaningOverlay(now, left, cleaning) {
+        if (!now) return;
+        const y = canvas.height / 2;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(10,20,30,0.85)';
+        ctx.fillRect(0, y - 62, canvas.width, 124);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
+        const total = left + (cleaning ? cleaning.cleaned : 0);
+        const which = total > 1 ? '  (' + ((cleaning ? cleaning.cleaned : 0) + 1) + ' of ' + total + ')' : '';
+        ctx.font = '26px monospace';
+        ctx.fillStyle = '#cde';
+        ctx.fillText(('Cleaning the ' + now.species.name.toLowerCase() + dots.padEnd(3, ' ')) + which, canvas.width / 2, y - 34);
+        // This fish's progress.
+        const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
+        const share = Math.min(1, (now.done + (cleaning ? cleaning.carry : 0)) / now.needed);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(bx, by, bw, 12);
+        ctx.fillStyle = 'rgba(90,200,120,0.85)';
+        ctx.fillRect(bx, by, Math.round(bw * share), 12);
+        ctx.strokeStyle = '#9ab';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, bw, 12);
+        ctx.font = '17px monospace';
+        ctx.fillStyle = '#ffe6aa';
+        ctx.fillText(Game.Clock.text() + '   ' + now.done + ' of ' + now.needed + ' min', canvas.width / 2, y + 26);
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#9ab';
+        ctx.fillText('[Esc] Stop', canvas.width / 2, y + 48);
+        ctx.restore();
+    }
+
+    // The size meter on the catch card: the lengths this kind runs to,
+    // coloured by the size rules (green keep, yellow only so many a day,
+    // red must go back), the typical middle 80% bracketed above with the
+    // median, and a marker where this fish falls.
+    function renderSizeMeter(meter, x, y, width) {
+        const {lo, hi} = meter;
+        const at = inches => x + (Math.min(hi, Math.max(lo, inches)) - lo) / (hi - lo) * width;
+        const barH = 14;
+        ctx.save();
+        ctx.textBaseline = 'middle';
+        // The size rules.
+        const colours = {keep: 'rgba(90,200,120,0.75)', limited: 'rgba(230,200,80,0.8)', release: 'rgba(220,90,80,0.8)'};
+        for (const z of meter.zones) {
+            const a = at(Math.max(lo, z.from)), b = at(Math.min(hi, z.to));
+            if (b <= a) continue;
+            ctx.fillStyle = colours[z.kind];
+            ctx.fillRect(a, y, b - a, barH);
+        }
+        ctx.strokeStyle = '#9ab';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, width, barH);
+        // Typical: a bracket over the middle 80%, a tick at the median.
+        const p10 = at(meter.p10), p90 = at(meter.p90), med = at(meter.median);
+        ctx.strokeStyle = '#cde';
+        ctx.beginPath();
+        ctx.moveTo(p10, y - 4); ctx.lineTo(p10, y - 10); ctx.lineTo(p90, y - 10); ctx.lineTo(p90, y - 4);
+        ctx.moveTo(med, y - 10); ctx.lineTo(med, y + barH);
+        ctx.stroke();
+        ctx.font = '13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#cde';
+        ctx.fillText('typical', (p10 + p90) / 2, y - 20);
+        // Rule lines and the ends, labelled below.
+        ctx.fillStyle = '#9ab';
+        // Rule lines win; an end label that would touch one is dropped.
+        const spans = [];
+        for (const z of meter.zones) {
+            if (!(z.from > lo && z.from < hi)) continue;
+            const text = z.from + ' in', w = ctx.measureText(text).width, cx = at(z.from);
+            ctx.fillText(text, cx, y + barH + 12);
+            spans.push([cx - w / 2, cx + w / 2]);
+        }
+        const clear = (a, b) => spans.every(([s, e]) => b + 6 < s || a - 6 > e);
+        const loText = Math.round(lo) + ' in', hiText = Math.round(hi) + ' in';
+        const loW = ctx.measureText(loText).width, hiW = ctx.measureText(hiText).width;
+        ctx.textAlign = 'left';
+        if (clear(x, x + loW)) ctx.fillText(loText, x, y + barH + 12);
+        ctx.textAlign = 'right';
+        if (clear(x + width - hiW, x + width)) ctx.fillText(hiText, x + width, y + barH + 12);
+        ctx.textAlign = 'center';
+        // Where this fish falls.
+        const fx = at(meter.inches);
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.moveTo(fx, y + barH + 2); ctx.lineTo(fx - 7, y + barH + 13); ctx.lineTo(fx + 7, y + barH + 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(fx - 1, y - 2, 2, barH + 4);
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(meter.inches + ' in', fx, y + barH + 26);
+        // What the colours mean, for the rules in play.
+        const legend = [];
+        for (const z of meter.zones) if (z.label) legend.push([colours[z.kind], z.label]);
+        if (!legend.length) legend.push([colours.keep, 'any size can be kept']);
+        ctx.font = '13px monospace';
+        ctx.textAlign = 'left';
+        let lx = x;
+        for (const [colour, text] of legend) {
+            ctx.fillStyle = colour;
+            ctx.fillRect(lx, y + barH + 42, 10, 10);
+            ctx.fillStyle = '#bcd';
+            ctx.fillText(text, lx + 15, y + barH + 47);
+            lx += 15 + ctx.measureText(text).width + 22;
+        }
+        ctx.restore();
+    }
+})();

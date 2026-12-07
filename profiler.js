@@ -215,7 +215,6 @@ Game.Perf = (function() {
     let savedTick = null;
     function newGame(seed) {
         seedRandom(seed);
-        Game.state.current = 'playing';
         Game.Controller.initGame();
         // Freeze the clock: the same light all run. (realtimeHeld is the dev
         // panel's to set, every second, so stub the tick instead.)
@@ -223,9 +222,6 @@ Game.Perf = (function() {
             savedTick = Game.Clock.tick;
             Game.Clock.tick = function() {};
         }
-        Game.state.noticesSeen = {};
-        Game.state.notice = null;
-        Game.state.uiMode = 'game';
     }
 
     function setTime(day, minutes) {

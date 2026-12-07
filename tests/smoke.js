@@ -75,20 +75,27 @@ function testStateResetsToFresh() {
         Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
         Game.Controller.initGame();
         const held = Game.state;
-        Object.assign(Game.state, {playerGold: 99, goldMultiplier: 3, invSelIndex: 4, day: 5,
+        Object.assign(Game.state, {playerGold: 99, goldMultiplier: 3, turnCount: 4, day: 5,
             fishLog: {walleye: {caught: 1}}, stringer: {fish: [1], row: 0}, smokeStray: true});
         Game.state.tackle.bait.worm = 0;
         Game.Controller.initGame();
+        Game.Screens.open('inventory');
+        Game.Controller.initGame();
         const afterInit = JSON.parse(JSON.stringify(Game.state));
+        const screensAfterInit = Game.Screens.list().join(',');
         Game.state.playerGold = 7;
         Game.resetAll();
         const fresh = JSON.parse(JSON.stringify(Game.freshState()));
-        ({afterInit, afterReset: JSON.parse(JSON.stringify(Game.state)), fresh, sameObject: held === Game.state});
+        const screensAfterReset = Game.Screens.list().join(',');
+        Game.Controller.initGame();
+        ({afterInit, afterReset: JSON.parse(JSON.stringify(Game.state)), fresh, sameObject: held === Game.state,
+          screensAfterInit, screensAfterReset});
     `);
 
-    const expected = Object.assign({}, result.fresh, {current: 'playing'});
-    assert(JSON.stringify(result.afterInit) === JSON.stringify(expected), 'initGame() should leave the state exactly as freshState(), playing');
+    assert(JSON.stringify(result.afterInit) === JSON.stringify(result.fresh), 'initGame() should leave the state exactly as freshState()');
     assert(JSON.stringify(result.afterReset) === JSON.stringify(result.fresh), 'resetAll() should leave the state exactly as freshState()');
+    assert(result.screensAfterInit === 'game', 'initGame() should leave only the game screen open (got ' + result.screensAfterInit + ')');
+    assert(result.screensAfterReset === 'start', 'resetAll() should go back to the start screen (got ' + result.screensAfterReset + ')');
     assert(result.fresh.tackle && result.fresh.tackle.bait.worm > 0, 'a fresh state should carry the starter tackle box');
     assert(result.sameObject, 'resets should keep the same Game.state object');
 }
@@ -109,6 +116,88 @@ function testSkyUpdatesWithoutRenderer() {
     assert(result.ticked, 'Controller.update() should ease the shown sky (Game.Weather.tick), not the renderer');
     assert(result.driven, 'Controller.update() should drive the wind');
     assert(result.drift, 'Controller.update() should keep the cloud drift finite');
+}
+
+function testScreenStack() {
+    const result = run(`(function() {
+            Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+            Game.Controller.initGame();
+            const S = Game.Screens;
+            const key = (k) => S.input(k, {key: k, code: k === ' ' ? 'Space' : k, preventDefault() {}});
+            const out = {base: S.list().join(',')};
+
+            // Keys go to the top screen: the game opens menus, each closes back to it.
+            key('i'); out.inventory = S.name();
+            key('Escape'); out.closedInventory = S.name();
+            key('Escape'); out.paused = S.name();
+            key('w'); out.pauseIgnoresMoves = S.name();
+            key('Escape'); out.resumed = S.name();
+            key('l'); out.log = S.name(); key('l');
+            out.baseStays = S.close() === false && S.is('game');
+
+            // The clock runs with the game on top, and stops under a menu.
+            Game.state.timeMinutes = 12 * 60;
+            Game.Weather.force = 0;
+            const t0 = Game.Clock.totalMinutes();
+            for (let i = 0; i < 8; i++) S.update(0.25, Date.now());   // a game minute a second, outdoors by day
+            out.gameTicks = Game.Clock.totalMinutes() > t0;
+            S.open('inventory');
+            const t1 = Game.Clock.totalMinutes();
+            for (let i = 0; i < 8; i++) S.update(0.25, Date.now());
+            out.menuHolds = Game.Clock.totalMinutes() === t1;
+            S.reset('game');
+            Game.Weather.force = null;
+
+            // Drawing: the base scene, then the top screen; one that shows what's below adds the screen under it.
+            const drawn = [];
+            const def = (name, extra) => S.define(name, Object.assign({render() { drawn.push(name); }}, extra));
+            def('tBase', {opaque: true}); def('tPanel'); def('tPanel2'); def('tOver', {showsBelow: true});
+            S.reset('tBase'); S.open('tPanel'); S.open('tPanel2'); S.open('tOver');
+            S.render(null);
+            out.drawn = drawn.join(',');
+            // Back is the screen underneath; show() replaces a screen of the same name on top.
+            S.close();
+            out.back = S.name();
+            S.show('tPanel2'); S.show('tPanel2');
+            out.shown = S.list().join(',');
+            // A refused screen doesn't open.
+            def('tNo', {create() { return false; }});
+            out.refused = S.open('tNo') === null && S.is('tPanel2');
+
+            // Sleep: input is held, and the screen closes itself when the sleep ends.
+            Game.Controller.initGame();
+            Game.Clock.startSleep(Date.now() - 60000, 'night');
+            S.open('sleep');
+            key('i'); out.sleepHoldsKeys = S.name();
+            S.update(0.1, Date.now());
+            out.wokeBack = S.name();
+
+            // Dying opens game over on top of whatever was open.
+            Game.Controller.initGame();
+            S.open('inventory');
+            const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
+            const foe = createMonster('goblin', 0, 0);
+            hp.hp = 1;
+            const st = Game.ECS.getComponent(foe, 'stats'); if (st) { st.accuracy = 999; st.strength = 999; }
+            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Systems.Combat.handleAttack(foe, Game.world.playerEid);
+            out.died = hp.hp <= 0;
+            out.gameOver = S.list().join(',');
+            out.gameOverHeld = (key('i'), S.name());
+            Game.Controller.initGame();
+            return out;
+        })();
+    `);
+
+    assert(result.base === 'game', 'a new game should start with only the game screen');
+    assert(result.inventory === 'inventory' && result.closedInventory === 'game', 'I should open the inventory and Esc close it');
+    assert(result.paused === 'pause' && result.pauseIgnoresMoves === 'pause' && result.resumed === 'game', 'Esc should pause and resume: ' + JSON.stringify(result));
+    assert(result.log === 'log', 'L should open the catch log');
+    assert(result.baseStays, 'closing should never remove the base scene');
+    assert(result.gameTicks && result.menuHolds, 'the clock should run in the game and stop under a menu: ' + JSON.stringify(result));
+    assert(result.drawn === 'tBase,tPanel2,tOver', 'drawing should be the base, the top panel, then what shows over it (got ' + result.drawn + ')');
+    assert(result.back === 'tPanel2' && result.shown === 'tBase,tPanel,tPanel2' && result.refused, 'back, show() and refusals: ' + JSON.stringify(result));
+    assert(result.sleepHoldsKeys === 'sleep' && result.wokeBack === 'game', 'sleep should hold keys and close itself when over: ' + JSON.stringify(result));
+    assert(!result.died || (result.gameOver === 'game,inventory,gameOver' && result.gameOverHeld === 'gameOver'), 'dying should open game over on top: ' + JSON.stringify(result));
 }
 
 function testNamespaceAliases() {
@@ -289,8 +378,8 @@ function testOverworldMapToggle() {
                 Game.Systems.World.exitDungeon();
             }
 
-            Game.Controller.handleMapToggle();
-            const openedInOverworld = Game.state.uiMode === 'map';
+            const map = Game.Screens.open('map');
+            const openedInOverworld = Game.Screens.is('map');
             const savedCurrentSection = !!Game.world.overworldSections[overworldSectionKey(Game.world.overworldSection)];
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
@@ -299,18 +388,18 @@ function testOverworldMapToggle() {
                 realSections[sx + ',0'] = Game.world.overworldSections[sx + ',0'];
                 Game.world.overworldSections[sx + ',0'] = Game.Systems.World.cloneGrid(Game.world.dungeonGrid);
             }
-            Game.Controller.handleMapPan(1, 0);
-            const pannedEast = Game.state.mapView.x === 1 && Game.state.mapView.y === 0;
-            const startedSmoothPan = !!Game.state.mapTransition &&
-                Game.state.mapTransition.from.x === 0 &&
-                Game.state.mapTransition.to.x === 1;
-            Game.Controller.handleMapPan(10, 0);
-            const clampedEast = Game.state.mapView.x === 2;
-            Game.Controller.handleMapPan(-10, 0);
-            const clampedWest = Game.state.mapView.x === 0;
+            map.pan(1, 0);
+            const pannedEast = map.view.x === 1 && map.view.y === 0;
+            const startedSmoothPan = !!map.transition &&
+                map.transition.from.x === 0 &&
+                map.transition.to.x === 1;
+            map.pan(10, 0);
+            const clampedEast = map.view.x === 2;
+            map.pan(-10, 0);
+            const clampedWest = map.view.x === 0;
 
-            Game.Controller.handleMapToggle();
-            const closed = Game.state.uiMode === 'game';
+            map.input('Escape', {key: 'Escape', preventDefault() {}});
+            const closed = Game.Screens.is('game');
             for (const key of Object.keys(realSections)) {
                 if (realSections[key]) Game.world.overworldSections[key] = realSections[key];
                 else delete Game.world.overworldSections[key];
@@ -319,8 +408,8 @@ function testOverworldMapToggle() {
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
             Game.Systems.World.enterDungeon();
-            Game.Controller.handleMapToggle();
-            const blockedInDungeon = Game.state.uiMode === 'game';
+            const refused = Game.Screens.open('map') === null;
+            const blockedInDungeon = refused && Game.Screens.is('game');
             Game.Systems.World.exitDungeon();
 
             return {openedInOverworld, savedCurrentSection, pannedEast, startedSmoothPan, clampedEast, clampedWest, closed, blockedInDungeon};
@@ -2361,14 +2450,15 @@ function testBedroll() {
             const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
             const index = inv.items.findIndex(item => item.effect === 'sleep');
             // Finding it explains it, once.
-            const pages = Game.state.notice ? Game.state.notice.pages : [];
-            const notice = {mode: Game.state.uiMode, pageCount: pages.length, title: pages[0] && pages[0].title,
+            const noticeScreen = Game.Screens.find('notice');
+            const pages = noticeScreen ? noticeScreen.pages : [];
+            const notice = {mode: Game.Screens.name(), pageCount: pages.length, title: pages[0] && pages[0].title,
                 mentionsNight: !!(pages[0] && pages[0].lines.join(' ').match(/night/)),
                 mentionsStorm: !!(pages[0] && pages[0].lines.join(' ').match(/storm/))};
-            Game.state.notice = null; Game.state.uiMode = 'game';
+            Game.Screens.reset('game');
             Game.Items.create('bedroll', bp.x, bp.y);
             Game.Items.pickupAt(bp.x, bp.y);
-            notice.again = Game.state.uiMode === 'notice';
+            notice.again = Game.Screens.is('notice');
             inv.items.splice(inv.items.findIndex((item, i) => item.effect === 'sleep' && i !== index), 1);
 
             // Make camp beside the player only when the test wants it.
@@ -2383,13 +2473,13 @@ function testBedroll() {
             const dayUse = Game.Items.useInventoryItem(index);
             const dayTime = Game.state.timeMinutes;
             // From the inventory screen: it stays open and shows why.
-            Game.state.uiMode = 'inventory';
-            Game.state.invSelIndex = index;
-            Game.Controller.handleInventoryUse();
-            const invFail = {mode: Game.state.uiMode, notice: Game.state.invNotice};
-            Game.Controller.handleInventorySelect('down');
-            invFail.clearedOnMove = Game.state.invNotice === null;
-            Game.state.uiMode = 'game';
+            const invScreen = Game.Screens.open('inventory');
+            invScreen.sel = index;
+            invScreen.use();
+            const invFail = {mode: Game.Screens.name(), notice: invScreen.notice};
+            invScreen.select(1);
+            invFail.clearedOnMove = invScreen.notice === null;
+            Game.Screens.reset('game');
 
             // Storm shelter: in the day, in rain, a tree is enough (no water).
             Game.Weather.force = 0.6;
@@ -2569,7 +2659,7 @@ function testFishingPoleDelivery() {
             const inv = Game.ECS.getComponent(eid, 'inventory');
             Game.Items.createFromData(Game.Items.dataFor('bedroll'), p.x, p.y);
             Game.Items.pickupAt(p.x, p.y);
-            Game.state.uiMode = 'game'; Game.state.notice = null;
+            Game.Screens.reset('game');
             const index = inv.items.findIndex(item => item.effect === 'sleep');
             const poles = () => Game.ECS.getEntitiesWith(['item', 'position'])
                 .filter(e => Game.ECS.getComponent(e, 'item').effect === 'fish');
@@ -2621,7 +2711,7 @@ function testShoreChunks() {
             Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
             Game.Items.createFromData(Game.Items.dataFor('fishingPole'), p.x, p.y);
             Game.Items.pickupAt(p.x, p.y);
-            Game.state.uiMode = 'game'; Game.state.notice = null;
+            Game.Screens.reset('game');
             const index = inv.items.findIndex(item => item.effect === 'fish');
             const home = {x: p.x, y: p.y};
 
@@ -2696,8 +2786,8 @@ function testShoreChunks() {
             const first = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => t.special)));
             const oceanShore = Game.world.dungeonGrid.some(row => row.some(t => t.special === 'ocean'));
             const castUse = Game.Items.useInventoryItem(index);
-            const castMode = {mode: Game.state.uiMode, target: Game.state.cast};
-            Game.Controller.handleCastCancel();
+            const castMode = {mode: Game.Screens.name(), target: Game.state.cast};
+            Game.Screens.find('cast').cancel();
             const stillShore = Game.Forest.atShore();
             // Walking off a side edge also leads back home.
             Game.Systems.Movement.handleMove(eid, p.x, -1);
@@ -2914,10 +3004,9 @@ function testFishing() {
             Game.Weather.force = 0;
             Game.Items.useInventoryItem(0);                 // down to the shore
             Game.world.overworldTransition = null;
-            Game.state.uiMode = 'inventory';
-            Game.state.invSelIndex = 0;
-            Game.Controller.handleInventoryUse();           // the pole again: aim
-            out.mode = Game.state.uiMode;
+            Game.Screens.reset('game');
+            Game.Screens.open('inventory').use();           // the pole again: aim
+            out.mode = Game.Screens.name();
             const aim = Game.state.cast;
             out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);
             const realSpot = aim && F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
@@ -2925,7 +3014,7 @@ function testFishing() {
             out.aimOnWater = !!aim && !!F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
             // The aim can't go past the range (straight out along the player's row).
             Game.state.cast.x = p.x; Game.state.cast.y = p.y;
-            for (let i = 0; i < 10; i++) Game.Controller.handleCastMove(1, 0);
+            for (let i = 0; i < 10; i++) Game.Screens.find('cast').moveAim(1, 0);
             out.aimCapped = F.inRange(p.x, p.y, Game.state.cast.x, Game.state.cast.y) && Game.state.cast.x - p.x === F.RANGE;
             // A cast that bites at once: rng gives a short wait, the first species, a size (length, then condition), and a landing.
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
@@ -2936,12 +3025,12 @@ function testFishing() {
             out.waited = Game.Clock.totalMinutes() - before;
             // The fish waits for a choice: first the field guide page (a new kind), then keep or release.
             out.pendingBag = inv.items.filter(it => it.kind === 'fish').length;
-            out.catchState = {mode: Game.state.uiMode, page: Game.state.catch && Game.state.catch.page};
+            out.catchState = {mode: Game.Screens.name(), page: Game.state.catch && Game.state.catch.page};
             const guideCard = F.catchCard(Game.state.catch);
             out.guide = {title: guideCard.title, headings: (guideCard.sections || []).map(x => x.heading), text: (guideCard.sections || []).map(x => x.lines.join(' ')).join(' ')};
             Game.state.catch.page = 'choice';
-            Game.Controller.handleCatchChoice(true);
-            out.afterKeep = Game.state.uiMode;
+            F.decide(true);
+            out.afterKeep = Game.Screens.name();
             out.fishInBag = inv.items.filter(it => it.kind === 'fish').length;
             out.onStringer = F.stringerFish().length;
             out.log = JSON.parse(JSON.stringify(Game.state.fishLog));
@@ -2950,7 +3039,7 @@ function testFishing() {
             F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
             out.repeatPage = Game.state.catch && Game.state.catch.page;
             out.repeatCard = Game.state.catch ? F.catchCard(Game.state.catch) : null;
-            Game.Controller.handleCatchChoice(false);
+            F.decide(false);
             out.releasedBagSame = inv.items.filter(it => it.kind === 'fish').length === 0 && F.stringerFish().length === 1;
             // A cast with no bite takes the full wait.
             const before2 = Game.Clock.totalMinutes();
@@ -2976,7 +3065,7 @@ function testFishing() {
             const runUntil = (phase, limit = 400) => { let r; for (let i = 0; i < limit; i++) { r = F.updateFishing(0.05); if (r === phase || r === 'done') break; } return r; };
             const t0 = Game.Clock.totalMinutes();
             F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
-            rt.mode = Game.state.uiMode;
+            rt.mode = Game.Screens.name();
             const plannedWait = Game.state.fishing.plan.wait;
             F.updateFishing(0.25);
             rt.partWait = Game.Clock.totalMinutes() - t0;     // a quarter second: a minute
@@ -2987,40 +3076,40 @@ function testFishing() {
             hk.pos = hk.start + hk.width / 2;
             rt.strike = F.setHook();
             rt.reel = runUntil('done');
-            rt.afterReel = {mode: Game.state.uiMode, took: Game.Clock.totalMinutes() - t0 - plannedWait, caught: !!Game.state.catch};
+            rt.afterReel = {mode: Game.Screens.name(), took: Game.Clock.totalMinutes() - t0 - plannedWait, caught: !!Game.state.catch};
             Game.state.catch.page = 'choice';
-            Game.Controller.handleCatchChoice(false);
-            rt.backToCast = Game.state.uiMode;
+            F.decide(false);
+            rt.backToCast = Game.Screens.name();
             // Striking outside the zone loses it.
             F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
             runUntil('bite');
             const hk2 = Game.state.fishing.hook;
             hk2.pos = hk2.start > 0.05 ? 0 : 1;
             rt.miss = F.setHook();
-            rt.afterMiss = {mode: Game.state.uiMode, fishing: Game.state.fishing, catch: Game.state.catch};
+            rt.afterMiss = {mode: Game.Screens.name(), fishing: Game.state.fishing, catch: Game.state.catch};
             // Waiting too long loses it too.
             F.startCast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5]));
             runUntil('bite');
             rt.slow = runUntil('done');
-            rt.slowMode = Game.state.uiMode;
+            rt.slowMode = Game.Screens.name();
             // Reeling in before a bite.
             F.startCast(water.x, water.y, seq([1e-12]));
             F.updateFishing(0.5);
-            rt.reeledIn = F.reelIn() && Game.state.uiMode === 'cast' && !Game.state.fishing;
+            rt.reeledIn = F.reelIn() && Game.Screens.name() === 'cast' && !Game.state.fishing;
             // No bite: the whole wait runs, then back to aiming.
             const t1 = Game.Clock.totalMinutes();
             F.startCast(water.x, water.y, seq([1e-12]));
             rt.none = runUntil('done', 1000);
             rt.noneWait = Game.Clock.totalMinutes() - t1;
-            rt.noneMode = Game.state.uiMode;
+            rt.noneMode = Game.Screens.name();
             // Big fish: a smaller target, a faster marker.
             const pk = F.BY_ID.pike;
             const small = F.hooksetFor(pk, {inches: 16, lb: 1}), big = F.hooksetFor(pk, {inches: 40, lb: 18});
             rt.bigHarder = big.width < small.width && big.speed > small.speed;
             out.realtime = rt;
             // Putting the pole away with a fish on the stringer: clean it or let it go first.
-            Game.Controller.handleCastCancel();
-            out.stringerMode = Game.state.uiMode;
+            Game.Screens.find('cast').cancel();
+            out.stringerMode = Game.Screens.name();
             const stringerCard = F.stringerCard();
             const kept = F.stringerFish()[0];
             const cleanTime = F.cleanMinutes(F.BY_ID[kept.species], kept.size);
@@ -3028,34 +3117,34 @@ function testFishing() {
             F.markStringer(0); const marked = F.stringerFish()[0].choice;
             F.markStringer(0);
             const beforeClean = Game.Clock.totalMinutes();
-            Game.Controller.handleStringerDone();
+            Game.Screens.find('stringer').done();
             // Cleaning plays out over real time: a second in, it's partway.
-            const cleaningMode = Game.state.uiMode;
+            const cleaningMode = Game.Screens.name();
             F.updateCleaning(1);
             const partway = {took: Game.Clock.totalMinutes() - beforeClean, fillets: inv.items.filter(it => it.kind === 'fish').length,
                 done: F.cleaningNow() && F.cleaningNow().done};
             // Stopping keeps the fish (and its progress) on the stringer.
-            Game.Controller.handleCleaningStop();
-            const stopped = {mode: Game.state.uiMode, left: F.stringerFish().length, minutes: F.stringerCard().rows[0].minutes};
-            Game.Controller.handleStringerDone();
-            let finished = false;
-            for (let i = 0; i < 200 && !finished; i++) finished = F.updateCleaning(0.25) === 'done';
-            if (finished) { Game.state.cast = null; Game.state.uiMode = 'game'; }   // as the game loop does
+            Game.Screens.find('cleaning').stop();
+            const stopped = {mode: Game.Screens.name(), left: F.stringerFish().length, minutes: F.stringerCard().rows[0].minutes};
+            Game.Screens.find('stringer').done();
+            // The cleaning screen runs it each frame, and puts the pole away when done.
+            for (let i = 0; i < 200 && Game.Screens.is('cleaning'); i++) Game.Screens.update(0.25, Date.now());
+            const finished = !Game.Screens.has('cleaning');
             out.cleaned = {cleaningMode, partway, stopped, finished, rows: stringerCard.rows.length, marked, cast: Game.state.cast,
-                took: Game.Clock.totalMinutes() - beforeClean, cleanTime, stringer: Game.state.stringer, mode: Game.state.uiMode,
+                took: Game.Clock.totalMinutes() - beforeClean, cleanTime, stringer: Game.state.stringer, mode: Game.Screens.name(),
                 fillets: inv.items.filter(it => it.kind === 'fish' && it.raw).length};
             // Letting them all go takes no time and adds nothing.
-            Game.state.cast = F.startTarget(); Game.state.uiMode = 'cast';
+            Game.state.cast = F.startTarget(); Game.Screens.open('cast');
             F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
             Game.state.catch.page = 'choice';
-            Game.Controller.handleCatchChoice(true);
-            Game.Controller.handleCastCancel();
+            F.decide(true);
+            Game.Screens.find('cast').cancel();
             F.markStringer(0, 'release');
             const beforeRelease = Game.Clock.totalMinutes();
-            Game.Controller.handleStringerDone();
+            Game.Screens.find('stringer').done();
             out.releasedAll = {took: Game.Clock.totalMinutes() - beforeRelease,
-                fillets: inv.items.filter(it => it.kind === 'fish').length, mode: Game.state.uiMode};
-            Game.state.cast = F.startTarget(); Game.state.uiMode = 'cast';
+                fillets: inv.items.filter(it => it.kind === 'fish').length, mode: Game.Screens.name()};
+            Game.state.cast = F.startTarget(); Game.Screens.open('cast');
             // Eating a fish heals.
             const hp = Game.ECS.getComponent(eid, 'health');
             hp.hp = Math.max(1, hp.maxHp - 30);
@@ -3078,8 +3167,8 @@ function testFishing() {
             const servings = []; let guard = 0;
             while (wall.lb > 0 && guard++ < 10) servings.push(F.eatFillets(wall));
             out.merged.servings = servings.length; out.merged.totalHeal = servings.reduce((a, m) => a + m.heal, 0);
-            Game.Controller.handleCastCancel();
-            out.afterCancel = Game.state.uiMode;
+            Game.Screens.find('cast').cancel();
+            out.afterCancel = Game.Screens.name();
             // Sizes stay within each species' bounds.
             let sizesOk = true;
             const rng = seq([0.001, 0.999, 0.3, 0.7, 0.5]);
@@ -3343,17 +3432,17 @@ function testFishingRules() {
             const res = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
             R.verdict = realVerdict;
             const card = Game.state.catch && F.catchCard(Object.assign({}, Game.state.catch, {page: 'choice'}));
-            Game.Controller.handleCatchChoice(true);     // trying to keep it anyway
+            F.decide(true);     // trying to keep it anyway
             out.released = {caught: res.caught, legal: res.legal, bagSame: inv.items.length === before,
                 logged: !!(Game.state.fishLog[res.species] && Game.state.fishLog[res.species].caught === 1),
-                canKeep: card && card.canKeep, card: card && card.lines.join(' '), mode: Game.state.uiMode};
+                canKeep: card && card.canKeep, card: card && card.lines.join(' '), mode: Game.Screens.name()};
             // A keeper counts toward today's limit, once kept.
             const second = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]));
             const decided = F.decide(true);
             // (Rough fish such as rock bass have no limit to count toward.)
             const hasLimit = !!R.GROUP[second.species];
             out.keptCounts = !!decided && decided.kept && R.todaysLimits().length === (hasLimit ? 1 : 0);
-            out.keptDebug = JSON.stringify({decided, limits: R.todaysLimits(), tally: R.todaysTally(), mode: Game.state.uiMode});
+            out.keptDebug = JSON.stringify({decided, limits: R.todaysLimits(), tally: R.todaysTally(), mode: Game.Screens.name()});
             out.describe = R.describe('walleye', d(2019, 9, 7)).join(' ');
             out.describeClosed = R.describe('muskie', d(2019, 12, 15)).join(' ');
             Game.Weather.force = null;
@@ -3385,6 +3474,7 @@ testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
 testStateResetsToFresh();
 testSkyUpdatesWithoutRenderer();
+testScreenStack();
 testNamespaceAliases();
 initializeSession();
 testGeneratedDungeon();

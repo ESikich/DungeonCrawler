@@ -309,7 +309,7 @@
         // Open and set to Paused: hold the game's real-time clock too,
         // so a time picked here stays put while tuning the sky.
         if (Game.Clock) Game.Clock.realtimeHeld = perSecond === 0 && panel.classList.contains('open');
-        if (perSecond > 0 && Game.state.current !== 'start') {
+        if (perSecond > 0 && Game.Screens.has('game')) {
             carry += perSecond * dt;
             const whole = Math.floor(carry);
             if (whole > 0) {

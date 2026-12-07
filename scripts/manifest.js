@@ -23,6 +23,10 @@ const browserScripts = [
     'visual-effects.js',
     'visual-integration.js',
     'main.js',
+    'screens/screens.js',
+    'screens/draw.js',
+    'screens/game-screens.js',
+    'screens/fishing-screens.js',
     'devpanel.js',
     'crt-shader.js',
     'tv-noise.js'
@@ -47,7 +51,11 @@ const smokeScripts = [
     'fishing.js',
     'forest.js',
     'foliage.js',
-    'main.js'
+    'main.js',
+    'screens/screens.js',
+    'screens/draw.js',
+    'screens/game-screens.js',
+    'screens/fishing-screens.js'
 ];
 
 module.exports = {

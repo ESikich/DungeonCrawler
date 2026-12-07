@@ -541,6 +541,7 @@ const ItemEffects = {
         const hp = Game.ECS.getComponent(playerEid, 'health');
         Game.state.sleep.missingHp = hp ? Math.max(0, hp.maxHp - hp.hp) : 0;
         Game.state.sleep.healed = 0;
+        Game.Screens.open('sleep');
         addMessage(night ? 'You roll out your bedroll and snuggle in...'
             : 'You curl up under the tree and wait for the storm to pass...');
         Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
@@ -548,21 +549,21 @@ const ItemEffects = {
     },
 
     // Beside water, the fishing pole takes you down to the shore (see
-    // Game.Forest.enterShore). Fishing itself isn't in yet.
+    // Game.Forest.enterShore); at the shore, it aims a cast.
     fish(item, playerEid) {
         if (Game.state.area !== 'overworld') {
             addMessage('Stand right next to WATER to fish!');
             return false;
         }
         if (Game.Forest && Game.Forest.atShore()) {
-            // Pick where to cast (see Game.Controller.handleCastInput).
+            // Pick where to cast (the 'cast' screen).
             const target = Game.Fishing && Game.Fishing.startTarget();
             if (!target) {
                 addMessage('Stand within ' + Game.Fishing.RANGE + ' steps of the water to cast!');
                 return false;
             }
             Game.state.cast = target;
-            Game.state.uiMode = 'cast';
+            Game.Screens.open('cast');
             return true;
         }
         const pos = Game.ECS.getComponent(playerEid, 'position');
@@ -581,7 +582,7 @@ const ItemEffects = {
     // The tackle box: pick a rig, or gather bait (see Game.Tackle).
     tackle(item, playerEid) {
         if (!Game.Tackle) return false;
-        Game.state.uiMode = 'tackle';
+        Game.Screens.open('tackle');
         return true;
     },
 
@@ -1472,8 +1473,7 @@ function showItemNotice(item) {
     if (Game.state.noticesSeen[item.name]) return;
     Game.state.noticesSeen[item.name] = true;
     const pages = item.notice.pages || [item.notice];
-    Game.state.notice = {pages: JSON.parse(JSON.stringify(pages)), page: 0, sprite: item.sprite};
-    Game.state.uiMode = 'notice';
+    Game.Screens.open('notice', {pages, sprite: item.sprite});
 }
 
 /**

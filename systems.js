@@ -134,8 +134,7 @@ Game.Systems = (function() {
                         Game.stats.deathCause = 'Combat';
                         Game.stats.killedBy = attackerName;
                         Game.stats.endTime = Date.now();
-                        Game.state.gameOver = true;
-                        Game.state.current = 'gameOver';
+                        Game.Screens.open('gameOver');
                         addMessage('You have died! Press R to restart.');
                         Game.Events.emit('player.death', {
                             attackerId,

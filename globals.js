@@ -15,20 +15,17 @@ const Game = {
     },
 
     // --- Game State ---
-    // Everything a run keeps, laid out by freshState() below. To add a field,
+    // Everything a run keeps, laid out by freshState() below (what's on
+    // screen, and each screen's own state, is Game.Screens). To add a field,
     // add it there: both new games and resets take their defaults from it.
     state: null,
 
-    /** The state of a new run, before the game starts. */
+    /** The state of a new run. */
     freshState() {
         return {
-            current: 'start', // 'start', 'playing', 'paused', 'gameOver'
-            uiMode: 'game',   // 'game', 'inventory', 'map', 'notice', 'cast', 'fishing', 'catch', 'stringer', 'cleaning', 'tackle', 'gather', 'log'
-            invSelIndex: 0,
             turnCount: 0,
             timeMinutes: 8 * 60,
             day: 0,
-            gameOver: false,
             floor: 0,
             playerGold: 0,
             playerAttackedThisTurn: false,
@@ -37,21 +34,17 @@ const Game = {
             speedActionCount: 0,
             goldMultiplier: 1,
             xpMultiplier: 1,
-            mapView: { x: 0, y: 0 },
-            mapTransition: null,
             sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep
-            notice: null,     // popup shown in uiMode 'notice': {pages: [{title, lines}], page, sprite}
             noticesSeen: {},  // item names whose notice has been shown this game
-            invNotice: null,  // why the selected inventory item couldn't be used: {text, index}
             sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
             fishingPoleGiven: false, // left on the shore during the first night's sleep
-            cast: null,             // in uiMode 'cast': the tile the fishing cast is aimed at, {x, y}
-            catch: null,            // in uiMode 'catch': the fish just landed, to keep or let go (see Game.Fishing.decide)
-            stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (uiMode 'stringer')
-            fishing: null,          // in uiMode 'fishing': a cast playing out (wait, bite, reel; see Game.Fishing.startCast)
-            cleaning: null,         // in uiMode 'cleaning': cleaning the stringer's fish over time, {carry, cleaned, minutes}
+            cast: null,             // the tile a fishing cast is aimed at, while the pole is out (screen 'cast'), {x, y}
+            catch: null,            // the fish just landed (screen 'catch'), to keep or let go (see Game.Fishing.decide)
+            stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
+            fishing: null,          // a cast playing out (screen 'fishing') (wait, bite, reel; see Game.Fishing.startCast)
+            cleaning: null,         // cleaning the stringer's fish over time (screen 'cleaning'), {carry, cleaned, minutes}
             tackle: Game.Tackle ? Game.Tackle.fresh() : null, // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
-            gather: null,           // in uiMode 'gather': gathering live bait over time
+            gather: null,           // gathering live bait over time (screen 'gather')
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
             fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)
@@ -224,6 +217,7 @@ const Game = {
         this.events.emit('game.resetStart');
 
         this.resetState();
+        if (this.Screens) this.Screens.reset('start');
 
         this.effects.explosions = [];
         this.events.clearSession();
