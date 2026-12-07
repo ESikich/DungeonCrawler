@@ -69,18 +69,18 @@ Game.Systems = (function() {
                 const tpos = Game.ECS.getComponent(targetId, 'position');
                 if (!as || !th || !tpos) return;
 
-                const dmg = randInt(3, 8) + Math.floor(as.strength / 3);
+                const dmg = randInt(3, 8) + Math.floor(Game.Effects.stat(attackerId, 'strength') / 3);
                 const isCritical = Math.random() < 0.1;
                 let finalDamage = isCritical ? Math.floor(dmg * 1.5) : dmg;
 
                 if (targetId === Game.world.playerEid) {
-                    const status = Game.ECS.getComponent(targetId, 'status');
-                    if (status && status.wardingBoost > 0) {
+                    if (Game.Effects.has(targetId, 'warding')) {
                         addMessage('The ward turns the attack aside.');
                         return;
                     }
-                    if (status && status.damageReductionBoost > 0) {
-                        finalDamage = Math.max(1, Math.floor(finalDamage * (1 - (status.damageReductionPercent || 0.35))));
+                    const guard = Game.Effects.get(targetId, 'damageReduction');
+                    if (guard) {
+                        finalDamage = Math.max(1, Math.floor(finalDamage * (1 - guard.reduction)));
                     }
                 }
 
@@ -254,7 +254,8 @@ Game.Systems = (function() {
                 const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
                 if (!mpos || !v || !ppos) return false;
                 const dx = ppos.x - mpos.x, dy = ppos.y - mpos.y;
-                if (dx * dx + dy * dy > v.radius * v.radius) return false;
+                const r = Game.Effects.visionRadius(eid);
+                if (dx * dx + dy * dy > r * r) return false;
                 const canSee = this.hasLineOfSight(mpos.x, mpos.y, ppos.x, ppos.y);
                 if (canSee) Game.stats.timesSeen++;
                 return canSee;
@@ -267,7 +268,7 @@ Game.Systems = (function() {
                 v.visible.clear();
                 v.visible.add(pos.x + ',' + pos.y);
                 v.seen.add(pos.x + ',' + pos.y);
-                const r = v.radius;
+                const r = Game.Effects.visionRadius(eid);
                 for (let dy = -r; dy <= r; dy++) {
                     for (let dx = -r; dx <= r; dx++) {
                         if (dx === 0 && dy === 0) continue;
@@ -333,7 +334,7 @@ Game.Systems = (function() {
                     if (hp) {
                         const oldHp = hp.hp;
                         hp.maxHp += 10;
-                        hp.hp = hp.maxHp;
+                        hp.hp = Game.Effects.maxHp(Game.world.playerEid);
 
                         if (ppos) {
                             Game.Events.emit('player.healed', {
@@ -358,118 +359,6 @@ Game.Systems = (function() {
         },
         
         // Status Effects System
-        StatusEffects: {
-            update() {
-                const st = Game.ECS.getComponent(Game.world.playerEid, 'status');
-                const stats = Game.ECS.getComponent(Game.world.playerEid, 'stats');
-                if (!st) return;
-                
-                if (st.lightBoost > 0) {
-                    st.lightBoost--;
-                    if (st.lightBoost === 0) {
-                        const v = Game.ECS.getComponent(Game.world.playerEid, 'vision');
-                        if (v) v.radius = v.baseRadius || v.radius;
-                        addMessage('The bright light fades.');
-                    }
-                }
-                if (st.speedBoost > 0) {
-                    st.speedBoost--;
-                    if (st.speedBoost === 0) {
-                        addMessage('You return to normal speed.');
-                    }
-                }
-                if (st.strengthBoost > 0) {
-                    st.strengthBoost--;
-                    if (st.strengthBoost === 0 && stats && st.strengthBonusAmount) {
-                        stats.strength -= st.strengthBonusAmount;
-                        addMessage('Your strength returns to normal.');
-                        st.strengthBonusAmount = 0;
-                    }
-                }
-                if (st.accuracyBoost > 0) {
-                    st.accuracyBoost--;
-                    if (st.accuracyBoost === 0 && stats && st.accuracyBonusAmount) {
-                        stats.accuracy -= st.accuracyBonusAmount;
-                        addMessage('Your focus softens.');
-                        st.accuracyBonusAmount = 0;
-                    }
-                }
-                if (st.evasionBoost > 0) {
-                    st.evasionBoost--;
-                    if (st.evasionBoost === 0 && stats) {
-                        if (st.evasionBonusAmount) stats.evasion -= st.evasionBonusAmount;
-                        if (st.agilityBonusAmount) stats.agility -= st.agilityBonusAmount;
-                        addMessage('Your graceful edge fades.');
-                        st.evasionBonusAmount = 0;
-                        st.agilityBonusAmount = 0;
-                    }
-                }
-                if (st.clarityBoost > 0) {
-                    st.clarityBoost--;
-                    if (st.clarityBoost === 0 && stats) {
-                        if (st.clarityAccuracyAmount) stats.accuracy -= st.clarityAccuracyAmount;
-                        if (st.clarityEvasionAmount) stats.evasion -= st.clarityEvasionAmount;
-                        addMessage('Your clarity fades.');
-                        st.clarityAccuracyAmount = 0;
-                        st.clarityEvasionAmount = 0;
-                    }
-                }
-                if (st.damageReductionBoost > 0) {
-                    st.damageReductionBoost--;
-                    if (st.damageReductionBoost === 0) {
-                        addMessage('Your skin softens.');
-                        st.damageReductionPercent = 0;
-                    }
-                }
-                if (st.regenBoost > 0) {
-                    const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
-                    if (hp && hp.hp < hp.maxHp) {
-                        const before = hp.hp;
-                        hp.hp = Math.min(hp.maxHp, hp.hp + (st.regenAmount || 1));
-                        Game.Events.emit('player.healed', {
-                            entityId: Game.world.playerEid,
-                            position: Game.ECS.getComponent(Game.world.playerEid, 'position'),
-                            amount: hp.hp - before,
-                            source: 'regen'
-                        });
-                    }
-                    st.regenBoost--;
-                    if (st.regenBoost === 0) {
-                        addMessage('The mending warmth fades.');
-                        st.regenAmount = 0;
-                    }
-                }
-                if (st.tempMaxHpBoost > 0) {
-                    st.tempMaxHpBoost--;
-                    if (st.tempMaxHpBoost === 0) {
-                        const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
-                        if (hp && st.tempMaxHpAmount) {
-                            hp.maxHp = Math.max(1, hp.maxHp - st.tempMaxHpAmount);
-                            hp.hp = Math.min(hp.hp, hp.maxHp);
-                            addMessage('The guardian force fades.');
-                        }
-                        st.tempMaxHpAmount = 0;
-                    }
-                }
-                if (st.glassFuryBoost > 0) {
-                    st.glassFuryBoost--;
-                    if (st.glassFuryBoost === 0 && stats) {
-                        if (st.glassFuryStrengthAmount) stats.strength -= st.glassFuryStrengthAmount;
-                        if (st.glassFuryEvasionPenalty) stats.evasion += st.glassFuryEvasionPenalty;
-                        addMessage('The glass fury shatters.');
-                        st.glassFuryStrengthAmount = 0;
-                        st.glassFuryEvasionPenalty = 0;
-                    }
-                }
-                if (st.wardingBoost > 0) {
-                    st.wardingBoost--;
-                    if (st.wardingBoost === 0) {
-                        addMessage('The ward fades.');
-                    }
-                }
-            }
-        },
-        
         // Turn Processing System
         TurnProcessor: {
             // The turn under way: whether the player attacked (the monsters
@@ -505,8 +394,7 @@ Game.Systems = (function() {
                 this.playerAttacked = false;
                 Game.Systems.Movement.process();
 
-                const st = Game.ECS.getComponent(Game.world.playerEid, 'status');
-                if (st && st.speedBoost > 0) {
+                if (Game.Effects.has(Game.world.playerEid, 'speed')) {
                     this.speedActions++;
                     this.updateVision();
                     if (this.speedActions < 2) return true;
@@ -521,7 +409,7 @@ Game.Systems = (function() {
                     Game.Systems.Combat.processEnemyAttacks();
                 }
 
-                Game.Systems.StatusEffects.update();
+                Game.Effects.tick(Game.world.playerEid);
                 this.changedArea = false;
                 Game.state.turnCount++;
                 Game.Clock.advance();

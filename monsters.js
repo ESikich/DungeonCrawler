@@ -471,8 +471,7 @@ Game.Monsters = (function() {
      */
     function processMonsterAI() {
         // Check if player has speed boost - if so, enemies move less frequently
-        const playerStatus = Game.ECS.getComponent(Game.world.playerEid, 'status');
-        const playerSpeedBoost = playerStatus && playerStatus.speedBoost > 0;
+        const playerSpeedBoost = Game.Effects.has(Game.world.playerEid, 'speed');
 
         // If player is speed boosted, enemies only move 50% of the time (making player effectively 2x faster)
         if (playerSpeedBoost && Math.random() < 0.5) {

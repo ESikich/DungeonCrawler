@@ -110,18 +110,16 @@ function testItemTaxonomy() {
 function testNewItemEffects() {
     const result = run(`
         (function() {
-            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-            const status = Game.ECS.getComponent(Game.world.playerEid, 'status');
-            const stats = Game.ECS.getComponent(Game.world.playerEid, 'stats');
-            const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
-            const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
+            const eid = Game.world.playerEid;
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const E = Game.Effects;
             const before = {
-                accuracy: stats.accuracy,
-                evasion: stats.evasion,
-                agility: stats.agility,
-                strength: stats.strength,
-                maxHp: hp.maxHp,
-                vision: vision.radius,
+                accuracy: E.stat(eid, 'accuracy'),
+                evasion: E.stat(eid, 'evasion'),
+                agility: E.stat(eid, 'agility'),
+                strength: E.stat(eid, 'strength'),
+                maxHp: E.maxHp(eid),
+                vision: E.visionRadius(eid),
                 goldMultiplier: Game.state.goldMultiplier,
                 xpMultiplier: Game.state.xpMultiplier
             };
@@ -147,14 +145,14 @@ function testNewItemEffects() {
 
             return {
                 used,
-                damageReductionBoost: status.damageReductionBoost,
-                regenBoost: status.regenBoost,
-                accuracyDelta: stats.accuracy - before.accuracy,
-                evasionDelta: stats.evasion - before.evasion,
-                agilityDelta: stats.agility - before.agility,
-                strengthDelta: stats.strength - before.strength,
-                maxHpDelta: hp.maxHp - before.maxHp,
-                wardingBoost: status.wardingBoost,
+                damageReduction: E.has(eid, 'damageReduction'),
+                regen: E.has(eid, 'regen'),
+                accuracyDelta: E.stat(eid, 'accuracy') - before.accuracy,
+                evasionDelta: E.stat(eid, 'evasion') - before.evasion,
+                agilityDelta: E.stat(eid, 'agility') - before.agility,
+                strengthDelta: E.stat(eid, 'strength') - before.strength,
+                maxHpDelta: E.maxHp(eid) - before.maxHp,
+                warding: E.has(eid, 'warding'),
                 goldMultiplier: Game.state.goldMultiplier,
                 xpMultiplier: Game.state.xpMultiplier
             };
@@ -162,14 +160,14 @@ function testNewItemEffects() {
     `);
 
     assert(Object.values(result.used).every(Boolean), 'new representative items should be usable');
-    assert(result.damageReductionBoost > 0, 'Iron Skin should set damage reduction');
-    assert(result.regenBoost > 0, 'Mending should set regeneration');
+    assert(result.damageReduction, 'Iron Skin should set damage reduction');
+    assert(result.regen, 'Mending should set regeneration');
     assert(result.accuracyDelta >= 3, 'Focus should increase accuracy');
     assert(result.evasionDelta >= 0, 'Grace/Glass Fury/Feather combined should not break evasion');
     assert(result.agilityDelta >= 2, 'Feather/Grace should increase agility');
     assert(result.strengthDelta >= 12, 'Glass Fury should increase strength');
     assert(result.maxHpDelta >= 20, 'Guardian should increase max HP temporarily');
-    assert(result.wardingBoost > 0, 'Warding should set warding status');
+    assert(result.warding, 'Warding should set warding status');
     assert(result.goldMultiplier > 1, 'Coin Relic should increase gold multiplier');
     assert(result.xpMultiplier > 1, 'Scholar Relic should increase XP multiplier');
 }
@@ -447,11 +445,77 @@ function testBedroll() {
     assert(result.leftBehind === 0, 'a picked-up bedroll should not reappear on its screen');
 }
 
+function testEffectsAddUpAndWearOff() {
+    const result = run(`
+        (function() {
+            const eid = Game.world.playerEid;
+            const E = Game.Effects;
+            const hp = Game.ECS.getComponent(eid, 'health');
+            const stats = Game.ECS.getComponent(eid, 'stats');
+            const vision = Game.ECS.getComponent(eid, 'vision');
+            const savedHp = hp.hp, savedRadius = vision.radius;
+            E.removeWhere(eid, () => true);
+            const base = {strength: stats.strength, evasion: stats.evasion, maxHp: hp.maxHp};
+            const out = {};
+
+            // The same kind again replaces it: fresh turns, the new amount, no stacking.
+            E.add(eid, 'strength', 3, {amount: 5});
+            E.add(eid, 'strength', 4, {amount: 8});
+            out.strengthOnce = E.stat(eid, 'strength') - base.strength;
+            out.oneStrength = E.labels(eid).join();
+            for (let i = 0; i < 4; i++) E.tick(eid);
+            out.strengthBack = E.stat(eid, 'strength') === base.strength && stats.strength === base.strength;
+
+            // Glass fury: strength up, evasion down, both back after.
+            E.add(eid, 'glassFury', 1, {amount: 12, penalty: 3});
+            out.fury = [E.stat(eid, 'strength') - base.strength, E.stat(eid, 'evasion') - base.evasion];
+            E.tick(eid);
+            out.furyBack = E.stat(eid, 'evasion') === base.evasion && !E.has(eid, 'glassFury');
+
+            // Light adds to the radius where the player is, through an area change, and wears off to it.
+            vision.radius = 8;
+            E.add(eid, 'light', 2, {amount: 3});
+            out.lit = E.visionRadius(eid);
+            Game.Areas.resetPlayerVision(8);
+            out.litAfterMove = E.visionRadius(eid);
+            E.tick(eid); E.tick(eid);
+            out.dark = E.visionRadius(eid);
+
+            // Guardian: the extra health comes filled, re-drinking doesn't add more, and it goes after.
+            hp.hp = hp.maxHp;
+            E.add(eid, 'maxHealth', 2, {amount: 20});
+            E.add(eid, 'maxHealth', 2, {amount: 20});
+            out.guarded = [hp.hp - base.maxHp, E.maxHp(eid) - base.maxHp];
+            E.tick(eid); E.tick(eid);
+            out.unguarded = [hp.hp, E.maxHp(eid), hp.maxHp].every(v => v === base.maxHp);
+
+            // Regen heals each turn, up to the maximum.
+            hp.hp = base.maxHp - 10;
+            E.add(eid, 'regen', 2, {amount: 3});
+            E.tick(eid); E.tick(eid);
+            out.regen = hp.hp - (base.maxHp - 10);
+            out.allGone = E.labels(eid).length === 0;
+
+            hp.hp = savedHp;
+            Game.ECS.getComponent(eid, 'vision').radius = savedRadius;
+            return out;
+        })();
+    `);
+
+    assert(result.strengthOnce === 8 && result.oneStrength === 'Strength +8 (4t)', 'taking a boost again should replace it, not stack: ' + JSON.stringify(result));
+    assert(result.strengthBack, 'strength should be back to base when the boost wears off');
+    assert(result.fury[0] === 12 && result.fury[1] === -3 && result.furyBack, 'glass fury should add strength, take evasion and give both back: ' + result.fury);
+    assert(result.lit === 11 && result.litAfterMove === 11 && result.dark === 8, 'light should add to the outdoor radius, survive an area change and wear off to it: ' + [result.lit, result.litAfterMove, result.dark]);
+    assert(result.guarded[0] === 20 && result.guarded[1] === 20 && result.unguarded, 'guardian should fill its extra health once and take it away after: ' + result.guarded);
+    assert(result.regen === 6 && result.allGone, 'regen should heal each turn and every effect should wear off: ' + result.regen);
+}
+
 module.exports = {
     testCombatDamageEvent,
     testItemCreatedEvent,
     testItemTaxonomy,
     testNewItemEffects,
+    testEffectsAddUpAndWearOff,
     testMonsterCreatedEvent,
     testStartBedrollReachable,
     testBedroll

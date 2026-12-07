@@ -32,6 +32,21 @@
 Game.Items = (function() {
     'use strict';
 
+    // What a temporary boost item (effect 'tempBoost') puts on the player:
+    // the Game.Effects amounts for its boostType, from the item's own fields.
+    const BOOST_AMOUNTS = {
+        speed: () => ({}),
+        strength: (item, bonus) => ({amount: bonus}),
+        accuracy: (item, bonus) => ({amount: bonus}),
+        evasion: (item, bonus) => ({amount: bonus, agility: item.agilityBonus || 0}),
+        clarity: (item, bonus) => ({accuracy: item.accuracyBonus || bonus, evasion: item.evasionBonus || bonus}),
+        damageReduction: (item) => ({reduction: item.reduction || 0.35}),
+        regen: (item, bonus) => ({amount: item.regenAmount || bonus}),
+        maxHealth: (item, bonus) => ({amount: bonus}),
+        glassFury: (item, bonus) => ({amount: bonus, penalty: item.evasionPenalty || 0}),
+        light: (item, bonus) => ({amount: bonus})
+    };
+
     // Item Effect Handlers - Add new effects here
     const ItemEffects = {
         // Healing effects
@@ -41,7 +56,7 @@ Game.Items = (function() {
             if (!hp) return false;
 
             const before = hp.hp;
-            hp.hp = clamp(hp.hp + (item.amount || 0), 0, hp.maxHp);
+            hp.hp = clamp(hp.hp + (item.amount || 0), 0, Game.Effects.maxHp(playerEid));
             const healed = hp.hp - before;
 
             if (ppos && healed > 0) {
@@ -58,127 +73,14 @@ Game.Items = (function() {
             return true;
         },
 
-        // Temporary stat boosts
+        // Temporary boosts: an effect on the player for item.turns turns (see
+        // Game.Effects), with the amounts taken from the item (BOOST_AMOUNTS).
         tempBoost(item, playerEid) {
-            const status = this.ensureStatus(playerEid);
-            const ppos = Game.ECS.getComponent(playerEid, 'position');
-            const stats = Game.ECS.getComponent(playerEid, 'stats');
-            const hp = Game.ECS.getComponent(playerEid, 'health');
+            const amounts = BOOST_AMOUNTS[item.boostType];
+            if (!amounts) return false;
             const turns = item.turns || 15;
-            const bonus = item.bonus || 3;
-
-            switch (item.boostType) {
-                case 'speed':
-                    status.speedBoost = turns;
-                    addMessage('You feel much faster! (Extra action every other turn for ' + turns + ' turns)');
-                    if (ppos) {
-                        Game.Events.emit('item.tempBoostApplied', {
-                            entityId: playerEid,
-                            position: {x: ppos.x, y: ppos.y},
-                            boostType: item.boostType,
-                            turns
-                        });
-                    }
-                    break;
-                case 'strength':
-                    if (stats) {
-                        status.strengthBoost = turns;
-                        status.strengthBonusAmount = bonus;
-                        stats.strength += bonus;
-                        addMessage('You feel stronger! (+' + bonus + ' STR for ' + turns + ' turns)');
-                        if (ppos) {
-                            Game.Events.emit('item.tempBoostApplied', {
-                                entityId: playerEid,
-                                position: {x: ppos.x, y: ppos.y},
-                                boostType: item.boostType,
-                                turns
-                            });
-                        }
-                    }
-                    break;
-                case 'accuracy':
-                    if (stats) {
-                        status.accuracyBoost = turns;
-                        status.accuracyBonusAmount = bonus;
-                        stats.accuracy += bonus;
-                        addMessage('Your focus sharpens! (+' + bonus + ' ACC for ' + turns + ' turns)');
-                        this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    }
-                    break;
-                case 'evasion':
-                    if (stats) {
-                        const agilityBonus = item.agilityBonus || 0;
-                        status.evasionBoost = turns;
-                        status.evasionBonusAmount = bonus;
-                        status.agilityBonusAmount = agilityBonus;
-                        stats.evasion += bonus;
-                        stats.agility += agilityBonus;
-                        addMessage('You move with sudden grace! (+' + bonus + ' EVA for ' + turns + ' turns)');
-                        this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    }
-                    break;
-                case 'clarity':
-                    if (stats) {
-                        status.clarityBoost = turns;
-                        status.clarityAccuracyAmount = item.accuracyBonus || bonus;
-                        status.clarityEvasionAmount = item.evasionBonus || bonus;
-                        stats.accuracy += status.clarityAccuracyAmount;
-                        stats.evasion += status.clarityEvasionAmount;
-                        addMessage('Your senses clear! (+' + status.clarityAccuracyAmount + ' ACC, +' + status.clarityEvasionAmount + ' EVA for ' + turns + ' turns)');
-                        this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    }
-                    break;
-                case 'damageReduction':
-                    status.damageReductionBoost = turns;
-                    status.damageReductionPercent = item.reduction || 0.35;
-                    addMessage('Your skin hardens like iron! (damage reduced for ' + turns + ' turns)');
-                    this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    break;
-                case 'regen':
-                    status.regenBoost = turns;
-                    status.regenAmount = item.regenAmount || bonus;
-                    addMessage('Mending warmth spreads through you. (healing over ' + turns + ' turns)');
-                    this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    break;
-                case 'maxHealth':
-                    if (hp) {
-                        status.tempMaxHpBoost = turns;
-                        status.tempMaxHpAmount = bonus;
-                        hp.maxHp += bonus;
-                        hp.hp += bonus;
-                        addMessage('A guardian force bolsters you! (+' + bonus + ' max HP for ' + turns + ' turns)');
-                        this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    }
-                    break;
-                case 'glassFury':
-                    if (stats) {
-                        const evasionPenalty = item.evasionPenalty || 0;
-                        status.glassFuryBoost = turns;
-                        status.glassFuryStrengthAmount = bonus;
-                        status.glassFuryEvasionPenalty = evasionPenalty;
-                        stats.strength += bonus;
-                        stats.evasion -= evasionPenalty;
-                        addMessage('Fury floods your limbs! (+' + bonus + ' STR, -' + evasionPenalty + ' EVA for ' + turns + ' turns)');
-                        this.emitTempBoost(playerEid, ppos, item.boostType, turns);
-                    }
-                    break;
-                case 'light':
-                    const vision = Game.ECS.getComponent(playerEid, 'vision');
-                    if (vision) {
-                        vision.radius = (vision.baseRadius || vision.radius) + bonus;
-                        status.lightBoost = turns;
-                        addMessage('A brilliant light surrounds you! (+' + bonus + ' vision for ' + turns + ' turns)');
-                        if (ppos) {
-                            Game.Events.emit('item.tempBoostApplied', {
-                                entityId: playerEid,
-                                position: {x: ppos.x, y: ppos.y},
-                                boostType: item.boostType,
-                                turns
-                            });
-                        }
-                    }
-                    break;
-            }
+            Game.Effects.add(playerEid, item.boostType, turns, amounts(item, item.bonus || 3));
+            this.emitTempBoost(playerEid, Game.ECS.getComponent(playerEid, 'position'), item.boostType, turns);
 
             // Track usage based on item kind
             if (item.kind === 'scroll') {
@@ -469,11 +371,10 @@ Game.Items = (function() {
         },
 
         wardPlayer(playerEid, radius, turns) {
-            const status = this.ensureStatus(playerEid);
             const ppos = Game.ECS.getComponent(playerEid, 'position');
             if (!ppos) return false;
 
-            status.wardingBoost = turns;
+            Game.Effects.add(playerEid, 'warding', turns);
             const dirs = [[1,0], [-1,0], [0,1], [0,-1]];
             let pushed = 0;
             for (const dir of dirs) {
@@ -496,11 +397,9 @@ Game.Items = (function() {
             return true;
         },
 
+        // Takes off harmful effects (Game.Effects types marked harmful).
         cleanse(playerEid) {
-            const status = this.ensureStatus(playerEid);
-            status.poisoned = 0;
-            status.bleeding = 0;
-            status.silenced = 0;
+            Game.Effects.removeWhere(playerEid, (effect, type) => type.harmful);
             addMessage('You feel cleansed.');
             Game.stats.potionsUsed++;
             return true;
@@ -554,7 +453,7 @@ Game.Items = (function() {
             if (!hp) return false;
             const meal = Game.Fishing.eatFillets(item);
             const before = hp.hp;
-            hp.hp = clamp(hp.hp + meal.heal, 0, hp.maxHp);
+            hp.hp = clamp(hp.hp + meal.heal, 0, Game.Effects.maxHp(playerEid));
             const healed = hp.hp - before;
             const pos = Game.ECS.getComponent(playerEid, 'position');
             if (pos && healed > 0) {
@@ -566,28 +465,6 @@ Game.Items = (function() {
             const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
             addMessage((item.raw ? 'You eat ' + amount + ' of raw ' + kind : 'You cook and eat ' + amount + ' of ' + kind) + ' (+' + healed + ' HP).' + left);
             return true;
-        },
-
-        // Helper to ensure status component exists
-        ensureStatus(playerEid) {
-            let status = Game.ECS.getComponent(playerEid, 'status');
-            if (!status) {
-                status = {
-                    lightBoost: 0,
-                    speedBoost: 0,
-                    strengthBoost: 0,
-                    accuracyBoost: 0,
-                    evasionBoost: 0,
-                    clarityBoost: 0,
-                    damageReductionBoost: 0,
-                    regenBoost: 0,
-                    tempMaxHpBoost: 0,
-                    glassFuryBoost: 0,
-                    wardingBoost: 0
-                };
-                Game.ECS.addComponent(playerEid, 'status', status);
-            }
-            return status;
         }
     };
 

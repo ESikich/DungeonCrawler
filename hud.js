@@ -101,27 +101,6 @@ Game.HUD = (function() {
         return COLORS.healthBad;
     }
 
-    function getActiveEffects(status) {
-        if (!status) return [];
-
-        const effects = [];
-        if (status.strengthBoost > 0) effects.push(`STR +${status.strengthBonusAmount || status.strengthBoost} (${status.strengthBoost}t)`);
-        if (status.speedBoost > 0) effects.push(`SPD (${status.speedBoost}t)`);
-        if (status.lightBoost > 0) effects.push(`VIS (${status.lightBoost}t)`);
-        if (status.accuracyBoost > 0) effects.push(`ACC +${status.accuracyBonusAmount || '?'} (${status.accuracyBoost}t)`);
-        if (status.evasionBoost > 0) effects.push(`EVA +${status.evasionBonusAmount || status.agilityBonusAmount || '?'} (${status.evasionBoost}t)`);
-        if (status.clarityBoost > 0) effects.push(`CLARITY (${status.clarityBoost}t)`);
-        if (status.damageReductionBoost > 0) effects.push(`WARD (${status.damageReductionBoost}t)`);
-        if (status.regenBoost > 0) effects.push(`REGEN (${status.regenBoost}t)`);
-        if (status.tempMaxHpBoost > 0) effects.push(`MAX HP (${status.tempMaxHpBoost}t)`);
-        if (status.glassFuryBoost > 0) effects.push(`FURY (${status.glassFuryBoost}t)`);
-        if (status.wardingBoost > 0) effects.push(`WARDING (${status.wardingBoost}t)`);
-        if (status.poisoned > 0) effects.push(`POISON (${status.poisoned}t)`);
-        if (status.bleeding > 0) effects.push(`BLEED (${status.bleeding}t)`);
-        if (status.silenced > 0) effects.push(`SILENCE (${status.silenced}t)`);
-        return effects;
-    }
-
     /**
      * Draw the moon at phase `phase` of `cycle` (0 new, cycle/2 full),
      * centred at (cx, cy). Waxing moons are lit on the right, waning on the
@@ -168,12 +147,13 @@ Game.HUD = (function() {
             ctx.fillText('HEALTH', x, y);
 
             ctx.font = '28px "Share Tech Mono", monospace';
-            ctx.fillStyle = getHealthColor(hp.hp, hp.maxHp);
-            ctx.fillText(`${hp.hp}/${hp.maxHp}`, x, y + 18);
+            const maxHp = components.maxHp;
+            ctx.fillStyle = getHealthColor(hp.hp, maxHp);
+            ctx.fillText(`${hp.hp}/${maxHp}`, x, y + 18);
 
             const barY = y + 58;
-            const fillPercent = hp.maxHp > 0 ? hp.hp / hp.maxHp : 0;
-            const fillColor = getHealthColor(hp.hp, hp.maxHp);
+            const fillPercent = maxHp > 0 ? hp.hp / maxHp : 0;
+            const fillColor = getHealthColor(hp.hp, maxHp);
             drawBar(ctx, x, barY, meterWidth, CONFIG.bars.height, fillPercent, COLORS.healthBg, fillColor);
 
             const prog = components.progress;
@@ -192,7 +172,7 @@ Game.HUD = (function() {
         },
 
         renderStatus(ctx, x, y, width, components) {
-            const effects = getActiveEffects(components.status);
+            const effects = components.effects;
             if (effects.length === 0) return 0;
 
             const statusText = effects.slice(0, 2).join('  ');
@@ -351,7 +331,7 @@ Game.HUD = (function() {
             Sections.renderClock(ctx, infoX + infoWidth, contentY);
             Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
 
-            if (components.health && components.health.hp / components.health.maxHp < 0.3) {
+            if (components.health && components.health.hp / components.maxHp < 0.3) {
                 const pulse = 0.55 + Math.sin(Date.now() * 0.004) * 0.25;
                 const healthMeterWidth = Math.floor((meterWidth - 8 - 18) / 2);
                 const barY = contentY + 58;
@@ -378,7 +358,8 @@ Game.HUD = (function() {
                 stats: Game.ECS.getComponent(playerEid, 'stats'),
                 inventory: Game.ECS.getComponent(playerEid, 'inventory'),
                 progress: Game.ECS.getComponent(playerEid, 'progress'),
-                status: Game.ECS.getComponent(playerEid, 'status')
+                maxHp: Game.Effects.maxHp(playerEid),
+                effects: Game.Effects.labels(playerEid, true)
             };
         },
         

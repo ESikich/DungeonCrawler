@@ -49,7 +49,7 @@ Game.Camp = (function() {
         const kind = night ? 'night' : 'shelter';
         const minutes = Game.Clock.startSleep(Date.now(), kind);
         const hp = Game.ECS.getComponent(playerEid, 'health');
-        Game.state.sleep.missingHp = hp ? Math.max(0, hp.maxHp - hp.hp) : 0;
+        Game.state.sleep.missingHp = hp ? Math.max(0, Game.Effects.maxHp(playerEid) - hp.hp) : 0;
         Game.state.sleep.healed = 0;
         addMessage(night ? 'You roll out your bedroll and snuggle in...'
             : 'You curl up under the tree and wait for the storm to pass...');
@@ -116,7 +116,7 @@ Game.Camp = (function() {
         const hp = Game.ECS.getComponent(playerEid, 'health');
         if (!hp || target <= (sleep.healed || 0)) return;
         const before = hp.hp;
-        hp.hp = Math.min(hp.maxHp, hp.hp + target - (sleep.healed || 0));
+        hp.hp = Math.min(Game.Effects.maxHp(playerEid), hp.hp + target - (sleep.healed || 0));
         sleep.healed = target;
         const pos = Game.ECS.getComponent(playerEid, 'position');
         if (pos && hp.hp > before) {

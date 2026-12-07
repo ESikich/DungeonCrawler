@@ -560,7 +560,7 @@ Game.Renderer = (function() {
             
             this.setupLightCanvas();
             this.renderMemoryLayer(vision);
-            this.renderVisionGradient(pos, vision);
+            this.renderVisionGradient(pos, vision, Game.Effects.visionRadius(playerEid));
             
             // Apply lighting to main canvas
             ctx.drawImage(lightCanvas, 0, 0);
@@ -599,11 +599,11 @@ Game.Renderer = (function() {
         },
         
         // IMPROVED: LOS edge visibility matches memory level
-        renderVisionGradient(pos, vision) {
+        renderVisionGradient(pos, vision, visionRadius) {
             const centerX = (pos.x + 0.5) * Game.config.TILE_SIZE;
             const centerY = (pos.y + 0.5) * Game.config.TILE_SIZE;
             // Extend radius to cover the corners of the farthest tiles
-            const radius = (vision.radius + 0.7) * Game.config.TILE_SIZE;
+            const radius = (visionRadius + 0.7) * Game.config.TILE_SIZE;
             
             // Create the main gradient
             const gradient = lightCtx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);

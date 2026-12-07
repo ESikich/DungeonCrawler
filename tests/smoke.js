@@ -41,6 +41,7 @@ const {
     testItemCreatedEvent,
     testItemTaxonomy,
     testNewItemEffects,
+    testEffectsAddUpAndWearOff,
     testMonsterCreatedEvent,
     testFallFoliage,
     testStartBedrollReachable,
@@ -99,6 +100,7 @@ testCombatDamageEvent();
 testItemCreatedEvent();
 testItemTaxonomy();
 testNewItemEffects();
+testEffectsAddUpAndWearOff();
 testBedroll();
 testStartBedrollReachable();
 testFishingPoleDelivery();

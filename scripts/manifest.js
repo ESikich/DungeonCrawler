@@ -12,6 +12,7 @@ const browserScripts = [
     'weather.js',
     'ecs.js',
     'messages.js',
+    'effects.js',
     'tiles.js',
     'overworld-gen.js',
     'dungeon-gen.js',

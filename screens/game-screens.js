@@ -338,27 +338,6 @@
         return {x: parts[0], y: parts[1]};
     }
 
-    function getActiveEffects(status) {
-        if (!status) return [];
-
-        const effects = [];
-        if (status.strengthBoost > 0) effects.push(`Strength +${status.strengthBonusAmount || status.strengthBoost} (${status.strengthBoost}t)`);
-        if (status.speedBoost > 0) effects.push(`Speed (${status.speedBoost}t)`);
-        if (status.lightBoost > 0) effects.push(`Vision (${status.lightBoost}t)`);
-        if (status.accuracyBoost > 0) effects.push(`Accuracy +${status.accuracyBonusAmount || '?'} (${status.accuracyBoost}t)`);
-        if (status.evasionBoost > 0) effects.push(`Evasion +${status.evasionBonusAmount || status.agilityBonusAmount || '?'} (${status.evasionBoost}t)`);
-        if (status.clarityBoost > 0) effects.push(`Clarity (${status.clarityBoost}t)`);
-        if (status.damageReductionBoost > 0) effects.push(`Guard (${status.damageReductionBoost}t)`);
-        if (status.regenBoost > 0) effects.push(`Regen (${status.regenBoost}t)`);
-        if (status.tempMaxHpBoost > 0) effects.push(`Max HP (${status.tempMaxHpBoost}t)`);
-        if (status.glassFuryBoost > 0) effects.push(`Fury (${status.glassFuryBoost}t)`);
-        if (status.wardingBoost > 0) effects.push(`Warding (${status.wardingBoost}t)`);
-        if (status.poisoned > 0) effects.push(`Poison (${status.poisoned}t)`);
-        if (status.bleeding > 0) effects.push(`Bleed (${status.bleeding}t)`);
-        if (status.silenced > 0) effects.push(`Silence (${status.silenced}t)`);
-        return effects;
-    }
-
     function renderStartScreen() {
         ctx.font = '48px monospace';
         ctx.fillStyle = 'white';
@@ -712,8 +691,8 @@
         const stats = Game.ECS.getComponent(playerEid, 'stats');
         const progress = Game.ECS.getComponent(playerEid, 'progress');
         const inventory = Game.ECS.getComponent(playerEid, 'inventory');
-        const status = Game.ECS.getComponent(playerEid, 'status');
-        const effects = getActiveEffects(status);
+        const effects = Game.Effects.labels(playerEid);
+        const stat = name => Game.Effects.stat(playerEid, name);
         const area = {
             overworld: 'Overworld',
             forest: `Forest (L${Game.Areas.depth()})`,
@@ -742,16 +721,16 @@
 
         ctx.fillStyle = '#ddd';
         ctx.fillText(`Location: ${area}`, leftX, y);
-        ctx.fillText(`Health: ${health ? `${health.hp}/${health.maxHp}` : '-'}`, rightX, y);
+        ctx.fillText(`Health: ${health ? `${health.hp}/${Game.Effects.maxHp(playerEid)}` : '-'}`, rightX, y);
         y += 28;
 
         const levelText = progress ? `${progress.level} (${progress.xp}/${progress.next} XP)` : '-';
         ctx.fillText(`Level: ${levelText}`, leftX, y);
-        if (stats) ctx.fillText(`STR: ${stats.strength}`, rightX, y);
+        if (stats) ctx.fillText(`STR: ${stat('strength')}`, rightX, y);
         y += 28;
 
         ctx.fillText(`Turn: ${gameState.turnCount}`, leftX, y);
-        if (stats) ctx.fillText(`AGI: ${stats.agility}`, rightX, y);
+        if (stats) ctx.fillText(`AGI: ${stat('agility')}`, rightX, y);
         y += 28;
 
         ctx.fillText(`Date: ${Game.Clock.dateText()}`, leftX, y);
@@ -763,12 +742,12 @@
         y += 28;
 
         ctx.fillText(`Gold: ${gameState.playerGold}`, leftX, y);
-        if (stats) ctx.fillText(`ACC: ${stats.accuracy}`, rightX, y);
+        if (stats) ctx.fillText(`ACC: ${stat('accuracy')}`, rightX, y);
         y += 28;
 
         const itemText = inventory ? `${inventory.items.length}/${inventory.capacity}` : '-';
         ctx.fillText(`Inventory: ${itemText}`, leftX, y);
-        if (stats) ctx.fillText(`EVA: ${stats.evasion}`, rightX, y);
+        if (stats) ctx.fillText(`EVA: ${stat('evasion')}`, rightX, y);
         y += 34;
 
         // The weather outside (even when underground: you know what you left).
