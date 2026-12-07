@@ -45,7 +45,7 @@ const Game = {
     },
 
     /**
-     * Put the run's state, world, stats and effects back to their fresh
+     * Put the run's state, world and stats back to their fresh
      * values, in place (so held references, such as Game.world in a
      * closure, stay good).
      */
@@ -53,7 +53,6 @@ const Game = {
         refill(this.state, this.freshState());
         refill(this.world, this.freshWorld());
         refill(this.stats, this.freshStats());
-        this.effects.explosions = [];
     },
 
     // --- World Data ---
@@ -83,11 +82,6 @@ const Game = {
             dungeonEntrancePos: { x: null, y: null },
             overworldReturnPos: { x: null, y: null }
         };
-    },
-
-    // --- Visual Effects ---
-    effects: {
-        explosions: []
     },
 
     // --- Gameplay Event Bus ---

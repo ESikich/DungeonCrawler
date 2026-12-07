@@ -1,5 +1,8 @@
 /** =========================
- *  Visual Effects System
+ *  Visual effects: the screen shake, floating damage numbers, colour
+ *  pulses, health bars and explosions. They run on real time, once a frame
+ *  (update), apart from the game's turns; visual-integration.js starts them
+ *  from gameplay events.
  *  ========================= */
 
 Game.VisualEffects = (function() {
@@ -9,6 +12,7 @@ Game.VisualEffects = (function() {
     let damageNumbers = [];
     let dungeonShakeData = null;
     let colorPulses = new Map();
+    let explosions = [];
     
     function updateDamageNumbers() {
         for (let i = damageNumbers.length - 1; i >= 0; i--) {
@@ -49,6 +53,7 @@ Game.VisualEffects = (function() {
         // Once a frame (from Game.Controller.update), whatever the turns do.
         update() {
             updateDamageNumbers();
+            this.Explosions.update();
         },
         
         // Dungeon Shake Effect
@@ -175,6 +180,61 @@ Game.VisualEffects = (function() {
             }
         },
         
+        // Explosions: rings of fire expanding from where a bomb went off.
+        Explosions: {
+            DURATION: 600,   // ms
+
+            /** An explosion at tile (x, y) reaching `radius` tiles. */
+            add(x, y, radius) {
+                explosions.push({x, y, radius, maxRadius: radius + 0.5, startTime: Date.now(), duration: this.DURATION});
+            },
+
+            update() {
+                const now = Date.now();
+                explosions = explosions.filter(e => now - e.startTime < e.duration);
+            },
+
+            /** Draw them over the world, whose grid's top-left is at `origin` (see gridOrigin). */
+            render(ctx, origin = {x: 0, y: 0}) {
+                const now = Date.now();
+                const T = Game.config.TILE_SIZE;
+                for (const e of explosions) {
+                    const progress = (now - e.startTime) / e.duration;
+                    if (progress >= 1) continue;
+                    const centerX = origin.x + (e.x + 0.5) * T;
+                    const centerY = origin.y + (e.y + 0.5) * T;
+                    // Three expanding rings, one after another...
+                    const waveColors = ['#ff6600', '#ff9900', '#ffcc00'];
+                    for (let wave = 0; wave < 3; wave++) {
+                        const waveProgress = Math.max(0, progress - wave * 0.1);
+                        if (waveProgress <= 0) continue;
+                        ctx.save();
+                        ctx.globalAlpha = (1 - waveProgress) * 0.8;
+                        ctx.strokeStyle = waveColors[wave];
+                        ctx.lineWidth = 4 - wave;
+                        ctx.beginPath();
+                        ctx.arc(centerX, centerY, waveProgress * e.maxRadius * T, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                    // ...around a flash at the start.
+                    if (progress < 0.3) {
+                        ctx.save();
+                        ctx.globalAlpha = (1 - progress / 0.3) * 0.4;
+                        ctx.fillStyle = '#ffff00';
+                        ctx.beginPath();
+                        ctx.arc(centerX, centerY, e.radius * T * 0.7, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+                    }
+                }
+            },
+
+            clear() {
+                explosions = [];
+            }
+        },
+
         // Enhanced Health Bar Rendering
         HealthBars: {
             renderEntityHealthBar(ctx, x, y, hp, options = {}) {
@@ -248,6 +308,7 @@ Game.VisualEffects = (function() {
             this.DamageNumbers.clear();
             this.ColorPulse.clear();
             this.DungeonShake.stop();
+            this.Explosions.clear();
         }
     };
 })();
@@ -284,5 +345,9 @@ Game.VFX = {
     
     stopPulse(entityId) {
         Game.VisualEffects.ColorPulse.remove(entityId);
+    },
+
+    explosion(x, y, radius) {
+        Game.VisualEffects.Explosions.add(x, y, radius);
     },
 };

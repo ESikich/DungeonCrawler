@@ -94,6 +94,7 @@ Game.Events.on('item.permanentBoostApplied', function(event) {
 
 Game.Events.on('item.bombUsed', function(event) {
     const radius = event.radius || 1;
+    if (event.position) Game.VFX.explosion(event.position.x, event.position.y, radius);
     Game.VFX.shake(8 + radius * 2, 400 + radius * 100);
 });
 

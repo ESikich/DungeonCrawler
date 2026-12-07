@@ -313,8 +313,7 @@ Game.Items = (function() {
             const dmg = item.damage || 15;
             let hit = 0;
 
-            // Create explosion visual effect
-            Game.Systems.Effects.createExplosion(ppos.x, ppos.y, rad);
+            // (The blast is drawn from this event: see visual-integration.js.)
             Game.Events.emit('item.bombUsed', {
                 entityId: playerEid,
                 position: {x: ppos.x, y: ppos.y},

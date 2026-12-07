@@ -470,27 +470,6 @@ Game.Systems = (function() {
             }
         },
         
-        // Effects System
-        Effects: {
-            createExplosion(x, y, radius) {
-                Game.effects.explosions.push({
-                    x: x,
-                    y: y,
-                    radius: radius,
-                    startTime: Date.now(),
-                    duration: 600,
-                    maxRadius: radius + 0.5
-                });
-            },
-            
-            update() {
-                const now = Date.now();
-                Game.effects.explosions = Game.effects.explosions.filter(function(explosion) {
-                    return (now - explosion.startTime) < explosion.duration;
-                });
-            }
-        },
-
         // Turn Processing System
         TurnProcessor: {
             // The turn under way: whether the player attacked (the monsters

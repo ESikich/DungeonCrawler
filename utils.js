@@ -43,6 +43,23 @@ function gridHeight(grid) {
 }
 
 /**
+ * Top-left of `grid` on the play area, in pixels: forest chunks can be
+ * smaller than the play area, so they are centred in it.
+ */
+function gridOrigin(grid) {
+    return {
+        x: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_WIDTH - gridWidth(grid) * Game.config.TILE_SIZE) / 2)),
+        y: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_HEIGHT - gridHeight(grid) * Game.config.TILE_SIZE) / 2))
+    };
+}
+
+/** How far a screen slide (Game.world.overworldTransition) has got, 0-1, eased in and out. */
+function slideEase(transition) {
+    const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
+    return progress * progress * (3 - 2 * progress);
+}
+
+/**
  * Parse a color name into RGB array
  */
 function parseColor(name) {

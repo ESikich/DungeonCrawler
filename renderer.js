@@ -1,5 +1,11 @@
 /** =========================
- *  Renderer Module - With Improved LOS Edge Lighting
+ *  Renderer: draws the world each frame (the screens draw over it; see
+ *  Game.Screens). Terrain and its trees and rocks swaying in the wind,
+ *  entities, the dungeon's light and line of sight, falling leaves and
+ *  fireflies. Its parts: Game.TreeArt (seasonal tree sprites),
+ *  Game.Shadows (cast shadows), Game.WeatherView (clouds, fog, rain,
+ *  lightning, the light of the hour), Game.VisualEffects (shake, damage
+ *  numbers, explosions).
  *  ========================= */
 
 Game.Renderer = (function() {
@@ -22,7 +28,7 @@ Game.Renderer = (function() {
     }
     
     function getTileGlyphColor(tile) {
-        if (tile.glyph === '>' || tile.glyph === '<') return 'gold';
+        if (tile.special === 'downStairs' || tile.special === 'dungeonExit') return 'gold';
         if (tile.special === 'tree') return 'rgb(0, 45, 20)';
         if (tile.special === 'rock') return 'rgb(125, 80, 45)';
         if (tile.special === 'bridge') return 'rgb(82, 48, 24)';
@@ -41,11 +47,6 @@ Game.Renderer = (function() {
 
         ctx.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
         return true;
-    }
-
-    // Seconds for wind animation (see animationSeconds).
-    function windSeconds() {
-        return animationSeconds();
     }
 
     // Draw a tree bending in the wind. The sprite is cut into horizontal
@@ -84,151 +85,6 @@ Game.Renderer = (function() {
         }
     }
 
-    // --- Seasonal trees (Game.Foliage) ---
-    // Game.FoliageArt (foliage-art.js, built from assets/source/foliage/treeFall.png by
-    // scripts/build-foliage-art.js) holds 4 leaf stages (full, 2/3, 1/3, bare):
-    // per stage, the ramp step of every leaf pixel and its opacity, plus the
-    // branches. A tree is drawn by painting any ramp (or a blend, or patches of
-    // several) onto its stage's map. Sprites are built in pixel buffers and
-    // written once, never read back from a canvas (that would shift the
-    // colours of semi-transparent pixels).
-    const TREE_PATTERNS = 8;
-    const TREE_CACHE_MAX = 800;
-    const treeArt = {ready: false, index: [], alpha: [], branch: [], patterns: [], cache: new Map()};
-
-    function decodeBase64(text) {
-        const bin = atob(text);
-        const out = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-        return out;
-    }
-
-    function prepareTreeArt() {
-        try {
-            for (const stage of Game.FoliageArt.stages) {
-                const index = Int8Array.from(decodeBase64(stage.index), v => v === 255 ? -1 : v);
-                treeArt.index.push(index);
-                treeArt.alpha.push(decodeBase64(stage.alpha));
-                treeArt.branch.push(decodeBase64(stage.branch));
-            }
-            prepareTreeShapes();
-            // Leaf cover of the full sprite: falling leaves scale against it.
-            treeArt.fullCover = treeArt.alpha[0].reduce((sum, a, i) => sum + (treeArt.index[0][i] >= 0 ? a / 255 : 0), 0);
-            // Patch patterns: smooth blotches, plus the top and sides turning first.
-            for (let n = 0; n < TREE_PATTERNS; n++) {
-                const grid = [];
-                for (let j = 0; j < 11; j++) {
-                    grid.push([]);
-                    for (let i = 0; i < 11; i++) {
-                        const h = Math.sin(n * 91.7 + i * 12.9898 + j * 78.233) * 43758.5453;
-                        grid[j].push(h - Math.floor(h));
-                    }
-                }
-                const pattern = new Float32Array(1024);
-                for (let y = 0; y < 32; y++) {
-                    for (let x = 0; x < 32; x++) {
-                        const fx = x / 4, fy = y / 4;
-                        const i = Math.floor(fx), j = Math.floor(fy);
-                        let tx = fx - i, ty = fy - j;
-                        tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
-                        const a = grid[j][i] + (grid[j][i + 1] - grid[j][i]) * tx;
-                        const b = grid[j + 1][i] + (grid[j + 1][i + 1] - grid[j + 1][i]) * tx;
-                        const exposure = (16 - y) / 16 * 0.35 + Math.abs(x - 15.5) / 16 * 0.25;
-                        pattern[y * 32 + x] = a + (b - a) * ty - 0.5 + exposure;
-                    }
-                }
-                treeArt.patterns.push(pattern);
-            }
-            treeArt.ready = true;
-        } catch (e) {
-            console.warn('Fall tree sprites unavailable:', e && e.message);
-        }
-    }
-
-    /** A 32x32 canvas of a tree in state `st` (Game.Foliage.state) with traits `g`. */
-    function fallTreeSprite(st, g) {
-        const spread = g.patchAmt * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, st.progress)));
-        const pos = Math.round(st.pos * 8) / 8;
-        const wither = Math.round(st.wither * 8) / 8;
-        const spreadQ = Math.round(spread * 4) / 4;
-        const key = st.stage + '|' + pos + '|' + Math.round(g.end * 4) + '|' + wither + '|' + g.shade + '|' + g.patch + '|' + spreadQ;
-        let sprite = treeArt.cache.get(key);
-        if (sprite) {
-            treeArt.cache.delete(key);
-            treeArt.cache.set(key, sprite);     // most recently used last
-            return sprite;
-        }
-        sprite = document.createElement('canvas');
-        sprite.width = sprite.height = 32;
-        const sctx = sprite.getContext('2d');
-        const img = sctx.createImageData(32, 32);
-        img.data.set(treeArt.branch[st.stage]);
-        const index = treeArt.index[st.stage], alpha = treeArt.alpha[st.stage];
-        const pattern = treeArt.patterns[g.patch % TREE_PATTERNS];
-        const ramps = new Map();
-        const top = g.end + 0.3;
-        const leaves = [];      // its leaf pixels [x, y, r, g, b]: where falling leaves start, in their colours
-        const solid = [];       // ...falling back to any solid leaf pixel
-        let cover = 0;          // how much leaf it shows (opacity-weighted pixels)
-        for (let i = 0; i < 1024; i++) {
-            const k = index[i];
-            if (k < 0) continue;
-            // Patches run ahead of or behind the tree as a whole; quarter steps keep the palette small.
-            let p = pos > 0 ? pos + spreadQ * pattern[i] : 0;
-            p = Math.round(clamp(p, 0, top) * 4) / 4;
-            let ramp = ramps.get(p);
-            if (!ramp) {
-                ramp = Game.Foliage.rampAt(p, wither);
-                ramps.set(p, ramp);
-            }
-            const c = ramp[k > 0 ? clamp(k + g.shade, 1, 15) : 0];
-            const o = i * 4;
-            img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = alpha[i];
-            // Leaves start from solid, mid-to-light pixels: the dark steps are
-            // outline and canopy shadow, not darker leaves, and would fall as dirt specks.
-            cover += alpha[i] / 255;
-            if (alpha[i] >= 128) {
-                const leaf = [i & 31, i >> 5, c[0], c[1], c[2]];
-                solid.push(leaf);
-                if (k >= 6) leaves.push(leaf);
-            }
-        }
-        sprite.leaves = leaves.length ? leaves : solid;
-        sprite.leafCover = cover;
-        sctx.putImageData(img, 0, 0);
-        treeArt.cache.set(key, sprite);
-        if (treeArt.cache.size > TREE_CACHE_MAX) treeArt.cache.delete(treeArt.cache.keys().next().value);
-        return sprite;
-    }
-
-    /** {state, genes} of the tree at (x, y) of `grid` on `day`, or null (no foliage info). */
-    function treeLook(grid, x, y, day) {
-        if (!Game.Foliage || day === null || !grid) return null;
-        const genes = Game.Foliage.treeAt(grid, x, y);
-        if (!genes) return null;
-        return {genes, state: Game.Foliage.state(day, genes)};
-    }
-
-    // Falling leaves start from a leaf pixel of the tree's sprite as drawn, in
-    // its colour, and fall in proportion to how much leaf the sprite shows
-    // (relative to the full sprite; a summer tree counts as full), times how
-    // fast the tree is dropping them. A sprite with no leaves drops none.
-    function leafSource(day) {
-        if (day === null || !treeArt.ready || !Game.FoliageArt.summerLeaves) return null;
-        const summerLeaves = Game.FoliageArt.summerLeaves;
-        const SUMMER = {rate: 1, leaves: summerLeaves};
-        return (grid, x, y) => {
-            const look = treeLook(grid, x, y, day);
-            if (!look) return null;
-            if (look.state.summer) return SUMMER;
-            const sprite = fallTreeSprite(look.state, look.genes);
-            return {rate: look.state.leafRate * sprite.leafCover / treeArt.fullCover, leaves: sprite.leaves};
-        };
-    }
-
-    function foliageDay() {
-        return Game.Foliage && Game.state.area === 'overworld' ? Game.Foliage.today() : null;
-    }
 
     // Grass and water colours follow the season (dormant grass, colder water).
     const seasonTint = {fade: 0, colors: new Map()};
@@ -257,9 +113,9 @@ Game.Renderer = (function() {
 
     function renderCaster(tile, x, y, screenX, screenY, seconds, grid = null, day = null) {
         let image = tileImages[tile.special];
-        if (tile.special === 'tree' && treeArt.ready) {
-            const look = treeLook(grid, x, y, day);
-            if (look && !look.state.summer) image = fallTreeSprite(look.state, look.genes);
+        if (tile.special === 'tree' && Game.TreeArt.isReady()) {
+            const look = Game.TreeArt.look(grid, x, y, day);
+            if (look && !look.state.summer) image = Game.TreeArt.sprite(look.state, look.genes);
         }
         const loaded = image && image.complete !== false && (image.naturalWidth || image.width) > 0;
         if (tile.special === 'tree' && Game.Wind) {
@@ -300,825 +156,11 @@ Game.Renderer = (function() {
             default: break;
         }
 
-        if (tile.glyph === '<' || tile.glyph === '>') return '#f6d365';
+        if (tile.special === 'downStairs' || tile.special === 'dungeonExit') return '#f6d365';
         if (!tile.walkable) return '#33343a';
         return tintedFill(tile);
     }
 
-    // Forest chunks can be smaller than the play area; center them in it.
-    function gridOrigin(grid) {
-        const cols = gridWidth(grid);
-        const rows = gridHeight(grid);
-        return {
-            x: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_WIDTH - cols * Game.config.TILE_SIZE) / 2)),
-            y: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_HEIGHT - rows * Game.config.TILE_SIZE) / 2))
-        };
-    }
-
-    // Things that cast shadows outdoors, as simple 3D shapes in tile units
-    // (one tile = a tree's height): spheres at (x, y) from the caster's base
-    // point, centre height z, radius r. groundY is where the base sits in its
-    // tile. A tree is a round canopy on a thin trunk; a rock is a squat dome.
-    const SHADOW_CASTERS = {
-        tree: {
-            groundY: 0.98,                        // the trunk meets the ground at the sprite's bottom edge
-            spheres: [
-                {x: 0, y: 0, z: 0.6, r: 0.4},     // canopy: matches the sprite, ~0.2 to 1 tile up
-                {x: 0, y: 0, z: 0.09, r: 0.09},   // trunk
-                {x: 0, y: 0, z: 0.24, r: 0.09}
-            ]
-        },
-        rock: {
-            groundY: 0.6,
-            spheres: [{x: 0, y: 0, z: 0.15, r: 0.4}]  // top at 0.55 tiles
-        }
-    };
-    const SHADOW_OPACITY = 0.36;
-    const SHADOW_TINT = [0, 12, 28];   // shadows are lit by blue skylight, so they lean blue
-    // The sun and the moon are discs about 0.53 degrees across, not points.
-    const SOURCE_RADIUS = 0.265 * Math.PI / 180;
-    const SHADOW_MAX_TILES = 30;       // shadows are clipped this far out (past the play area)
-    const SHADOW_PIXEL_BUDGET = 30000; // most pixels to compute per shadow; long low-sun shadows use coarser pixels
-    let shadowCanvas = null;
-    let shadowCtx = null;
-
-    // Direct sun or moonlight. Clouds block it where they are: the cloud
-    // layer shades the ground and erases cast shadows beneath it.
-    function directLight(minutes) {
-        return Game.Clock.shadowLight(minutes);
-    }
-
-    function shadowsActive() {
-        return Game.state.area === 'overworld' && Game.Clock && directLight(Game.Clock.minutes()).strength > 0.01;
-    }
-
-    // Fraction of a light disc of angular radius `sigma` hidden by a disc of
-    // angular radius `alpha` whose centre is `beta` away (overlap of two
-    // circles on the sky). Exact for a sphere in front of the sun or moon.
-    function discCoverage(alpha, sigma, beta) {
-        if (beta >= alpha + sigma) return 0;
-        if (beta <= alpha - sigma) return 1;
-        if (beta <= sigma - alpha) return (alpha * alpha) / (sigma * sigma);
-        const a2 = alpha * alpha, s2 = sigma * sigma, b2 = beta * beta;
-        const area = a2 * Math.acos(clamp((b2 + a2 - s2) / (2 * beta * alpha), -1, 1))
-            + s2 * Math.acos(clamp((b2 + s2 - a2) / (2 * beta * sigma), -1, 1))
-            - 0.5 * Math.sqrt(Math.max(0, (-beta + alpha + sigma) * (beta + alpha - sigma) * (beta - alpha + sigma) * (beta + alpha + sigma)));
-        return clamp(area / (Math.PI * s2), 0, 1);
-    }
-
-    // A caster's shadow for the current sun (or moon), computed per pixel:
-    // at each ground point, the share of the light's disc its spheres hide.
-    // This gives real umbra and penumbra (sharp near the caster, soft far
-    // away). All casters of a kind share it, and it only changes when the
-    // light moves, so it is cached. Stored as the light let through: black =
-    // full shadow, on opaque white.
-    const shadowSprites = new Map();
-    function shadowSprite(kind, light) {
-        const T = Game.config.TILE_SIZE;
-        const altitude = Math.max(light.altitude, 0.5) * Math.PI / 180;
-        const dirLength = Math.hypot(light.dirX, light.dirY) || 1;
-        const dx = light.dirX / dirLength, dy = light.dirY / dirLength;   // shadow direction on the ground
-        const key = kind + '|' + altitude.toFixed(4) + '|' + dx.toFixed(4) + '|' + dy.toFixed(4) + '|' + T;
-        let sprite = shadowSprites.get(key);
-        if (sprite) return sprite;
-
-        const cosAlt = Math.cos(altitude), sinAlt = Math.sin(altitude), cotAlt = cosAlt / sinAlt;
-        const toLight = [-dx * cosAlt, -dy * cosAlt, sinAlt];
-        const spheres = SHADOW_CASTERS[kind].spheres;
-
-        // Bounds: each sphere's shadow is an ellipse around where its centre
-        // projects, stretched along the shadow, plus its penumbra.
-        let minX = 0, maxX = 0, minY = 0, maxY = 0;
-        for (const sp of spheres) {
-            const reach = Math.min(sp.z * cotAlt, SHADOW_MAX_TILES);
-            const gx = sp.x + dx * reach, gy = sp.y + dy * reach;
-            const penumbra = (sp.z / sinAlt) * Math.tan(SOURCE_RADIUS) * 2;
-            const along = Math.min(sp.r / sinAlt, SHADOW_MAX_TILES) + penumbra / sinAlt + 1 / T;
-            const across = sp.r + penumbra + 1 / T;
-            const hx = Math.hypot(along * dx, across * dy), hy = Math.hypot(along * dy, across * dx);
-            minX = Math.min(minX, gx - hx, sp.x - sp.r); maxX = Math.max(maxX, gx + hx, sp.x + sp.r);
-            minY = Math.min(minY, gy - hy, sp.y - sp.r); maxY = Math.max(maxY, gy + hy, sp.y + sp.r);
-        }
-        const cap = SHADOW_MAX_TILES;
-        minX = Math.max(minX, -cap); maxX = Math.min(maxX, cap);
-        minY = Math.max(minY, -cap); maxY = Math.min(maxY, cap);
-        const left = Math.floor(minX * T), top = Math.floor(minY * T);
-        const width = Math.max(1, Math.ceil(maxX * T) - left), height = Math.max(1, Math.ceil(maxY * T) - top);
-        // Pixel size: 1 normally; coarser for huge (faint, very soft) low-sun shadows.
-        const step = Math.max(1, Math.ceil(Math.sqrt(width * height / SHADOW_PIXEL_BUDGET)));
-        const cols = Math.ceil(width / step), rows = Math.ceil(height / step);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = cols;
-        canvas.height = rows;
-        const c = canvas.getContext('2d');
-        const image = c.createImageData(cols, rows);
-        const data = image.data;
-        for (let py = 0; py < rows; py++) {
-            const y = (top + (py + 0.5) * step) / T;
-            for (let px = 0; px < cols; px++) {
-                const x = (left + (px + 0.5) * step) / T;
-                let lit = 1;
-                for (const sp of spheres) {
-                    const vx = sp.x - x, vy = sp.y - y, vz = sp.z;
-                    const dist = Math.sqrt(vx * vx + vy * vy + vz * vz);
-                    let cover;
-                    if (dist <= sp.r) {
-                        cover = 1;
-                    } else {
-                        const alpha = Math.asin(sp.r / dist);
-                        const cosBeta = (vx * toLight[0] + vy * toLight[1] + vz * toLight[2]) / dist;
-                        if (cosBeta <= 0) continue;
-                        cover = discCoverage(alpha, SOURCE_RADIUS, Math.acos(Math.min(1, cosBeta)));
-                    }
-                    lit *= 1 - cover;
-                }
-                const v = Math.round(255 * lit);
-                const i = (py * cols + px) * 4;
-                data[i] = data[i + 1] = data[i + 2] = v;
-                data[i + 3] = 255;
-            }
-        }
-        c.putImageData(image, 0, 0);
-        sprite = {canvas, left, top, width: cols * step, height: rows * step};
-        if (shadowSprites.size > 64) shadowSprites.clear();
-        shadowSprites.set(key, sprite);
-        return sprite;
-    }
-
-    // --- Tree shadows cast from the sprite ---
-    // The sprite is read as a solid: each row is a slice of the tree at that
-    // height (row 31.4 = the ground, 32 rows = one tile tall), and each slice
-    // is taken to be round, as deep as it is wide. Every opaque pixel becomes
-    // a short column of points through that depth, and each point's shadow is
-    // the light's ray carried down to the ground. So a full canopy casts a
-    // round shadow at noon and a long one at sunset, always attached to the
-    // trunk; a sparse slice (a thinning tree) gets fewer points through its
-    // depth. Trunk and branches are thin, so they cast as a flat silhouette
-    // facing the light: a bare tree's shadow is its branches, not a blob.
-    // Leaves let light through, and each one the light passes takes its share:
-    // what gets through is multiplied leaf by leaf (exp of the summed
-    // density along the ray), so the thick middle of a crown is deep shade
-    // and its thin rim pale and broken, and two crowns overlapping darken a
-    // little more, never past full shade. Wood blocks all light.
-    // The edge softens with height, by the sun's size (sharp at the trunk).
-    // Shape depends only on the leaf stage, not colour, so there are five
-    // shapes (summer + four fall stages), cached per light direction.
-    const TREE_GROUND_ROW = 31.36;     // where the trunk meets the ground (SHADOW_CASTERS.tree.groundY)
-    const TREE_SWAY_ROW = 22;          // rows above this sway with the wind (SWAY_BASE)
-    const LEAF_DENSITY = 0.12;         // optical depth per pixel of path through leaves (20 px of crown: 91% shade)
-    const LEAF_DAPPLE = 0.5;           // leaves clump: density varies +-50% from point to point
-    const SHADOW_SOFT_BASE = 0.35;     // px of extra softness everywhere (pixel-art edges)
-    // The sun's disc blurs a shadow's edge by ~0.93% of the distance from the
-    // caster to the ground, so the far tips of a long shadow are the softest.
-    // Real twigs are far thinner than a pixel branch, so the physical blur is
-    // scaled up to soften tips the way it does in life (1 = physical).
-    const PENUMBRA_SCALE = 2.5;
-    const TREE_SHADOW_CACHE_MAX = 60;
-    const treeShapes = {};
-    const treeShadows = new Map();
-
-    function prepareTreeShapes() {
-        const art = Game.FoliageArt;
-        if (art.summerShape) {
-            treeShapes.summer = {alpha: decodeBase64(art.summerShape.alpha), leaf: decodeBase64(art.summerShape.leaf)};
-        }
-        for (let stage = 0; stage < treeArt.index.length; stage++) {
-            const alpha = new Uint8Array(1024), leaf = new Uint8Array(1024);
-            for (let i = 0; i < 1024; i++) {
-                if (treeArt.index[stage][i] >= 0) { alpha[i] = treeArt.alpha[stage][i]; leaf[i] = 1; }
-                else alpha[i] = treeArt.branch[stage][i * 4 + 3];
-            }
-            treeShapes['fall' + stage] = {alpha, leaf};
-        }
-    }
-
-    function shadowHash(a, b, c) {
-        const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
-        return h - Math.floor(h);
-    }
-
-    /**
-     * Rasterise shadow points into a sprite of the light let through (white =
-     * lit, on opaque white). A point is [x, y, leaf, h, wood]: `leaf` is its
-     * leaves' optical depth times the ground area it covers, spread along a
-     * streak in `dir`; `wood` the share of light its wood blocks, a
-     * 1-pixel stamp along that streak. Leaf depth adds up (light through
-     * several leaves multiplies); wood merges by max (opaque wood is opaque).
-     */
-    function rasterTreeShadow(points, dir, streak, soft, size) {
-        if (!points.length) return null;
-        const pad = Math.ceil(soft * 3) + 2;
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        const ex = Math.abs(dir[0]) * streak / 2 + size, ey = Math.abs(dir[1]) * streak / 2 + size;
-        for (const p of points) {
-            minX = Math.min(minX, p[0] - ex); maxX = Math.max(maxX, p[0] + ex);
-            minY = Math.min(minY, p[1] - ey); maxY = Math.max(maxY, p[1] + ey);
-        }
-        const left = Math.floor(minX) - pad, top = Math.floor(minY) - pad;
-        const width = Math.ceil(maxX) + pad - left, height = Math.ceil(maxY) + pad - top;
-        // Supersample 2x for smooth edges; coarser for huge (very long, faint) shadows.
-        let q = 2;
-        while (q > 0.25 && width * height * q * q > SHADOW_PIXEL_BUDGET * 4) q /= 2;
-        const bw = Math.max(1, Math.ceil(width * q)), bh = Math.max(1, Math.ceil(height * q));
-        const depth = new Float32Array(bw * bh);   // leaves: optical depth
-        const wood = new Float32Array(bw * bh);    // wood: share of light blocked
-        const box = size * q;                       // one sprite pixel, in buffer cells
-        const blk = Math.max(1, Math.round(box));
-        const steps = Math.max(1, Math.ceil(streak * q / Math.min(1, box)));
-        for (const p of points) {
-            const amount = p[2] / steps;   // optical depth x area, per sample
-            for (let s = 0; s < steps; s++) {
-                const t = ((s + 0.5) / steps - 0.5) * streak;
-                const fx = (p[0] + dir[0] * t - left) * q, fy = (p[1] + dir[1] * t - top) * q;
-                if (amount > 0) {
-                    // Spread over a one-pixel box, by area, so the sum is exact
-                    // (no seams where neighbouring boxes meet).
-                    const x0 = fx - box / 2, y0 = fy - box / 2;
-                    const density = amount / (size * size);   // per unit area
-                    for (let yy = Math.floor(y0); yy < Math.ceil(y0 + box); yy++) {
-                        if (yy < 0 || yy >= bh) continue;
-                        const oy = Math.min(yy + 1, y0 + box) - Math.max(yy, y0);
-                        if (oy <= 0) continue;
-                        for (let xx = Math.floor(x0); xx < Math.ceil(x0 + box); xx++) {
-                            if (xx < 0 || xx >= bw) continue;
-                            const ox = Math.min(xx + 1, x0 + box) - Math.max(xx, x0);
-                            if (ox > 0) depth[yy * bw + xx] += density * ox * oy;
-                        }
-                    }
-                }
-                if (p[4] > 0) {
-                    const cx = Math.floor(fx - blk / 2 + 0.5), cy = Math.floor(fy - blk / 2 + 0.5);
-                    for (let j = 0; j < blk; j++) {
-                        const yy = cy + j;
-                        if (yy < 0 || yy >= bh) continue;
-                        for (let i = 0; i < blk; i++) {
-                            const xx = cx + i;
-                            if (xx < 0 || xx >= bw) continue;
-                            const o = yy * bw + xx;
-                            if (wood[o] < p[4]) wood[o] = p[4];
-                        }
-                    }
-                }
-            }
-        }
-        const raw = document.createElement('canvas');
-        raw.width = bw; raw.height = bh;
-        const rc = raw.getContext('2d');
-        const img = rc.createImageData(bw, bh);
-        for (let o = 0; o < depth.length; o++) {
-            const v = Math.round(Math.exp(-depth[o]) * (1 - wood[o]) * 255);
-            img.data[o * 4] = img.data[o * 4 + 1] = img.data[o * 4 + 2] = v;
-            img.data[o * 4 + 3] = 255;
-        }
-        rc.putImageData(img, 0, 0);
-        // Soften (penumbra); opaque white around it keeps 'multiply' merging exact.
-        const canvas = document.createElement('canvas');
-        canvas.width = bw; canvas.height = bh;
-        const cc = canvas.getContext('2d');
-        cc.fillStyle = '#fff';
-        cc.fillRect(0, 0, bw, bh);
-        if (soft * q > 0.3) cc.filter = `blur(${(soft * q).toFixed(2)}px)`;
-        cc.drawImage(raw, 0, 0);
-        return {canvas, left, top, width: bw / q, height: bh / q};
-    }
-
-    /**
-     * Rasterise points whose blur grows with height: points are grouped into
-     * bands of similar blur (steps of sqrt 2), each band is blurred on its
-     * own, and the bands are multiplied together (each passes its share of
-     * the light), so the base stays crisp and the far tips go soft.
-     */
-    function rasterBlurBands(points, dir, streak, blurAt, size) {
-        if (!points.length) return null;
-        const bands = new Map();
-        for (const p of points) {
-            const level = Math.max(0, Math.round(2 * Math.log2(blurAt(p[3]) / SHADOW_SOFT_BASE)));
-            if (!bands.has(level)) bands.set(level, []);
-            bands.get(level).push(p);
-        }
-        const parts = [];
-        for (const [level, list] of bands) {
-            const part = rasterTreeShadow(list, dir, streak, SHADOW_SOFT_BASE * Math.pow(2, level / 2), size);
-            if (part) parts.push(part);
-        }
-        if (parts.length === 1) return parts[0];
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, q = Infinity;
-        for (const part of parts) {
-            left = Math.min(left, part.left); top = Math.min(top, part.top);
-            right = Math.max(right, part.left + part.width); bottom = Math.max(bottom, part.top + part.height);
-            q = Math.min(q, part.canvas.width / part.width);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.ceil((right - left) * q));
-        canvas.height = Math.max(1, Math.ceil((bottom - top) * q));
-        const c = canvas.getContext('2d');
-        c.fillStyle = '#fff';
-        c.fillRect(0, 0, canvas.width, canvas.height);
-        c.globalCompositeOperation = 'multiply';
-        c.imageSmoothingEnabled = true;
-        for (const part of parts) {
-            c.drawImage(part.canvas, (part.left - left) * q, (part.top - top) * q, part.width * q, part.height * q);
-        }
-        return {canvas, left, top, width: canvas.width / q, height: canvas.height / q};
-    }
-
-    /** {lower, upper} shadow sprites (trunk, swaying crown) of tree shape `name` under `light`, in px from the trunk base. */
-    function treeShadow(name, light) {
-        const shape = treeShapes[name];
-        if (!shape) return null;
-        const T = Game.config.TILE_SIZE;
-        const altitude = Math.max(light.altitude, 0.5) * Math.PI / 180;
-        const dirLength = Math.hypot(light.dirX, light.dirY) || 1;
-        const dx = light.dirX / dirLength, dy = light.dirY / dirLength;
-        const key = name + '|' + (Math.round(altitude * 180 / Math.PI * 4) / 4) + '|' + Math.round(Math.atan2(dy, dx) * 180 / Math.PI * 2) / 2 + '|' + T;
-        let cached = treeShadows.get(key);
-        if (cached) return cached;
-
-        const scale = T / 32;
-        const cot = Math.min(Math.cos(altitude) / Math.sin(altitude), SHADOW_MAX_TILES);
-        // A ray crosses a leaf volume v over ground area v / sin(altitude), so
-        // a point carries v x density / sin(altitude) of optical depth x area
-        // (sin from the capped cot, to match the capped length).
-        const slant = Math.sqrt(1 + cot * cot);
-        const dir = [dx, dy], perp = [-dy, dx];
-        const lower = [], upper = [];
-        for (let sy = 0; sy < 32; sy++) {
-            let minX = 32, maxX = -1, count = 0;
-            for (let sx = 0; sx < 32; sx++) {
-                if (shape.alpha[sy * 32 + sx] > 24) { minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); count++; }
-            }
-            if (maxX < 0) continue;
-            const half = (maxX - minX + 1) / 2, centre = (minX + maxX + 1) / 2;
-            // How full the slice is: sparse slices get few points through their depth.
-            const density = clamp(count / (maxX - minX + 1) * 1.15, 0.12, 1);
-            const h = Math.max(0, TREE_GROUND_ROW - (sy + 0.5));
-            const list = sy < TREE_SWAY_ROW ? upper : lower;
-            for (let sx = 0; sx < 32; sx++) {
-                const a = shape.alpha[sy * 32 + sx];
-                if (a <= 24) continue;
-                const u = sx + 0.5 - 16;
-                const off = sx + 0.5 - centre;
-                const depth = Math.sqrt(Math.max(0.25, half * half - off * off));
-                // Enough points through the depth to join up, given how long each streak is.
-                const leaf = shape.leaf[sy * 32 + sx];
-                const k = leaf ? Math.max(1, Math.round((2 * depth / Math.max(0.75, cot)) * density)) : 1;
-                // The leaves this point stands for: a 1 x 1 x (depth share)
-                // block, thinned in a sparse slice.
-                const volume = 2 * depth * density / k;
-                for (let j = 0; j < k; j++) {
-                    const jitter = leaf && density < 1 ? (shadowHash(sx, sy, j) - 0.5) * (2 * depth / k) : 0;
-                    const d = leaf ? -depth + (j + 0.5) * (2 * depth / k) + jitter : 0;
-                    const clump = 1 + LEAF_DAPPLE * (2 * shadowHash(sy, sx, j + 7) - 1);
-                    const leafDepth = leaf ? LEAF_DENSITY * clump * volume * slant * (a / 255) * scale * scale : 0;
-                    const along = h * cot + d;
-                    list.push([(u * perp[0] + along * dir[0]) * scale, (u * perp[1] + along * dir[1]) * scale, leafDepth, h, leaf ? 0 : a / 255]);
-                }
-            }
-        }
-        // Penumbra: each point's shadow blurs by its distance to the ground
-        // (height / sin(altitude)) times the sun's angular diameter. The
-        // penumbra's full width is about 3 standard deviations of the blur.
-        const blurAt = (h) => PENUMBRA_SCALE * (h * scale / Math.sin(altitude)) * Math.tan(SOURCE_RADIUS * 2) / 3 + SHADOW_SOFT_BASE;
-        const streak = Math.max(1, cot) * scale;
-        cached = {
-            lower: rasterBlurBands(lower, dir, streak, blurAt, scale),
-            upper: rasterBlurBands(upper, dir, streak, blurAt, scale)
-        };
-        treeShadows.set(key, cached);
-        if (treeShadows.size > TREE_SHADOW_CACHE_MAX) treeShadows.delete(treeShadows.keys().next().value);
-        return cached;
-    }
-
-    // The shadows of every caster at rest (no sway) are kept on their own
-    // layer, rebuilt only when the light (whole game minutes), the grid, its
-    // place on screen or its casters change. Each frame copies it and redraws
-    // just the patches under trees whose canopy is swayed off rest: idle sway
-    // rounds to no shift, so that is only the trees a gust is passing.
-    let restCanvas = null;
-    let restCtx = null;
-    let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters}
-    const SHADOW_REDRAW_SHARE = 0.75;   // past this share of casters to redraw, redraw them all
-
-    function restCurrent(grid, originX, originY, W, H, T, rows, cols) {
-        if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
-            rest.W !== W || rest.H !== H || rest.T !== T ||
-            rest.day !== Game.Clock.day() || rest.minutes !== Game.Clock.minutes() ||
-            rest.kinds.length !== rows * cols) return false;
-        // A caster cut down, placed or changed (the grid object stays the same).
-        const kinds = rest.kinds;
-        for (let y = 0, i = 0; y < rows; y++) {
-            const row = grid[y];
-            for (let x = 0; x < cols; x++, i++) if (row[x].special !== kinds[i]) return false;
-        }
-        return true;
-    }
-
-    /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
-    function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols) {
-        const sprites = {};
-        for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
-        const day = foliageDay();
-        const kinds = new Array(rows * cols);
-        const casters = [];
-        const add = (canvas, x, y, w, h, sways, tx, ty) =>
-            casters.push({canvas, x, y, w, h, tx: sways ? tx : -1, ty, sway: 0});
-        for (let y = 0, i = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++, i++) {
-                const kind = grid[y][x].special;
-                kinds[i] = kind;
-                const caster = SHADOW_CASTERS[kind];
-                if (!caster) continue;
-                const sprite = sprites[kind];
-                const tree = kind === 'tree';
-                const baseX = originX + x * T + Math.round(T / 2);
-                const baseY = originY + y * T + Math.round(T * caster.groundY);
-                if (tree) {
-                    // Cast from the sprite's own shape (summer, or its fall
-                    // stage); the trunk stays put, the canopy sways.
-                    const look = treeLook(grid, x, y, day);
-                    const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
-                    const shadow = treeShapes[name] ? treeShadow(name, light) : null;
-                    if (shadow) {
-                        const {lower, upper} = shadow;
-                        if (lower) add(lower.canvas, baseX + lower.left, baseY + lower.top, lower.width, lower.height, false);
-                        if (upper) add(upper.canvas, baseX + upper.left, baseY + upper.top, upper.width, upper.height, true, x, y);
-                        continue;
-                    }
-                }
-                add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
-            }
-        }
-
-        if (!restCanvas) {
-            restCanvas = document.createElement('canvas');
-            restCtx = restCanvas.getContext('2d');
-        }
-        if (restCanvas.width !== W || restCanvas.height !== H) {
-            restCanvas.width = W;
-            restCanvas.height = H;
-        }
-        const g = restCtx;
-        g.save();
-        g.globalCompositeOperation = 'source-over';
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, W, H);
-        g.beginPath();
-        g.rect(originX, originY, cols * T, rows * T);
-        g.clip();
-        g.globalCompositeOperation = 'multiply';
-        g.imageSmoothingEnabled = true;
-        for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
-        g.restore();
-
-        rest = {grid, originX, originY, W, H, T, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters};
-    }
-
-    // Shadows go on one layer as the light let through (white = lit),
-    // multiplied together: where leafy shadows overlap the light passes both
-    // (darker, but never past full shade, as opaque shadow is already 0).
-    // The layer is then turned into a light multiplier and multiplied onto
-    // the scene.
-    function renderShadows(grid, originX, originY) {
-        const light = directLight(Game.Clock.minutes()); // the sun, or the moon at night
-        if (!light.up || light.strength <= 0.01) return;
-
-        const T = Game.config.TILE_SIZE;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH;
-        const H = Game.config.DUNGEON_PIXEL_HEIGHT;
-        const rows = gridHeight(grid);
-        const cols = gridWidth(grid);
-        if (!restCurrent(grid, originX, originY, W, H, T, rows, cols)) {
-            buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols);
-        }
-        if (!shadowCanvas) {
-            shadowCanvas = document.createElement('canvas');
-            shadowCtx = shadowCanvas.getContext('2d');
-        }
-        if (shadowCanvas.width !== W || shadowCanvas.height !== H) {
-            shadowCanvas.width = W;
-            shadowCanvas.height = H;
-        }
-        const g = shadowCtx;
-        g.save();
-        g.globalCompositeOperation = 'copy';
-        g.drawImage(restCanvas, 0, 0);
-
-        // A tree's canopy (and so most of its shadow) sways with the wind.
-        // The patches it covers at rest and swayed are redrawn from white,
-        // with every caster that reaches into them (1 px spare for smoothing).
-        const casters = rest.casters;
-        const seconds = windSeconds();
-        const shift = Game.Wind ? Game.Wind.MAX_SHIFT * 0.8 : 0;
-        const dirty = [];
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const c of casters) {
-            c.sway = c.tx >= 0 && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
-            if (!c.sway) continue;
-            const x0 = Math.floor(c.x + Math.min(0, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
-            const x1 = Math.ceil(c.x + c.w + Math.max(0, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
-            dirty.push(x0, y0, x1, y1);
-            minX = Math.min(minX, x0); minY = Math.min(minY, y0);
-            maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
-        }
-        if (dirty.length) {
-            const redraw = [];
-            for (const c of casters) {
-                const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
-                const x1 = c.x + c.w + Math.max(0, c.sway) + 1, y1 = c.y + c.h + 1;
-                if (x1 <= minX || x0 >= maxX || y1 <= minY || y0 >= maxY) continue;
-                for (let i = 0; i < dirty.length; i += 4) {
-                    if (x1 > dirty[i] && x0 < dirty[i + 2] && y1 > dirty[i + 1] && y0 < dirty[i + 3]) {
-                        redraw.push(c);
-                        break;
-                    }
-                }
-            }
-            const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
-            g.globalCompositeOperation = 'source-over';
-            g.beginPath();
-            g.rect(originX, originY, cols * T, rows * T);
-            g.clip();
-            if (!all) {
-                g.beginPath();
-                for (let i = 0; i < dirty.length; i += 4) g.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
-                g.clip();
-            }
-            g.fillStyle = '#fff';
-            g.fillRect(0, 0, W, H);
-            g.globalCompositeOperation = 'multiply';
-            g.imageSmoothingEnabled = true;
-            for (const c of all ? casters : redraw) g.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
-        }
-        g.restore();
-
-        // Light let through -> light multiplier: invert to the share of light
-        // blocked, scale by opacity (blue-leaning, as skylight fills
-        // shadows), then invert back, so lit ground = white.
-        const k = SHADOW_OPACITY * light.strength;
-        g.save();
-        g.globalCompositeOperation = 'difference';
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, W, H);
-        g.globalCompositeOperation = 'multiply';
-        g.fillStyle = `rgb(${SHADOW_TINT.map(t => Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
-        g.fillRect(0, 0, W, H);
-        g.globalCompositeOperation = 'difference';
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, W, H);
-
-        // A cloud blocks the sun, so cast shadows fade out beneath it instead
-        // of stacking with the cloud's shade (mask: white, alpha = density).
-        if (!Game.Perf.skip.clouds && updateCloudField()) {
-            g.globalCompositeOperation = 'source-over';
-            g.imageSmoothingEnabled = true;
-            g.drawImage(cloudMaskCanvas, 0, 0, cloudMaskCanvas.width * CLOUD_CELL, cloudMaskCanvas.height * CLOUD_CELL);
-        }
-        g.restore();
-
-        ctx.save();
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.drawImage(shadowCanvas, 0, 0);
-        ctx.restore();
-    }
-
-    // Cloud shadows are computed on a coarse grid (one sample per CLOUD_CELL
-    // pixels) and stretched over the play area with smoothing, which keeps
-    // them soft and cheap. Multiply, so they only ever darken.
-    const CLOUD_CELL = 10;
-    const CLOUD_UPDATES_PER_SECOND = 15; // the field drifts slowly; no need to rebuild it every frame
-    let cloudCanvas = null;      // multiply layer: how much light reaches the ground
-    let cloudCtx = null;
-    let cloudImage = null;
-    let cloudMaskCanvas = null;  // white, alpha = cloud density: fades cast shadows
-    let cloudMaskCtx = null;
-    let cloudMaskImage = null;
-    let cloudKey = null;
-    let cloudVisible = false;
-    // Rain cells: the thickest parts of the cloud, darker, where light rain
-    // falls; the weather says how much of the sky they take up. One value
-    // per cloud cell, for Game.Rain to aim at.
-    let rainCells = null;
-    let rainCellsOn = false;
-
-    // The cloud map is one continuous field over the whole world, seen
-    // through a camera (in tiles). Every screen slide moves the camera one
-    // screen the same way the terrain moves, and during the slide the field is
-    // sampled through the moving view, so clouds glide with the ground and
-    // stay where they were when you slide back.
-    let cloudCamera = null;
-    let cloudCameraSeed = null;
-    let cloudLastTransition = null;
-
-    function slideEase(transition) {
-        const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
-        return progress * progress * (3 - 2 * progress);
-    }
-
-    /** Top-left of the visible play area in world tiles, for the cloud map. */
-    function cloudView() {
-        const w = Game.config.DUNGEON_WIDTH, h = Game.config.DUNGEON_HEIGHT;
-        if (!cloudCamera || cloudCameraSeed !== Game.world.overworldSeed) {
-            const section = Game.world.overworldSection || {x: 0, y: 0};
-            cloudCamera = {x: section.x * w, y: section.y * h};
-            cloudCameraSeed = Game.world.overworldSeed;
-            cloudLastTransition = Game.world.overworldTransition;
-        }
-        const transition = Game.world.overworldTransition;
-        if (transition && transition !== cloudLastTransition) {
-            cloudCamera.x += transition.direction.x * w;
-            cloudCamera.y += transition.direction.y * h;
-        }
-        cloudLastTransition = transition;
-        if (!transition) return {x: cloudCamera.x, y: cloudCamera.y};
-        // Mid-slide the new screen sits (1 - eased) of a screen away.
-        const remaining = 1 - slideEase(transition);
-        return {
-            x: cloudCamera.x - transition.direction.x * remaining * w,
-            y: cloudCamera.y - transition.direction.y * remaining * h
-        };
-    }
-
-    /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
-    function updateCloudField() {
-        if (Game.state.area !== 'overworld' || !Game.Clouds || !Game.Clock) return false;
-        // The weather decides the clouds. They only show when there's sun or
-        // moonlight for them to block, or rain cells to darken the sky.
-        const sky = Game.Weather.sky();
-        const sun = directLight(Game.Clock.minutes());
-        const lit = sun.up && sun.strength > 0.01 && sky.cover > 0;
-        rainCellsOn = sky.rainCells > 0;
-        if (!lit && !rainCellsOn) return false;
-
-        const T = Game.config.TILE_SIZE;
-        const cols = Math.ceil(Game.config.DUNGEON_PIXEL_WIDTH / CLOUD_CELL) + 1;
-        const rows = Math.ceil(Game.config.DUNGEON_PIXEL_HEIGHT / CLOUD_CELL) + 1;
-        if (!cloudCanvas) {
-            cloudCanvas = document.createElement('canvas');
-            cloudCtx = cloudCanvas.getContext('2d');
-            cloudMaskCanvas = document.createElement('canvas');
-            cloudMaskCtx = cloudMaskCanvas.getContext('2d');
-        }
-        if (cloudCanvas.width !== cols || cloudCanvas.height !== rows || !cloudImage) {
-            cloudCanvas.width = cloudMaskCanvas.width = cols;
-            cloudCanvas.height = cloudMaskCanvas.height = rows;
-            cloudImage = cloudCtx.createImageData(cols, rows);
-            cloudMaskImage = cloudMaskCtx.createImageData(cols, rows);
-            rainCells = new Float32Array(cols * rows);
-            cloudKey = null;
-        }
-
-        const view = cloudView();
-        const originX = view.x;
-        const originY = view.y;
-        const seconds = Math.floor(windSeconds() * CLOUD_UPDATES_PER_SECOND) / CLOUD_UPDATES_PER_SECOND;
-        const driftX = Game.Clouds.driftX, driftY = Game.Clouds.driftY;
-        const darken = lit ? sky.shade * sun.strength : 0;
-        const cellDarken = sky.cellShade;
-        const cellCover = Game.Clouds.threshold(sky.rainCells);
-        const cover = Game.Clouds.threshold(sky.cover);
-        const key = seconds + '|' + driftX.toFixed(3) + ',' + driftY.toFixed(3) + '|' + originX.toFixed(3) + ',' + originY.toFixed(3) + '|' + darken.toFixed(3) + '|' +
-            cellDarken.toFixed(3) + '|' + cover.toFixed(3) + '|' + Game.world.overworldSeed;
-        if (key === cloudKey) return cloudVisible;
-
-        cloudKey = key;
-        const data = cloudImage.data;
-        const mask = cloudMaskImage.data;
-        let any = false;
-        for (let y = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++) {
-                const n = Game.Clouds.field(originX + x * CLOUD_CELL / T - driftX, originY + y * CLOUD_CELL / T - driftY, 0);
-                const d = Game.Clouds.shape(n, cover);
-                const cell = rainCellsOn ? Game.Clouds.shape(n, cellCover) : 0;
-                rainCells[y * cols + x] = cell;
-                if ((d > 0 && darken > 0) || cell > 0) any = true;
-                const v = Math.round(255 * (1 - darken * d) * (1 - cellDarken * cell));
-                const i = (y * cols + x) * 4;
-                data[i] = v;
-                data[i + 1] = v;
-                data[i + 2] = Math.min(255, v + Math.round(6 * d * sun.strength)); // a hint of sky blue
-                data[i + 3] = 255;
-                mask[i] = mask[i + 1] = mask[i + 2] = 255;
-                mask[i + 3] = Math.round(255 * d);
-            }
-        }
-        cloudVisible = any;
-        if (any) {
-            cloudCtx.putImageData(cloudImage, 0, 0);
-            cloudMaskCtx.putImageData(cloudMaskImage, 0, 0);
-        }
-        return cloudVisible;
-    }
-
-    function renderCloudShadows() {
-        if (!Game.Perf.skip.clouds && updateCloudField()) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'multiply';
-            ctx.imageSmoothingEnabled = true;
-            ctx.drawImage(cloudCanvas, 0, 0, cloudCanvas.width * CLOUD_CELL, cloudCanvas.height * CLOUD_CELL);
-            ctx.restore();
-        }
-        // Under an overcast the colour drains out of the day.
-        const grey = Game.state.area === 'overworld' && Game.Weather ? Game.Weather.grey() : 0;
-        if (grey > 0.01 && !Game.Perf.skip.grey) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'saturation';
-            ctx.globalAlpha = grey;
-            ctx.fillStyle = 'rgb(128,128,128)';
-            ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
-            ctx.restore();
-        }
-    }
-
-    // Fog: a pale veil over everything, lit (and darkened at night) by the
-    // light that follows; it thickens in slow drifting banks.
-    function renderFog() {
-        if (Game.state.area !== 'overworld' || !Game.Weather) return;
-        const fog = Game.Weather.sky().fog;
-        if (fog <= 0.01) return;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
-        const t = windSeconds();
-        ctx.save();
-        ctx.fillStyle = `rgba(214, 218, 222, ${0.55 * fog})`;
-        ctx.fillRect(0, 0, W, H);
-        // A few soft banks drifting with the wind.
-        for (let i = 0; i < 4; i++) {
-            const x = ((i * 0.31 + t * 0.006 * (1 + i * 0.3)) % 1.4 - 0.2) * W;
-            const y = (0.15 + 0.23 * i) * H;
-            const r = (0.35 + 0.1 * i) * W;
-            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-            g.addColorStop(0, `rgba(224, 228, 232, ${0.25 * fog})`);
-            g.addColorStop(1, 'rgba(224, 228, 232, 0)');
-            ctx.fillStyle = g;
-            ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
-        }
-        ctx.restore();
-    }
-
-    /** How thick the rain cloud is over a play-area pixel (0-1). */
-    function rainCellAt(px, py) {
-        if (!rainCellsOn || !rainCells || !cloudCanvas) return 0;
-        const cols = cloudCanvas.width;
-        const x = clamp(Math.floor(px / CLOUD_CELL), 0, cols - 1);
-        const y = clamp(Math.floor(py / CLOUD_CELL), 0, cloudCanvas.height - 1);
-        return rainCells[y * cols + x];
-    }
-
-    // Lightning: the sky flashes (screen blend, so it lifts even the night),
-    // and a close strike draws its bolt with a glow.
-    function renderLightning(seconds) {
-        if (!Game.Lightning || Game.state.area !== 'overworld') return;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
-        const storm = Game.Weather.sky().storm;
-        const strike = Game.Lightning.update(seconds, storm, W, H);
-        if (strike && strike.close && Game.VisualEffects && Game.VisualEffects.DungeonShake) {
-            Game.VisualEffects.DungeonShake.apply(3, 300);
-        }
-        const flash = Game.Lightning.flash(seconds);
-        if (flash <= 0.01) return;
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.fillStyle = `rgba(205, 215, 255, ${0.8 * flash})`;
-        ctx.fillRect(0, 0, W, H);
-        const bolt = Game.Lightning.strike && Game.Lightning.strike.bolt;
-        const b = Game.Lightning.boltBrightness(seconds);
-        if (bolt && b > 0.02) {
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.lineJoin = 'round';
-            const path = () => {
-                ctx.beginPath();
-                for (const line of [bolt.main].concat(bolt.branches)) {
-                    ctx.moveTo(line[0].x, line[0].y);
-                    for (let i = 1; i < line.length; i++) ctx.lineTo(line[i].x, line[i].y);
-                }
-            };
-            for (const [width, color] of [[9, `rgba(120, 140, 255, ${0.18 * b})`], [4, `rgba(170, 190, 255, ${0.45 * b})`], [1.6, `rgba(255, 255, 255, ${b})`]]) {
-                path();
-                ctx.lineWidth = width;
-                ctx.strokeStyle = color;
-                ctx.stroke();
-            }
-            // Where it hits: a burst of light on the ground.
-            const glow = ctx.createRadialGradient(bolt.x, bolt.y, 0, bolt.x, bolt.y, 40);
-            glow.addColorStop(0, `rgba(230, 235, 255, ${0.7 * b})`);
-            glow.addColorStop(1, 'rgba(230, 235, 255, 0)');
-            ctx.fillStyle = glow;
-            ctx.fillRect(bolt.x - 40, bolt.y - 40, 80, 80);
-        }
-        ctx.restore();
-    }
-
-    function renderTimeOfDayTint() {
-        if (Game.state.area !== 'overworld' || !Game.Clock) return;
-        const light = Game.Weather ? Game.Weather.ambient(Game.Clock.minutes()) : Game.Clock.ambient(Game.Clock.minutes());
-        if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
-        // Multiply = coloured light falling on the scene; it can only darken.
-        ctx.save();
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = `rgb(${light.join(',')})`;
-        ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
-        ctx.restore();
-    }
 
     // Public API
     return {
@@ -1138,7 +180,7 @@ Game.Renderer = (function() {
             lightCtx = lightCanvas.getContext('2d');
 
             loadTileImage('tree', 'assets/sprites/terrain/tree.png');
-            if (Game.Foliage && Game.FoliageArt) prepareTreeArt();
+            Game.TreeArt.prepare();
             loadTileImage('rock', 'assets/sprites/terrain/rock.png');
             loadTileImage('sand', 'assets/sprites/terrain/sand.png');
             loadTileImage('dungeonEntrance', 'assets/sprites/terrain/dungeonEntrance.png');
@@ -1182,20 +224,20 @@ Game.Renderer = (function() {
                 this.renderDungeon(world, playerEid);   // times its own parts
                 t = P.begin();
                 this.renderEntities(playerEid, gridOrigin(world.grid));
-                this.renderExplosions(Game.effects.explosions);
+                if (Game.VisualEffects) Game.VisualEffects.Explosions.render(ctx, gridOrigin(world.grid));
                 t = P.lap('render.entities', t);
                 if (!off.lighting) this.renderLighting(playerEid);
                 t = P.lap('render.lighting', t);
             }
-            renderCloudShadows();
+            Game.WeatherView.renderClouds(ctx);
             t = P.lap('render.clouds', t);
-            if (!off.fog) renderFog();
+            if (!off.fog) Game.WeatherView.renderFog(ctx);
             t = P.lap('render.fog', t);
             // Rain falls through the light, so night and overcast dim it too.
-            if (!off.rain) this.renderRain(world);
+            if (!off.rain) Game.WeatherView.renderRain(ctx, world);
             t = P.lap('render.rain', t);
-            if (!off.tint) renderTimeOfDayTint();
-            if (Game.Weather) renderLightning(windSeconds());
+            if (!off.tint) Game.WeatherView.renderTint(ctx);
+            if (Game.Weather) Game.WeatherView.renderLightning(ctx, animationSeconds());
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
             if (!world.overworldTransition && !off.fireflies) this.renderFireflies(world);
@@ -1214,7 +256,7 @@ Game.Renderer = (function() {
 
         /** Make map colours follow today's season (once before drawing a map). */
         updateMapTint() {
-            updateSeasonTint(foliageDay());
+            updateSeasonTint(Game.TreeArt.today());
         },
 
         mapTileColor(tile) {
@@ -1240,7 +282,7 @@ Game.Renderer = (function() {
             const left = offsetX + origin.x;
             const top = offsetY + origin.y;
             const outdoors = Game.state.area === 'overworld';
-            const day = foliageDay();
+            const day = Game.TreeArt.today();
             updateSeasonTint(day);
             const P = Game.Perf;
             const timed = grid === Game.world.grid && !Game.world.overworldTransition;
@@ -1260,7 +302,7 @@ Game.Renderer = (function() {
             }
             // Reeds, lily pads, weeds and rocks in the water (shore chunks).
             if (Game.WaterFeatures) {
-                const featureSeconds = windSeconds();
+                const featureSeconds = animationSeconds();
                 for (let y = 0; y < rows; y++) {
                     for (let x = 0; x < cols; x++) {
                         const tile = grid[y][x];
@@ -1271,7 +313,7 @@ Game.Renderer = (function() {
                 }
             }
             if (timed) t = P.lap('render.ground', t);
-            if (shadowsActive() && !P.skip.shadows) renderShadows(grid, left, top);
+            if (Game.Shadows.active() && !P.skip.shadows) Game.Shadows.render(ctx, grid, left, top);
             if (timed) t = P.lap('render.shadows', t);
             // Falling leaves go between the ground and the trees, so canopies
             // cover them. Only for the live grid (not the slide transition).
@@ -1279,11 +321,11 @@ Game.Renderer = (function() {
                 this.renderLeaves(Game.world);
             }
             if (timed) t = P.lap('render.leaves', t);
-            const seconds = windSeconds();
+            const seconds = animationSeconds();
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
-                    if (!SHADOW_CASTERS[tile.special]) continue;
+                    if (!Game.Shadows.isCaster(tile.special)) continue;
                     renderCaster(tile, x, y,
                         left + x * Game.config.TILE_SIZE,
                         top + y * Game.config.TILE_SIZE,
@@ -1299,9 +341,9 @@ Game.Renderer = (function() {
                 if (Game.Leaves.list.length) Game.Leaves.reset();
                 return;
             }
-            const seconds = windSeconds();
+            const seconds = animationSeconds();
             const sky = Game.Weather ? Game.Weather.sky() : {rain: 0, snow: 0};
-            Game.Leaves.source = leafSource(foliageDay());
+            Game.Leaves.source = Game.TreeArt.leafSource(Game.TreeArt.today());
             Game.Leaves.update(world.grid, seconds, sky.rain * (1 - sky.snow));
             const origin = gridOrigin(world.grid);
 
@@ -1332,91 +374,10 @@ Game.Renderer = (function() {
             ctx.restore();
         },
 
-        renderRain(world) {
-            if (!Game.Rain || !Game.Weather) return;
-            if (Game.state.area !== 'overworld') {
-                if (Game.Rain.lastSeconds !== null) Game.Rain.reset();
-                return;
-            }
-            const seconds = windSeconds();
-            const T = Game.config.TILE_SIZE;
-            const W = Game.config.DUNGEON_PIXEL_WIDTH;
-            const H = Game.config.DUNGEON_PIXEL_HEIGHT;
-            const grid = world.grid;
-            const origin = gridOrigin(grid);
-            const sliding = !!world.overworldTransition;
-            const sky = Game.Weather.sky();
-            Game.Rain.update(seconds, sky.rain, W, H,
-                (px, py) => Game.Wind.gust(px / T, py / T, seconds),
-                (px, py) => {
-                    if (sliding) return false;
-                    const row = grid[Math.floor((py - origin.y) / T)];
-                    const tile = row && row[Math.floor((px - origin.x) / T)];
-                    return !!tile && (tile.special === 'water' || tile.special === 'ocean');
-                },
-                rainCellAt,
-                {snow: sky.snow, windX: sky.windX});
-            if (!Game.Rain.drops.length && !Game.Rain.splashes.length) return;
-
-            ctx.save();
-            ctx.lineCap = 'butt';
-            // Streaks, batched into three depth bands (far drops are fainter).
-            const bands = [[], [], []];
-            const flakes = [];
-            for (const d of Game.Rain.drops) {
-                if (d.age < 0) continue;
-                if (d.flake) { flakes.push(d); continue; }
-                bands[Math.min(2, Math.floor((d.depth - 0.4) / 0.2))].push(d);
-            }
-            for (let b = 0; b < 3; b++) {
-                if (!bands[b].length) continue;
-                ctx.strokeStyle = `rgba(196, 214, 236, ${0.22 + 0.16 * b})`;
-                ctx.lineWidth = b === 2 ? 1.4 : 1;
-                ctx.beginPath();
-                for (const d of bands[b]) {
-                    const p = Game.Rain.position(d);
-                    ctx.moveTo(p.x + p.tailX, p.y + p.tailY);
-                    ctx.lineTo(p.x, p.y);
-                }
-                ctx.stroke();
-            }
-            // Snowflakes: soft white specks, brighter and bigger up close.
-            // Each fades with globalAlpha over one colour: a fresh rgba()
-            // string per flake (hundreds a frame) costs a colour parse each.
-            ctx.fillStyle = 'rgb(245, 248, 255)';
-            for (const d of flakes) {
-                const p = Game.Rain.position(d);
-                ctx.globalAlpha = (0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d);
-                ctx.fillRect(Math.round(p.x), Math.round(p.y), d.size, d.size);
-            }
-            // Landings: ripple rings on water, a tiny crown of spray on land.
-            ctx.strokeStyle = 'rgb(210, 228, 248)';
-            ctx.fillStyle = 'rgb(214, 228, 244)';
-            ctx.lineWidth = 1;
-            for (const s of Game.Rain.splashes) {
-                const t = s.age / s.life;
-                const fade = 1 - t;
-                if (s.water) {
-                    const r = 1 + 5 * t * (0.6 + 0.4 * s.depth);
-                    ctx.globalAlpha = 0.5 * fade;
-                    ctx.beginPath();
-                    ctx.ellipse(s.x, s.y, r, r * 0.55, 0, 0, Math.PI * 2);
-                    ctx.stroke();
-                } else {
-                    const spread = 1 + 3 * t;
-                    const lift = Math.sin(Math.PI * t) * 2.5 * s.depth;
-                    ctx.globalAlpha = 0.55 * fade * s.depth;
-                    ctx.fillRect(Math.round(s.x - spread), Math.round(s.y - lift), 1, 1);
-                    ctx.fillRect(Math.round(s.x + spread), Math.round(s.y - lift), 1, 1);
-                    if (t < 0.35) ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y), 2, 1);
-                }
-            }
-            ctx.restore();
-        },
 
         renderFireflies(world) {
             if (!Game.Fireflies || Game.state.area !== 'overworld') return;
-            const seconds = windSeconds();
+            const seconds = animationSeconds();
             const shelter = Game.Weather ? Game.Fireflies.shelter(Game.Weather.sky().rain, Game.Weather.conditions().temp) : 0;
             Game.Fireflies.update(world.grid, seconds, Game.Clock.minutes(), shelter);
             if (Game.Fireflies.list.length === 0) return;
@@ -1482,7 +443,7 @@ Game.Renderer = (function() {
                 ctx.fillStyle = tintedFill(tile);
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
 
-                if (deferCasterImage && SHADOW_CASTERS[tile.special]) {
+                if (deferCasterImage && Game.Shadows.isCaster(tile.special)) {
                     return;
                 }
 
@@ -1679,59 +640,6 @@ Game.Renderer = (function() {
             lightCtx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
             lightCtx.restore();
             lightCtx.globalCompositeOperation = 'source-over';
-        },
-        
-        // Explosions
-        renderExplosions(explosions) {
-            if (!explosions || !Array.isArray(explosions)) return;
-            
-            const now = Date.now();
-            
-            for (const explosion of explosions) {
-                const elapsed = now - explosion.startTime;
-                const progress = elapsed / explosion.duration;
-                
-                if (progress >= 1) continue;
-                
-                this.renderExplosionEffect(explosion, progress);
-            }
-        },
-        
-        renderExplosionEffect(explosion, progress) {
-            const centerX = (explosion.x + 0.5) * Game.config.TILE_SIZE;
-            const centerY = (explosion.y + 0.5) * Game.config.TILE_SIZE;
-            
-            // Multiple expanding circles
-            const waveColors = ['#ff6600', '#ff9900', '#ffcc00'];
-            
-            for (let wave = 0; wave < 3; wave++) {
-                const waveProgress = Math.max(0, progress - wave * 0.1);
-                if (waveProgress <= 0) continue;
-                
-                const currentRadius = waveProgress * explosion.maxRadius * Game.config.TILE_SIZE;
-                const alpha = (1 - waveProgress) * 0.8;
-                
-                ctx.save();
-                ctx.globalAlpha = alpha;
-                ctx.strokeStyle = waveColors[wave];
-                ctx.lineWidth = 4 - wave;
-                ctx.beginPath();
-                ctx.arc(centerX, centerY, currentRadius, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
-            }
-            
-            // Inner flash effect
-            if (progress < 0.3) {
-                const flashAlpha = (1 - progress / 0.3) * 0.4;
-                ctx.save();
-                ctx.globalAlpha = flashAlpha;
-                ctx.fillStyle = '#ffff00';
-                ctx.beginPath();
-                ctx.arc(centerX, centerY, explosion.radius * Game.config.TILE_SIZE * 0.7, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.restore();
-            }
         },
         
         // Getters for external access

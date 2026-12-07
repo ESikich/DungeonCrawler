@@ -101,7 +101,6 @@ Game.Controller = (function() {
             this.checkSunsetWarning();
             this.updateSky();
             messageSystem.update();
-            systems.Effects.update();
             if (Game.VisualEffects) Game.VisualEffects.update();
         },
 

@@ -1,0 +1,338 @@
+/** =========================
+ *  Weather view: the sky drawn over the world outdoors (Game.Weather says
+ *  what it's doing): cloud shadows drifting over the ground, fog, rain and
+ *  snow, lightning, and the colour of the light at each time of day.
+ *  ========================= */
+
+Game.WeatherView = (function() {
+    'use strict';
+
+    // Cloud shadows are computed on a coarse grid (one sample per CLOUD_CELL
+    // pixels) and stretched over the play area with smoothing, which keeps
+    // them soft and cheap. Multiply, so they only ever darken.
+    const CLOUD_CELL = 10;
+    const CLOUD_UPDATES_PER_SECOND = 15; // the field drifts slowly; no need to rebuild it every frame
+    let cloudCanvas = null;      // multiply layer: how much light reaches the ground
+    let cloudCtx = null;
+    let cloudImage = null;
+    let cloudMaskCanvas = null;  // white, alpha = cloud density: fades cast shadows
+    let cloudMaskCtx = null;
+    let cloudMaskImage = null;
+    let cloudKey = null;
+    let cloudVisible = false;
+    // Rain cells: the thickest parts of the cloud, darker, where light rain
+    // falls; the weather says how much of the sky they take up. One value
+    // per cloud cell, for Game.Rain to aim at.
+    let rainCells = null;
+    let rainCellsOn = false;
+
+    // The cloud map is one continuous field over the whole world, seen
+    // through a camera (in tiles). Every screen slide moves the camera one
+    // screen the same way the terrain moves, and during the slide the field is
+    // sampled through the moving view, so clouds glide with the ground and
+    // stay where they were when you slide back.
+    let cloudCamera = null;
+    let cloudCameraSeed = null;
+    let cloudLastTransition = null;
+
+    /** Top-left of the visible play area in world tiles, for the cloud map. */
+    function cloudView() {
+        const w = Game.config.DUNGEON_WIDTH, h = Game.config.DUNGEON_HEIGHT;
+        if (!cloudCamera || cloudCameraSeed !== Game.world.overworldSeed) {
+            const section = Game.world.overworldSection || {x: 0, y: 0};
+            cloudCamera = {x: section.x * w, y: section.y * h};
+            cloudCameraSeed = Game.world.overworldSeed;
+            cloudLastTransition = Game.world.overworldTransition;
+        }
+        const transition = Game.world.overworldTransition;
+        if (transition && transition !== cloudLastTransition) {
+            cloudCamera.x += transition.direction.x * w;
+            cloudCamera.y += transition.direction.y * h;
+        }
+        cloudLastTransition = transition;
+        if (!transition) return {x: cloudCamera.x, y: cloudCamera.y};
+        // Mid-slide the new screen sits (1 - eased) of a screen away.
+        const remaining = 1 - slideEase(transition);
+        return {
+            x: cloudCamera.x - transition.direction.x * remaining * w,
+            y: cloudCamera.y - transition.direction.y * remaining * h
+        };
+    }
+
+    /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
+    function updateCloudField() {
+        if (Game.state.area !== 'overworld' || !Game.Clouds || !Game.Clock) return false;
+        // The weather decides the clouds. They only show when there's sun or
+        // moonlight for them to block, or rain cells to darken the sky.
+        const sky = Game.Weather.sky();
+        const sun = Game.Clock.shadowLight(Game.Clock.minutes());
+        const lit = sun.up && sun.strength > 0.01 && sky.cover > 0;
+        rainCellsOn = sky.rainCells > 0;
+        if (!lit && !rainCellsOn) return false;
+
+        const T = Game.config.TILE_SIZE;
+        const cols = Math.ceil(Game.config.DUNGEON_PIXEL_WIDTH / CLOUD_CELL) + 1;
+        const rows = Math.ceil(Game.config.DUNGEON_PIXEL_HEIGHT / CLOUD_CELL) + 1;
+        if (!cloudCanvas) {
+            cloudCanvas = document.createElement('canvas');
+            cloudCtx = cloudCanvas.getContext('2d');
+            cloudMaskCanvas = document.createElement('canvas');
+            cloudMaskCtx = cloudMaskCanvas.getContext('2d');
+        }
+        if (cloudCanvas.width !== cols || cloudCanvas.height !== rows || !cloudImage) {
+            cloudCanvas.width = cloudMaskCanvas.width = cols;
+            cloudCanvas.height = cloudMaskCanvas.height = rows;
+            cloudImage = cloudCtx.createImageData(cols, rows);
+            cloudMaskImage = cloudMaskCtx.createImageData(cols, rows);
+            rainCells = new Float32Array(cols * rows);
+            cloudKey = null;
+        }
+
+        const view = cloudView();
+        const originX = view.x;
+        const originY = view.y;
+        const seconds = Math.floor(animationSeconds() * CLOUD_UPDATES_PER_SECOND) / CLOUD_UPDATES_PER_SECOND;
+        const driftX = Game.Clouds.driftX, driftY = Game.Clouds.driftY;
+        const darken = lit ? sky.shade * sun.strength : 0;
+        const cellDarken = sky.cellShade;
+        const cellCover = Game.Clouds.threshold(sky.rainCells);
+        const cover = Game.Clouds.threshold(sky.cover);
+        const key = seconds + '|' + driftX.toFixed(3) + ',' + driftY.toFixed(3) + '|' + originX.toFixed(3) + ',' + originY.toFixed(3) + '|' + darken.toFixed(3) + '|' +
+            cellDarken.toFixed(3) + '|' + cover.toFixed(3) + '|' + Game.world.overworldSeed;
+        if (key === cloudKey) return cloudVisible;
+
+        cloudKey = key;
+        const data = cloudImage.data;
+        const mask = cloudMaskImage.data;
+        let any = false;
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const n = Game.Clouds.field(originX + x * CLOUD_CELL / T - driftX, originY + y * CLOUD_CELL / T - driftY, 0);
+                const d = Game.Clouds.shape(n, cover);
+                const cell = rainCellsOn ? Game.Clouds.shape(n, cellCover) : 0;
+                rainCells[y * cols + x] = cell;
+                if ((d > 0 && darken > 0) || cell > 0) any = true;
+                const v = Math.round(255 * (1 - darken * d) * (1 - cellDarken * cell));
+                const i = (y * cols + x) * 4;
+                data[i] = v;
+                data[i + 1] = v;
+                data[i + 2] = Math.min(255, v + Math.round(6 * d * sun.strength)); // a hint of sky blue
+                data[i + 3] = 255;
+                mask[i] = mask[i + 1] = mask[i + 2] = 255;
+                mask[i + 3] = Math.round(255 * d);
+            }
+        }
+        cloudVisible = any;
+        if (any) {
+            cloudCtx.putImageData(cloudImage, 0, 0);
+            cloudMaskCtx.putImageData(cloudMaskImage, 0, 0);
+        }
+        return cloudVisible;
+    }
+
+    function renderClouds(ctx) {
+        if (!Game.Perf.skip.clouds && updateCloudField()) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(cloudCanvas, 0, 0, cloudCanvas.width * CLOUD_CELL, cloudCanvas.height * CLOUD_CELL);
+            ctx.restore();
+        }
+        // Under an overcast the colour drains out of the day.
+        const grey = Game.state.area === 'overworld' && Game.Weather ? Game.Weather.grey() : 0;
+        if (grey > 0.01 && !Game.Perf.skip.grey) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'saturation';
+            ctx.globalAlpha = grey;
+            ctx.fillStyle = 'rgb(128,128,128)';
+            ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            ctx.restore();
+        }
+    }
+
+    // Fog: a pale veil over everything, lit (and darkened at night) by the
+    // light that follows; it thickens in slow drifting banks.
+    function renderFog(ctx) {
+        if (Game.state.area !== 'overworld' || !Game.Weather) return;
+        const fog = Game.Weather.sky().fog;
+        if (fog <= 0.01) return;
+        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const t = animationSeconds();
+        ctx.save();
+        ctx.fillStyle = `rgba(214, 218, 222, ${0.55 * fog})`;
+        ctx.fillRect(0, 0, W, H);
+        // A few soft banks drifting with the wind.
+        for (let i = 0; i < 4; i++) {
+            const x = ((i * 0.31 + t * 0.006 * (1 + i * 0.3)) % 1.4 - 0.2) * W;
+            const y = (0.15 + 0.23 * i) * H;
+            const r = (0.35 + 0.1 * i) * W;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, `rgba(224, 228, 232, ${0.25 * fog})`);
+            g.addColorStop(1, 'rgba(224, 228, 232, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+        }
+        ctx.restore();
+    }
+
+    /** How thick the rain cloud is over a play-area pixel (0-1). */
+    function rainCellAt(px, py) {
+        if (!rainCellsOn || !rainCells || !cloudCanvas) return 0;
+        const cols = cloudCanvas.width;
+        const x = clamp(Math.floor(px / CLOUD_CELL), 0, cols - 1);
+        const y = clamp(Math.floor(py / CLOUD_CELL), 0, cloudCanvas.height - 1);
+        return rainCells[y * cols + x];
+    }
+
+    // Lightning: the sky flashes (screen blend, so it lifts even the night),
+    // and a close strike draws its bolt with a glow.
+    function renderLightning(ctx, seconds) {
+        if (!Game.Lightning || Game.state.area !== 'overworld') return;
+        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const storm = Game.Weather.sky().storm;
+        const strike = Game.Lightning.update(seconds, storm, W, H);
+        if (strike && strike.close && Game.VisualEffects && Game.VisualEffects.DungeonShake) {
+            Game.VisualEffects.DungeonShake.apply(3, 300);
+        }
+        const flash = Game.Lightning.flash(seconds);
+        if (flash <= 0.01) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillStyle = `rgba(205, 215, 255, ${0.8 * flash})`;
+        ctx.fillRect(0, 0, W, H);
+        const bolt = Game.Lightning.strike && Game.Lightning.strike.bolt;
+        const b = Game.Lightning.boltBrightness(seconds);
+        if (bolt && b > 0.02) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.lineJoin = 'round';
+            const path = () => {
+                ctx.beginPath();
+                for (const line of [bolt.main].concat(bolt.branches)) {
+                    ctx.moveTo(line[0].x, line[0].y);
+                    for (let i = 1; i < line.length; i++) ctx.lineTo(line[i].x, line[i].y);
+                }
+            };
+            for (const [width, color] of [[9, `rgba(120, 140, 255, ${0.18 * b})`], [4, `rgba(170, 190, 255, ${0.45 * b})`], [1.6, `rgba(255, 255, 255, ${b})`]]) {
+                path();
+                ctx.lineWidth = width;
+                ctx.strokeStyle = color;
+                ctx.stroke();
+            }
+            // Where it hits: a burst of light on the ground.
+            const glow = ctx.createRadialGradient(bolt.x, bolt.y, 0, bolt.x, bolt.y, 40);
+            glow.addColorStop(0, `rgba(230, 235, 255, ${0.7 * b})`);
+            glow.addColorStop(1, 'rgba(230, 235, 255, 0)');
+            ctx.fillStyle = glow;
+            ctx.fillRect(bolt.x - 40, bolt.y - 40, 80, 80);
+        }
+        ctx.restore();
+    }
+
+    function renderTint(ctx) {
+        if (Game.state.area !== 'overworld' || !Game.Clock) return;
+        const light = Game.Weather ? Game.Weather.ambient(Game.Clock.minutes()) : Game.Clock.ambient(Game.Clock.minutes());
+        if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
+        // Multiply = coloured light falling on the scene; it can only darken.
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = `rgb(${light.join(',')})`;
+        ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+        ctx.restore();
+    }
+
+    // Rain and snow: streaks, flakes and their landings (Game.Rain), aimed
+    // at the rain cells, rippling on water.
+    function renderRain(ctx, world) {
+        if (!Game.Rain || !Game.Weather) return;
+        if (Game.state.area !== 'overworld') {
+            if (Game.Rain.lastSeconds !== null) Game.Rain.reset();
+            return;
+        }
+        const seconds = animationSeconds();
+        const T = Game.config.TILE_SIZE;
+        const W = Game.config.DUNGEON_PIXEL_WIDTH;
+        const H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const grid = world.grid;
+        const origin = gridOrigin(grid);
+        const sliding = !!world.overworldTransition;
+        const sky = Game.Weather.sky();
+        Game.Rain.update(seconds, sky.rain, W, H,
+            (px, py) => Game.Wind.gust(px / T, py / T, seconds),
+            (px, py) => {
+                if (sliding) return false;
+                const row = grid[Math.floor((py - origin.y) / T)];
+                const tile = row && row[Math.floor((px - origin.x) / T)];
+                return !!tile && (tile.special === 'water' || tile.special === 'ocean');
+            },
+            rainCellAt,
+            {snow: sky.snow, windX: sky.windX});
+        if (!Game.Rain.drops.length && !Game.Rain.splashes.length) return;
+
+        ctx.save();
+        ctx.lineCap = 'butt';
+        // Streaks, batched into three depth bands (far drops are fainter).
+        const bands = [[], [], []];
+        const flakes = [];
+        for (const d of Game.Rain.drops) {
+            if (d.age < 0) continue;
+            if (d.flake) { flakes.push(d); continue; }
+            bands[Math.min(2, Math.floor((d.depth - 0.4) / 0.2))].push(d);
+        }
+        for (let b = 0; b < 3; b++) {
+            if (!bands[b].length) continue;
+            ctx.strokeStyle = `rgba(196, 214, 236, ${0.22 + 0.16 * b})`;
+            ctx.lineWidth = b === 2 ? 1.4 : 1;
+            ctx.beginPath();
+            for (const d of bands[b]) {
+                const p = Game.Rain.position(d);
+                ctx.moveTo(p.x + p.tailX, p.y + p.tailY);
+                ctx.lineTo(p.x, p.y);
+            }
+            ctx.stroke();
+        }
+        // Snowflakes: soft white specks, brighter and bigger up close.
+        // Each fades with globalAlpha over one colour: a fresh rgba()
+        // string per flake (hundreds a frame) costs a colour parse each.
+        ctx.fillStyle = 'rgb(245, 248, 255)';
+        for (const d of flakes) {
+            const p = Game.Rain.position(d);
+            ctx.globalAlpha = (0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d);
+            ctx.fillRect(Math.round(p.x), Math.round(p.y), d.size, d.size);
+        }
+        // Landings: ripple rings on water, a tiny crown of spray on land.
+        ctx.strokeStyle = 'rgb(210, 228, 248)';
+        ctx.fillStyle = 'rgb(214, 228, 244)';
+        ctx.lineWidth = 1;
+        for (const s of Game.Rain.splashes) {
+            const t = s.age / s.life;
+            const fade = 1 - t;
+            if (s.water) {
+                const r = 1 + 5 * t * (0.6 + 0.4 * s.depth);
+                ctx.globalAlpha = 0.5 * fade;
+                ctx.beginPath();
+                ctx.ellipse(s.x, s.y, r, r * 0.55, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                const spread = 1 + 3 * t;
+                const lift = Math.sin(Math.PI * t) * 2.5 * s.depth;
+                ctx.globalAlpha = 0.55 * fade * s.depth;
+                ctx.fillRect(Math.round(s.x - spread), Math.round(s.y - lift), 1, 1);
+                ctx.fillRect(Math.round(s.x + spread), Math.round(s.y - lift), 1, 1);
+                if (t < 0.35) ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y), 2, 1);
+            }
+        }
+        ctx.restore();
+    }
+
+    return {
+        renderClouds,
+        renderFog,
+        renderRain,
+        renderLightning,
+        renderTint,
+        /** The cloud mask (white, alpha = cloud density) with its cell size, or null with no clouds on screen. */
+        cloudMask() {
+            return !Game.Perf.skip.clouds && updateCloudField() ? {canvas: cloudMaskCanvas, cell: CLOUD_CELL} : null;
+        }
+    };
+})();
