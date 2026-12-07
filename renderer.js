@@ -715,6 +715,90 @@ Game.Renderer = (function() {
         return cached;
     }
 
+    // The shadows of every caster at rest (no sway) are kept on their own
+    // layer, rebuilt only when the light (whole game minutes), the grid, its
+    // place on screen or its casters change. Each frame copies it and redraws
+    // just the patches under trees whose canopy is swayed off rest: idle sway
+    // rounds to no shift, so that is only the trees a gust is passing.
+    let restCanvas = null;
+    let restCtx = null;
+    let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters}
+    const SHADOW_REDRAW_SHARE = 0.75;   // past this share of casters to redraw, redraw them all
+
+    function restCurrent(grid, originX, originY, W, H, T, rows, cols) {
+        if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
+            rest.W !== W || rest.H !== H || rest.T !== T ||
+            rest.day !== Game.Clock.day() || rest.minutes !== Game.Clock.minutes() ||
+            rest.kinds.length !== rows * cols) return false;
+        // A caster cut down, placed or changed (the grid object stays the same).
+        const kinds = rest.kinds;
+        for (let y = 0, i = 0; y < rows; y++) {
+            const row = grid[y];
+            for (let x = 0; x < cols; x++, i++) if (row[x].special !== kinds[i]) return false;
+        }
+        return true;
+    }
+
+    /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
+    function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols) {
+        const sprites = {};
+        for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
+        const day = foliageDay();
+        const kinds = new Array(rows * cols);
+        const casters = [];
+        const add = (canvas, x, y, w, h, sways, tx, ty) =>
+            casters.push({canvas, x, y, w, h, tx: sways ? tx : -1, ty, sway: 0});
+        for (let y = 0, i = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++, i++) {
+                const kind = grid[y][x].special;
+                kinds[i] = kind;
+                const caster = SHADOW_CASTERS[kind];
+                if (!caster) continue;
+                const sprite = sprites[kind];
+                const tree = kind === 'tree';
+                const baseX = originX + x * T + Math.round(T / 2);
+                const baseY = originY + y * T + Math.round(T * caster.groundY);
+                if (tree) {
+                    // Cast from the sprite's own shape (summer, or its fall
+                    // stage); the trunk stays put, the canopy sways.
+                    const look = treeLook(grid, x, y, day);
+                    const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
+                    const shadow = treeShapes[name] ? treeShadow(name, light) : null;
+                    if (shadow) {
+                        const {lower, upper} = shadow;
+                        if (lower) add(lower.canvas, baseX + lower.left, baseY + lower.top, lower.width, lower.height, false);
+                        if (upper) add(upper.canvas, baseX + upper.left, baseY + upper.top, upper.width, upper.height, true, x, y);
+                        continue;
+                    }
+                }
+                add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
+            }
+        }
+
+        if (!restCanvas) {
+            restCanvas = document.createElement('canvas');
+            restCtx = restCanvas.getContext('2d');
+        }
+        if (restCanvas.width !== W || restCanvas.height !== H) {
+            restCanvas.width = W;
+            restCanvas.height = H;
+        }
+        const g = restCtx;
+        g.save();
+        g.globalCompositeOperation = 'source-over';
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, W, H);
+        g.beginPath();
+        g.rect(originX, originY, cols * T, rows * T);
+        g.clip();
+        g.globalCompositeOperation = 'multiply';
+        g.imageSmoothingEnabled = true;
+        for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
+        g.restore();
+
+        rest = {grid, originX, originY, W, H, T, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters};
+    }
+
     // Shadows go on one layer as the light let through (white = lit),
     // multiplied together: where leafy shadows overlap the light passes both
     // (darker, but never past full shade, as opaque shadow is already 0).
@@ -727,6 +811,11 @@ Game.Renderer = (function() {
         const T = Game.config.TILE_SIZE;
         const W = Game.config.DUNGEON_PIXEL_WIDTH;
         const H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const rows = gridHeight(grid);
+        const cols = gridWidth(grid);
+        if (!restCurrent(grid, originX, originY, W, H, T, rows, cols)) {
+            buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols);
+        }
         if (!shadowCanvas) {
             shadowCanvas = document.createElement('canvas');
             shadowCtx = shadowCanvas.getContext('2d');
@@ -737,47 +826,54 @@ Game.Renderer = (function() {
         }
         const g = shadowCtx;
         g.save();
-        g.globalCompositeOperation = 'source-over';
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'copy';
+        g.drawImage(restCanvas, 0, 0);
 
-        const rows = gridHeight(grid);
-        const cols = gridWidth(grid);
-        g.beginPath();
-        g.rect(originX, originY, cols * T, rows * T);
-        g.clip();
-        g.globalCompositeOperation = 'multiply';
-        g.imageSmoothingEnabled = true;
-
-        const sprites = {};
-        for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
+        // A tree's canopy (and so most of its shadow) sways with the wind.
+        // The patches it covers at rest and swayed are redrawn from white,
+        // with every caster that reaches into them (1 px spare for smoothing).
+        const casters = rest.casters;
         const seconds = windSeconds();
-        const day = foliageDay();
-        for (let y = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++) {
-                const kind = grid[y][x].special;
-                const caster = SHADOW_CASTERS[kind];
-                if (!caster) continue;
-                const sprite = sprites[kind];
-                // A tree's canopy (and so most of its shadow) sways with the wind.
-                const sway = kind === 'tree' && Game.Wind
-                    ? Math.round(Game.Wind.lean(x, y, seconds) * Game.Wind.MAX_SHIFT * 0.8)
-                    : 0;
-                const baseX = originX + x * T + Math.round(T / 2);
-                const baseY = originY + y * T + Math.round(T * caster.groundY);
-                if (kind === 'tree') {
-                    // Cast from the sprite's own shape (summer, or its fall stage).
-                    const look = treeLook(grid, x, y, day);
-                    const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
-                    const shadow = treeShapes[name] ? treeShadow(name, light) : null;
-                    if (shadow) {
-                        if (shadow.lower) g.drawImage(shadow.lower.canvas, baseX + shadow.lower.left, baseY + shadow.lower.top, shadow.lower.width, shadow.lower.height);
-                        if (shadow.upper) g.drawImage(shadow.upper.canvas, baseX + shadow.upper.left + sway, baseY + shadow.upper.top, shadow.upper.width, shadow.upper.height);
-                        continue;
+        const shift = Game.Wind ? Game.Wind.MAX_SHIFT * 0.8 : 0;
+        const dirty = [];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const c of casters) {
+            c.sway = c.tx >= 0 && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
+            if (!c.sway) continue;
+            const x0 = Math.floor(c.x + Math.min(0, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
+            const x1 = Math.ceil(c.x + c.w + Math.max(0, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
+            dirty.push(x0, y0, x1, y1);
+            minX = Math.min(minX, x0); minY = Math.min(minY, y0);
+            maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
+        }
+        if (dirty.length) {
+            const redraw = [];
+            for (const c of casters) {
+                const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
+                const x1 = c.x + c.w + Math.max(0, c.sway) + 1, y1 = c.y + c.h + 1;
+                if (x1 <= minX || x0 >= maxX || y1 <= minY || y0 >= maxY) continue;
+                for (let i = 0; i < dirty.length; i += 4) {
+                    if (x1 > dirty[i] && x0 < dirty[i + 2] && y1 > dirty[i + 1] && y0 < dirty[i + 3]) {
+                        redraw.push(c);
+                        break;
                     }
                 }
-                g.drawImage(sprite.canvas, baseX + sprite.left + sway, baseY + sprite.top, sprite.width, sprite.height);
             }
+            const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
+            g.globalCompositeOperation = 'source-over';
+            g.beginPath();
+            g.rect(originX, originY, cols * T, rows * T);
+            g.clip();
+            if (!all) {
+                g.beginPath();
+                for (let i = 0; i < dirty.length; i += 4) g.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
+                g.clip();
+            }
+            g.fillStyle = '#fff';
+            g.fillRect(0, 0, W, H);
+            g.globalCompositeOperation = 'multiply';
+            g.imageSmoothingEnabled = true;
+            for (const c of all ? casters : redraw) g.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
         }
         g.restore();
 
@@ -1430,26 +1526,31 @@ Game.Renderer = (function() {
                 ctx.stroke();
             }
             // Snowflakes: soft white specks, brighter and bigger up close.
+            // Each fades with globalAlpha over one colour: a fresh rgba()
+            // string per flake (hundreds a frame) costs a colour parse each.
+            ctx.fillStyle = 'rgb(245, 248, 255)';
             for (const d of flakes) {
                 const p = Game.Rain.position(d);
-                ctx.fillStyle = `rgba(245, 248, 255, ${(0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d)})`;
+                ctx.globalAlpha = (0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d);
                 ctx.fillRect(Math.round(p.x), Math.round(p.y), d.size, d.size);
             }
             // Landings: ripple rings on water, a tiny crown of spray on land.
+            ctx.strokeStyle = 'rgb(210, 228, 248)';
+            ctx.fillStyle = 'rgb(214, 228, 244)';
+            ctx.lineWidth = 1;
             for (const s of Game.Rain.splashes) {
                 const t = s.age / s.life;
                 const fade = 1 - t;
                 if (s.water) {
                     const r = 1 + 5 * t * (0.6 + 0.4 * s.depth);
-                    ctx.strokeStyle = `rgba(210, 228, 248, ${0.5 * fade})`;
-                    ctx.lineWidth = 1;
+                    ctx.globalAlpha = 0.5 * fade;
                     ctx.beginPath();
                     ctx.ellipse(s.x, s.y, r, r * 0.55, 0, 0, Math.PI * 2);
                     ctx.stroke();
                 } else {
                     const spread = 1 + 3 * t;
                     const lift = Math.sin(Math.PI * t) * 2.5 * s.depth;
-                    ctx.fillStyle = `rgba(214, 228, 244, ${0.55 * fade * s.depth})`;
+                    ctx.globalAlpha = 0.55 * fade * s.depth;
                     ctx.fillRect(Math.round(s.x - spread), Math.round(s.y - lift), 1, 1);
                     ctx.fillRect(Math.round(s.x + spread), Math.round(s.y - lift), 1, 1);
                     if (t < 0.35) ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y), 2, 1);

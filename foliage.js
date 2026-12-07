@@ -146,10 +146,24 @@ Game.Foliage = (function() {
     function isLeap(year) {
         return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
     }
+    /**
+     * Day of the year of Aug 1 in the year of game day `day`. Asked for every
+     * tree, several times a frame, so the last answer is kept (it only
+     * changes when the day does).
+     */
+    let augDay = null, augDoy = 0;
+    function augustDoy(day) {
+        const whole = Math.floor(day);
+        if (whole !== augDay) {
+            augDay = whole;
+            augDoy = isLeap(Game.Astro.date(whole).year) ? 213 : 212;
+        }
+        return augDoy;
+    }
     /** Game day of Aug 1 in the year of game day `day`. */
     function august1(day) {
         const doy = Game.Climate.dayOfYear(day);
-        const aug = isLeap(Game.Astro.date(day).year) ? 213 : 212;
+        const aug = augustDoy(day);
         return day - doy + aug;
     }
 
@@ -256,7 +270,7 @@ Game.Foliage = (function() {
     function state(day, g) {
         const whole = Math.floor(day);
         const doy = Game.Climate.dayOfYear(whole);
-        const aug = isLeap(Game.Astro.date(whole).year) ? 213 : 212;
+        const aug = augustDoy(whole);
         if (doy >= LEAF_OUT && doy < aug) return SUMMER;
         if (doy < LEAF_OUT) {
             // Winter into spring: bare, or a marcescent oak's withered leaves.
@@ -308,7 +322,7 @@ Game.Foliage = (function() {
     function grassFade(day) {
         const whole = Math.floor(day);
         const doy = Game.Climate.dayOfYear(whole);
-        const aug = isLeap(Game.Astro.date(whole).year) ? 213 : 212;
+        const aug = augustDoy(whole);
         if (doy < GREEN_UP) return 1;
         if (doy < LEAF_OUT) return 1 - (doy - GREEN_UP) / (LEAF_OUT - GREEN_UP);
         if (doy < aug) return 0;
