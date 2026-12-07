@@ -1,0 +1,192 @@
+// The frame of the game: events, a fresh state, the screen stack, and how the modules and scripts fit together.
+const fs = require('fs');
+const path = require('path');
+const {browserScripts} = require('../scripts/manifest');
+const {run, assert, rootDir} = require('./harness');
+
+function testEventBusResetScopes() {
+    const result = run(`
+        let appCount = 0;
+        let sessionCount = 0;
+        Game.Events.on('smoke.scope', function() { appCount++; });
+        Game.Events.on('smoke.scope', function() { sessionCount++; }, {scope: 'session'});
+        Game.Events.emit('smoke.scope');
+        Game.resetAll();
+        Game.Events.emit('smoke.scope');
+        ({appCount, sessionCount});
+    `);
+
+    assert(result.appCount === 2, 'app event listeners should survive resetAll()');
+    assert(result.sessionCount === 1, 'session event listeners should be cleared by resetAll()');
+}
+
+function testStateResetsToFresh() {
+    const result = run(`
+        Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+        Game.Controller.initGame();
+        const held = Game.state;
+        Object.assign(Game.state, {playerGold: 99, goldMultiplier: 3, turnCount: 4, day: 5,
+            fishLog: {walleye: {caught: 1}}, stringer: {fish: [1], row: 0}, smokeStray: true});
+        Game.state.tackle.bait.worm = 0;
+        Game.Controller.initGame();
+        Game.Screens.open('inventory');
+        Game.Controller.initGame();
+        const afterInit = JSON.parse(JSON.stringify(Game.state));
+        const screensAfterInit = Game.Screens.list().join(',');
+        Game.state.playerGold = 7;
+        Game.resetAll();
+        const fresh = JSON.parse(JSON.stringify(Game.freshState()));
+        const screensAfterReset = Game.Screens.list().join(',');
+        Game.Controller.initGame();
+        ({afterInit, afterReset: JSON.parse(JSON.stringify(Game.state)), fresh, sameObject: held === Game.state,
+          screensAfterInit, screensAfterReset});
+    `);
+
+    assert(JSON.stringify(result.afterInit) === JSON.stringify(result.fresh), 'initGame() should leave the state exactly as freshState()');
+    assert(JSON.stringify(result.afterReset) === JSON.stringify(result.fresh), 'resetAll() should leave the state exactly as freshState()');
+    assert(result.screensAfterInit === 'game', 'initGame() should leave only the game screen open (got ' + result.screensAfterInit + ')');
+    assert(result.screensAfterReset === 'start', 'resetAll() should go back to the start screen (got ' + result.screensAfterReset + ')');
+    assert(result.fresh.tackle && result.fresh.tackle.bait.worm > 0, 'a fresh state should carry the starter tackle box');
+    assert(result.sameObject, 'resets should keep the same Game.state object');
+}
+
+function testSkyUpdatesWithoutRenderer() {
+    const result = run(`
+        Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+        Game.Controller.initGame();
+        Game.Weather.shown.lastSeconds = null;
+        Game.Wind.travel = null;
+        Game.Controller.update();
+        const out = {ticked: Game.Weather.shown.lastSeconds !== null, driven: Game.Wind.travel !== null,
+          drift: Number.isFinite(Game.Clouds.driftX) && Number.isFinite(Game.Clouds.driftY)};
+        Game.Wind.undrive();   // later tests expect the steady, undriven wind
+        out;
+    `);
+
+    assert(result.ticked, 'Controller.update() should ease the shown sky (Game.Weather.tick), not the renderer');
+    assert(result.driven, 'Controller.update() should drive the wind');
+    assert(result.drift, 'Controller.update() should keep the cloud drift finite');
+}
+
+function testScreenStack() {
+    const result = run(`(function() {
+            Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+            Game.Controller.initGame();
+            const S = Game.Screens;
+            const key = (k) => S.input(k, {key: k, code: k === ' ' ? 'Space' : k, preventDefault() {}});
+            const out = {base: S.list().join(',')};
+
+            // Keys go to the top screen: the game opens menus, each closes back to it.
+            key('i'); out.inventory = S.name();
+            key('Escape'); out.closedInventory = S.name();
+            key('Escape'); out.paused = S.name();
+            key('w'); out.pauseIgnoresMoves = S.name();
+            key('Escape'); out.resumed = S.name();
+            key('l'); out.log = S.name(); key('l');
+            out.baseStays = S.close() === false && S.is('game');
+
+            // The clock runs with the game on top, and stops under a menu.
+            Game.state.timeMinutes = 12 * 60;
+            Game.Weather.force = 0;
+            const t0 = Game.Clock.totalMinutes();
+            for (let i = 0; i < 8; i++) S.update(0.25, Date.now());   // a game minute a second, outdoors by day
+            out.gameTicks = Game.Clock.totalMinutes() > t0;
+            S.open('inventory');
+            const t1 = Game.Clock.totalMinutes();
+            for (let i = 0; i < 8; i++) S.update(0.25, Date.now());
+            out.menuHolds = Game.Clock.totalMinutes() === t1;
+            S.reset('game');
+            Game.Weather.force = null;
+
+            // Drawing: the base scene, then the top screen; one that shows what's below adds the screen under it.
+            const drawn = [];
+            const def = (name, extra) => S.define(name, Object.assign({render() { drawn.push(name); }}, extra));
+            def('tBase', {opaque: true}); def('tPanel'); def('tPanel2'); def('tOver', {showsBelow: true});
+            S.reset('tBase'); S.open('tPanel'); S.open('tPanel2'); S.open('tOver');
+            S.render(null);
+            out.drawn = drawn.join(',');
+            // Back is the screen underneath; show() replaces a screen of the same name on top.
+            S.close();
+            out.back = S.name();
+            S.show('tPanel2'); S.show('tPanel2');
+            out.shown = S.list().join(',');
+            // A refused screen doesn't open.
+            def('tNo', {create() { return false; }});
+            out.refused = S.open('tNo') === null && S.is('tPanel2');
+
+            // Sleep: input is held, and the screen closes itself when the sleep ends.
+            Game.Controller.initGame();
+            Game.Clock.startSleep(Date.now() - 60000, 'night');
+            S.open('sleep');
+            key('i'); out.sleepHoldsKeys = S.name();
+            S.update(0.1, Date.now());
+            out.wokeBack = S.name();
+
+            // Dying opens game over on top of whatever was open.
+            Game.Controller.initGame();
+            S.open('inventory');
+            const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
+            const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 0, 0);
+            hp.hp = 1;
+            const st = Game.ECS.getComponent(foe, 'stats'); if (st) { st.accuracy = 999; st.strength = 999; }
+            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Systems.Combat.handleAttack(foe, Game.world.playerEid);
+            out.died = hp.hp <= 0;
+            out.gameOver = S.list().join(',');
+            out.gameOverHeld = (key('i'), S.name());
+            Game.Controller.initGame();
+            return out;
+        })();
+    `);
+
+    assert(result.base === 'game', 'a new game should start with only the game screen');
+    assert(result.inventory === 'inventory' && result.closedInventory === 'game', 'I should open the inventory and Esc close it');
+    assert(result.paused === 'pause' && result.pauseIgnoresMoves === 'pause' && result.resumed === 'game', 'Esc should pause and resume: ' + JSON.stringify(result));
+    assert(result.log === 'log', 'L should open the catch log');
+    assert(result.baseStays, 'closing should never remove the base scene');
+    assert(result.gameTicks && result.menuHolds, 'the clock should run in the game and stop under a menu: ' + JSON.stringify(result));
+    assert(result.drawn === 'tBase,tPanel2,tOver', 'drawing should be the base, the top panel, then what shows over it (got ' + result.drawn + ')');
+    assert(result.back === 'tPanel2' && result.shown === 'tBase,tPanel,tPanel2' && result.refused, 'back, show() and refusals: ' + JSON.stringify(result));
+    assert(result.sleepHoldsKeys === 'sleep' && result.wokeBack === 'game', 'sleep should hold keys and close itself when over: ' + JSON.stringify(result));
+    assert(!result.died || (result.gameOver === 'game,inventory,gameOver' && result.gameOverHeld === 'gameOver'), 'dying should open game over on top: ' + JSON.stringify(result));
+}
+
+function testModulesKeepTheirNames() {
+    // items.js, camp.js and monsters.js keep their helpers to themselves:
+    // other files go through Game.Items, Game.Camp and Game.Monsters.
+    const names = ['ItemEffects', 'ItemHelpers', 'ItemRegistry', 'registerItem', 'itemDataFor',
+        'createItem', 'createItemFromData', 'spawnItemsAvoiding', 'dropLoot', 'pickupItemsAt',
+        'useInventoryItem', 'dropInventoryItem', 'campSiteAt', 'campHint', 'wakeUp',
+        'MonsterBehaviors', 'MonsterRegistry', 'MonsterHelpers', 'registerMonster',
+        'monsterDataFor', 'createMonsterFromData', 'spawnMonstersModular', 'processMonsterAI'];
+    const leaked = run(`${JSON.stringify(names)}.filter(name => typeof globalThis[name] !== 'undefined' || (() => { try { return eval(name) !== undefined; } catch (e) { return false; } })())`);
+    assert(leaked.length === 0, 'module helpers should not be globals: ' + leaked.join(', '));
+}
+
+function testRulesDontOpenScreens() {
+    // The game's rules report what happened (events, return values); the
+    // screens decide what to show. So the rules run without any screens.
+    const rules = ['systems.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'forest.js',
+        'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js'];
+    const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
+    assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
+}
+
+function testIndexScriptOrderMatchesManifest() {
+    const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+    const scriptSources = [...html.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map(match => match[1]);
+
+    assert(
+        JSON.stringify(scriptSources) === JSON.stringify(browserScripts),
+        'index.html script order should match scripts/manifest.js browserScripts'
+    );
+}
+
+module.exports = {
+    testEventBusResetScopes,
+    testStateResetsToFresh,
+    testSkyUpdatesWithoutRenderer,
+    testScreenStack,
+    testModulesKeepTheirNames,
+    testRulesDontOpenScreens,
+    testIndexScriptOrderMatchesManifest
+};

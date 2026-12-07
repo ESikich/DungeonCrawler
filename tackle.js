@@ -278,15 +278,18 @@ Game.Tackle = (function() {
         return out;
     }
 
-    /** Start gathering `id` (it plays out in real time: see updateGather). Returns whether it started. */
+    /**
+     * Start gathering `id`. It plays out in real time (see updateGather):
+     * returns the gathering in progress, which the 'gather' screen holds,
+     * or null when it can't be done here.
+     */
     function startGather(id) {
         const opt = gatherOptions().find(o => o.id === id);
         if (!opt || !opt.ok) {
             if (opt) addMessage("You can't " + opt.name.toLowerCase() + ' here: ' + opt.why + '.');
-            return false;
+            return null;
         }
-        Game.state.gather = {id, name: opt.name, minutes: opt.minutes, mean: opt.mean, done: 0, carry: 0};
-        return true;
+        return {id, name: opt.name, minutes: opt.minutes, mean: opt.mean, done: 0, carry: 0};
     }
 
     function poisson(mean, rng) {
@@ -296,11 +299,10 @@ Game.Tackle = (function() {
         return k;
     }
 
-    /** Finish gathering (or stop partway): what turned up, for the time spent. */
-    function finishGather(rng = Math.random) {
-        const g = Game.state.gather;
-        if (!g) return null;
-        Game.state.gather = null;
+    /** Finish gathering `g` (or stop partway): what turned up, for the time spent. Once only. */
+    function finishGather(g, rng = Math.random) {
+        if (!g || g.finished) return null;
+        g.finished = true;
         const share = g.done / g.minutes;
         const got = poisson(g.mean * share, rng);
         state().bait[g.id] = (state().bait[g.id] || 0) + got;
@@ -324,10 +326,9 @@ Game.Tackle = (function() {
         return 'jig';
     }
 
-    /** Run gathering for `seconds` of real time (the clock runs). Returns the result when it's done, else null. */
-    function updateGather(seconds) {
-        const g = Game.state.gather;
-        if (!g) return null;
+    /** Run gathering `g` for `seconds` of real time (the clock runs). Returns the result when it's done, else null. */
+    function updateGather(g, seconds) {
+        if (!g || g.finished) return null;
         g.carry += Math.max(0, seconds) * GATHER_MINUTES_PER_SECOND;
         const step = Math.min(Math.floor(g.carry), g.minutes - g.done);
         if (step > 0) {
@@ -335,7 +336,7 @@ Game.Tackle = (function() {
             g.done += step;
             g.carry -= step;
         }
-        return g.done >= g.minutes ? finishGather() : null;
+        return g.done >= g.minutes ? finishGather(g) : null;
     }
 
     // --- The tackle box screen ---
@@ -376,7 +377,11 @@ Game.Tackle = (function() {
         };
     }
 
-    /** Pick the row under the cursor: put that rig on, or start gathering. Returns 'rig', 'gather' or null. */
+    /**
+     * Pick the row under the cursor: put that rig on, or start gathering.
+     * Returns {rig: id}, {gather} (the gathering started: see startGather),
+     * or null when the row can't be picked.
+     */
     function choose() {
         const list = rows();
         const r = list[state().row || 0];
@@ -388,9 +393,10 @@ Game.Tackle = (function() {
         if (r.kind === 'rig') {
             state().rig = r.id;
             addMessage('You tie on: ' + r.name + '.');
-            return 'rig';
+            return {rig: r.id};
         }
-        return startGather(r.id) ? 'gather' : null;
+        const gather = startGather(r.id);
+        return gather ? {gather} : null;
     }
 
     function moveRow(d) {

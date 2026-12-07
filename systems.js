@@ -96,7 +96,7 @@ Game.Systems = (function() {
 
                 // Track stats
                 if (attackerId === Game.world.playerEid) {
-                    Game.state.playerAttackedThisTurn = true;
+                    Game.Systems.TurnProcessor.noteAttack();
                     Game.stats.totalDamageDealt += finalDamage;
                     Game.stats.timesAttacked++;
                 } else if (targetId === Game.world.playerEid) {
@@ -115,7 +115,6 @@ Game.Systems = (function() {
                         Game.stats.deathCause = 'Combat';
                         Game.stats.killedBy = attackerName;
                         Game.stats.endTime = Date.now();
-                        Game.Screens.open('gameOver');
                         addMessage('You have died! Press R to restart.');
                         Game.Events.emit('player.death', {
                             attackerId,
@@ -494,32 +493,57 @@ Game.Systems = (function() {
 
         // Turn Processing System
         TurnProcessor: {
+            // The turn under way: whether the player attacked (the monsters
+            // don't strike back on that turn), whether they changed area (the
+            // monsters there get no free hit on arrival), and their actions
+            // so far with a speed boost.
+            playerAttacked: false,
+            changedArea: false,
+            speedActions: 0,
+
+            /** The player attacked this turn. */
+            noteAttack() {
+                this.playerAttacked = true;
+            },
+
+            /** The player moved to another area (a dungeon floor, or back outside) this turn. */
+            noteAreaChange() {
+                this.changedArea = true;
+            },
+
+            /** A new game: no turn under way. */
+            reset() {
+                this.playerAttacked = false;
+                this.changedArea = false;
+                this.speedActions = 0;
+            },
+
             // One player action. With a speed boost the player acts twice
             // per turn: the first action returns true (the monsters wait),
             // the second runs the rest of the turn. Returns whether the
             // player gets another action before the monsters move.
             process() {
-                Game.state.playerAttackedThisTurn = false;
+                this.playerAttacked = false;
                 Game.Systems.Movement.process();
 
                 const st = Game.ECS.getComponent(Game.world.playerEid, 'status');
                 if (st && st.speedBoost > 0) {
-                    Game.state.speedActionCount = (Game.state.speedActionCount || 0) + 1;
+                    this.speedActions++;
                     this.updateVision();
-                    if (Game.state.speedActionCount < 2) return true;
+                    if (this.speedActions < 2) return true;
                 }
-                Game.state.speedActionCount = 0;
+                this.speedActions = 0;
 
                 Game.Monsters.processAI();
                 Game.Systems.Movement.process();
                 this.updateVision();
 
-                if (!Game.state.playerAttackedThisTurn && !Game.state.justDescended) {
+                if (!this.playerAttacked && !this.changedArea) {
                     Game.Systems.Combat.processEnemyAttacks();
                 }
 
                 Game.Systems.StatusEffects.update();
-                Game.state.justDescended = false;
+                this.changedArea = false;
                 Game.state.turnCount++;
                 Game.Clock.advance();
                 if (Game.Weather) Game.Weather.afterTurn();

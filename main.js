@@ -164,6 +164,7 @@ Game.Controller = (function() {
         initGame() {
             ecs.reset();
             Game.resetRun();
+            systems.TurnProcessor.reset();
             if (Game.Weather) Game.Weather.reset();
             Game.Screens.reset('game');
 

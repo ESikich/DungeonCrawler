@@ -51,7 +51,6 @@ Game.Camp = (function() {
         const hp = Game.ECS.getComponent(playerEid, 'health');
         Game.state.sleep.missingHp = hp ? Math.max(0, hp.maxHp - hp.hp) : 0;
         Game.state.sleep.healed = 0;
-        Game.Screens.open('sleep');
         addMessage(night ? 'You roll out your bedroll and snuggle in...'
             : 'You curl up under the tree and wait for the storm to pass...');
         Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});

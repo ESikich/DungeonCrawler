@@ -58,8 +58,8 @@ Game.Areas = {
         const t = Game.world.grid[y][x];
         if (!t) return;
         if (t.special === 'dungeonEntrance' && Game.state.area === 'overworld') this.enterDungeon();
-        if (t.glyph === '>') this.nextLevel();
-        if (t.glyph === '<') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
+        if (t.special === 'downStairs') this.nextLevel();
+        if (t.special === 'dungeonExit') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
     },
 
     cloneValue(value) {
@@ -192,7 +192,7 @@ Game.Areas = {
     findDownStairs() {
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].glyph === '>') {
+                if (Game.world.grid[y][x].special === 'downStairs') {
                     return {x: x, y: y};
                 }
             }
@@ -203,7 +203,7 @@ Game.Areas = {
     removeDownStairs() {
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].glyph === '>') {
+                if (Game.world.grid[y][x].special === 'downStairs') {
                     Game.world.grid[y][x] = Tile.floor();
                 }
             }
@@ -432,7 +432,7 @@ Game.Areas = {
 
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (arrivalMode === 'upStairs' && Game.world.grid[y][x].glyph === '<') {
+                if (arrivalMode === 'upStairs' && Game.world.grid[y][x].special === 'dungeonExit') {
                     p.x = x;
                     p.y = y;
                     return;
@@ -447,7 +447,7 @@ Game.Areas = {
         this.clearNonPlayerEntities();
         Game.state.floor = targetFloor;
         Game.state.area = 'dungeon';
-        Game.state.justDescended = true;
+        Game.Systems.TurnProcessor.noteAreaChange();
 
         if (this.restoreDungeonLevel(targetFloor)) {
             this.setPlayerArrival(arrivalMode);
@@ -485,7 +485,7 @@ Game.Areas = {
         this.clearNonPlayerEntities();
         Game.state.floor = 0;
         Game.state.area = 'overworld';
-        Game.state.justDescended = true;
+        Game.Systems.TurnProcessor.noteAreaChange();
         Game.world.overworldTransition = null;
 
         const activeDungeon = this.getActiveDungeon();

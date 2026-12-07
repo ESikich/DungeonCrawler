@@ -1,0 +1,364 @@
+/** =========================
+ *  Item catalog: every item in the game, by id, registered with
+ *  Game.Items.register. How items work (effects, the helpers used here,
+ *  spawning and pickup) is items.js.
+ *  ========================= */
+
+(function() {
+    'use strict';
+
+    const ItemHelpers = Game.Items.helpers;
+
+    const catalog = {
+        // === POTIONS ===
+        'potion': ItemHelpers.healingPotion('Healing Potion', 25, 'purple', 'common'),
+        'minorHeal': ItemHelpers.healingPotion('Minor Healing Potion', 15, 'pink', 'common'),
+        'megaHeal': ItemHelpers.healingPotion('Greater Healing Potion', 50, 'red', 'rare'),
+        'speed': ItemHelpers.definePotion({
+            name: 'Speed Potion',
+            color: 'cyan',
+            rarity: 'rare',
+            desc: 'Move faster - enemies act less frequently for 15 turns.',
+            effect: 'tempBoost',
+            boostType: 'speed',
+            bonus: 3,
+            turns: 15
+        }),
+        'ironSkin': ItemHelpers.definePotion({
+            name: 'Iron Skin Potion',
+            color: 'gray',
+            rarity: 'rare',
+            desc: 'Reduce incoming damage for 10 turns.',
+            effect: 'tempBoost',
+            boostType: 'damageReduction',
+            reduction: 0.35,
+            turns: 10
+        }),
+        'fleetfoot': ItemHelpers.definePotion({
+            name: 'Fleetfoot Potion',
+            color: 'white',
+            rarity: 'rare',
+            desc: 'Move faster for 8 turns.',
+            effect: 'tempBoost',
+            boostType: 'speed',
+            bonus: 4,
+            turns: 8
+        }),
+        'clarity': ItemHelpers.definePotion({
+            name: 'Clarity Potion',
+            color: 'blue',
+            rarity: 'rare',
+            desc: '+2 ACC and +2 EVA for 18 turns.',
+            effect: 'tempBoost',
+            boostType: 'clarity',
+            accuracyBonus: 2,
+            evasionBonus: 2,
+            turns: 18
+        }),
+        'antidote': ItemHelpers.definePotion({
+            name: 'Antidote Potion',
+            color: 'green',
+            rarity: 'common',
+            desc: 'Cleanses harmful status effects.',
+            effect: 'utility',
+            utilityType: 'antidote'
+        }),
+        'mending': ItemHelpers.definePotion({
+            name: 'Mending Potion',
+            color: 'pink',
+            rarity: 'rare',
+            desc: 'Regain 3 HP per turn for 8 turns.',
+            effect: 'tempBoost',
+            boostType: 'regen',
+            regenAmount: 3,
+            bonus: 3,
+            turns: 8
+        }),
+
+        // === ELIXIRS ===
+        'strength': ItemHelpers.defineElixir({
+            name: 'Strength Elixir',
+            desc: '+5 STR for 20 turns.',
+            effect: 'tempBoost',
+            boostType: 'strength',
+            bonus: 5,
+            turns: 20
+        }),
+        'berserkerRage': ItemHelpers.defineElixir({
+            name: 'Berserker Rage',
+            color: 'darkred',
+            desc: '+8 STR for 12 turns.',
+            effect: 'tempBoost',
+            boostType: 'strength',
+            bonus: 8,
+            turns: 12
+        }),
+        'focusElixir': ItemHelpers.defineElixir({
+            name: 'Elixir of Focus',
+            color: 'blue',
+            desc: '+3 ACC for 20 turns.',
+            effect: 'tempBoost',
+            boostType: 'accuracy',
+            bonus: 3,
+            turns: 20
+        }),
+        'graceElixir': ItemHelpers.defineElixir({
+            name: 'Elixir of Grace',
+            color: 'cyan',
+            desc: '+3 EVA and +1 AGI for 20 turns.',
+            effect: 'tempBoost',
+            boostType: 'evasion',
+            bonus: 3,
+            agilityBonus: 1,
+            turns: 20
+        }),
+        'titanElixir': ItemHelpers.defineElixir({
+            name: 'Titan Elixir',
+            color: 'red',
+            rarity: 'epic',
+            desc: '+10 STR for 8 turns.',
+            effect: 'tempBoost',
+            boostType: 'strength',
+            bonus: 10,
+            turns: 8
+        }),
+        'guardianElixir': ItemHelpers.defineElixir({
+            name: 'Guardian Elixir',
+            color: 'green',
+            rarity: 'rare',
+            desc: '+20 max HP for 16 turns.',
+            effect: 'tempBoost',
+            boostType: 'maxHealth',
+            bonus: 20,
+            turns: 16
+        }),
+        'glassFury': ItemHelpers.defineElixir({
+            name: 'Glass Fury Elixir',
+            color: 'purple',
+            rarity: 'epic',
+            desc: '+12 STR but -3 EVA for 10 turns.',
+            effect: 'tempBoost',
+            boostType: 'glassFury',
+            bonus: 12,
+            evasionPenalty: 3,
+            turns: 10
+        }),
+
+        // === SCROLLS ===
+        'scroll': ItemHelpers.defineScroll({
+            name: 'Scroll of Light',
+            desc: 'Boost vision radius temporarily.',
+            effect: 'tempBoost',
+            boostType: 'light',
+            bonus: 3,
+            turns: 20
+        }),
+        'scrollGreaterLight': ItemHelpers.defineScroll({
+            name: 'Scroll of Greater Light',
+            color: 'gold',
+            rarity: 'rare',
+            desc: 'Greatly boost vision radius temporarily.',
+            effect: 'tempBoost',
+            boostType: 'light',
+            bonus: 5,
+            turns: 25
+        }),
+        'scrollHaste': ItemHelpers.defineScroll({
+            name: 'Scroll of Haste',
+            color: 'cyan',
+            rarity: 'rare',
+            desc: 'Move much faster for 10 turns.',
+            effect: 'tempBoost',
+            boostType: 'speed',
+            bonus: 3,
+            turns: 10
+        }),
+        'scrollMapping': ItemHelpers.defineScroll({
+            name: 'Scroll of Mapping',
+            color: 'white',
+            rarity: 'rare',
+            desc: 'Reveal the current floor layout.',
+            effect: 'utility',
+            utilityType: 'mapping'
+        }),
+        'scrollDetection': ItemHelpers.defineScroll({
+            name: 'Scroll of Detection',
+            color: 'orange',
+            rarity: 'rare',
+            desc: 'Sense nearby foes and items.',
+            effect: 'utility',
+            utilityType: 'detection',
+            radius: 8
+        }),
+        'scrollBlink': ItemHelpers.defineScroll({
+            name: 'Scroll of Blink',
+            color: 'purple',
+            rarity: 'rare',
+            desc: 'Teleport a short distance.',
+            effect: 'utility',
+            utilityType: 'blink',
+            radius: 6
+        }),
+        'scrollSilence': ItemHelpers.defineScroll({
+            name: 'Scroll of Silence',
+            color: 'gray',
+            rarity: 'rare',
+            desc: 'Quiet nearby foes for 8 turns.',
+            effect: 'utility',
+            utilityType: 'silence',
+            radius: 5,
+            turns: 8
+        }),
+        'scrollWarding': ItemHelpers.defineScroll({
+            name: 'Scroll of Warding',
+            color: 'gold',
+            rarity: 'epic',
+            desc: 'Push adjacent foes back and block attacks briefly.',
+            effect: 'utility',
+            utilityType: 'warding',
+            radius: 1,
+            turns: 5
+        }),
+
+        // === RELICS ===
+        'vitality': ItemHelpers.permanentUpgrade('Vitality Relic', 'health', 15, 'o', 'green', 'epic'),
+        'vision': ItemHelpers.permanentUpgrade('Vision Orb', 'vision', 1, 'o', 'blue', 'epic'),
+        'powerStone': ItemHelpers.permanentUpgrade('Power Stone', 'strength', 2, '*', 'red', 'epic'),
+        'eyeOfTruth': ItemHelpers.permanentUpgrade('Eye of Truth', 'vision', 2, 'E', 'silver', 'epic'),
+        'heartRelic': ItemHelpers.permanentUpgrade('Heart Relic', 'health', 25, 'o', 'pink', 'epic'),
+        'lensRelic': ItemHelpers.permanentUpgrade('Lens Relic', 'vision', 2, 'o', 'cyan', 'epic'),
+        'bladeRelic': ItemHelpers.permanentUpgrade('Blade Relic', 'strength', 3, '/', 'red', 'epic'),
+        'featherRelic': ItemHelpers.permanentUpgrade('Feather Relic', 'agility', 2, 'o', 'white', 'epic'),
+        'coinRelic': ItemHelpers.defineRelic({
+            name: 'Coin Relic',
+            glyph: '$',
+            color: 'gold',
+            desc: 'Permanently increases gold pickups by 25%.',
+            boostType: 'goldBonus',
+            bonus: 0.25
+        }),
+        'scholarRelic': ItemHelpers.defineRelic({
+            name: 'Scholar Relic',
+            glyph: 'o',
+            color: 'blue',
+            desc: 'Permanently increases XP gained by 25%.',
+            boostType: 'xpBonus',
+            bonus: 0.25
+        }),
+
+        // === EXPLOSIVES ===
+        'bomb': ItemHelpers.explosive('Bomb', 18, 1, 'red', 'common'),
+        'bigBomb': ItemHelpers.explosive('Greater Bomb', 25, 2, 'orange', 'rare'),
+
+        // === GEAR (kept after use) ===
+        'bedroll': {
+            kind: 'gear',
+            name: 'Bedroll',
+            glyph: '=',
+            color: 'green',
+            sprite: 'bedroll',
+            rarity: 'common',
+            desc: 'Sleep safely through the night, or rest until a storm passes.',
+            // A general welcome only: the rules (where you can camp, when it
+            // works) are learned from the messages when you try to use it.
+            notice: {
+                title: 'You found a Bedroll!',
+                lines: [
+                    'Nighttime is dangerous out here, and',
+                    'storms can be rough too.',
+                    '',
+                    'Your bedroll can help! Use it to sleep',
+                    'safely through the night, or to rest',
+                    'until a storm passes.',
+                    '',
+                    'Not every place is a good spot.',
+                    'Try it out and see!',
+                    '',
+                    'Press I to open your bag, pick the',
+                    'bedroll, and press Enter.'
+                ]
+            },
+            effect: 'sleep',
+            reusable: true
+        },
+        // Left on the shore near the player during their first night's sleep
+        // (see deliverFishingPole).
+        'fishingPole': {
+            kind: 'gear',
+            name: 'Fishing Pole',
+            glyph: '/',
+            color: 'brown',
+            sprite: 'fishing_pole',
+            rarity: 'common',
+            desc: 'A simple pole and line, left on the shore overnight.',
+            notice: {
+                title: 'You found a Fishing Pole!',
+                lines: [
+                    'Someone left it on the shore',
+                    'while you were sleeping.',
+                    '',
+                    'Stand next to water and use it',
+                    'to head down to the shore. Use it',
+                    'again there to cast: pick a spot',
+                    'in the water up to 4 steps away.'
+                ]
+            },
+            effect: 'fish',
+            reusable: true
+        },
+        // Left beside the fishing pole: rigs, lures and live bait (see Game.Tackle).
+        'tackleBox': {
+            kind: 'gear',
+            name: 'Tackle Box',
+            glyph: '=',
+            color: 'green',
+            rarity: 'common',
+            desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. Use it to change rigs or gather bait.',
+            notice: {
+                title: 'You found a Tackle Box!',
+                lines: [
+                    'Bobbers, sinkers and hooks, two jigs,',
+                    'a spinner, and a few worms.',
+                    '',
+                    'Use it to pick how you fish: a bobber,',
+                    'a bottom rig, a jig, or casting lures.',
+                    'Different fish want different things.',
+                    '',
+                    'Live bait runs out. Use the box to dig',
+                    'worms in grass, or net minnows and find',
+                    'leeches in the shallows. Lures can snag.',
+                    '',
+                    'While casting, press T to open it.'
+                ]
+            },
+            effect: 'tackle',
+            reusable: true
+        },
+        // Lures go straight into the tackle box when picked up.
+        'lureSpoon': {
+            kind: 'lure', lure: 'spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
+            desc: 'A wobbling metal spoon. Pike, lake trout and salmon love it.'
+        },
+        'lureCrankbait': {
+            kind: 'lure', lure: 'crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
+            desc: 'A diving plug that wiggles like a baitfish.'
+        },
+        'lureTopwater': {
+            kind: 'lure', lure: 'topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
+            desc: 'A surface lure for calm, warm evenings.'
+        },
+        'lureSpinner': {
+            kind: 'lure', lure: 'spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare',
+            desc: 'A flashing inline spinner.'
+        },
+        'lureJig': {
+            kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare',
+            desc: 'A weighted jig head.'
+        },
+
+        // === SPECIAL ===
+        'gold': ItemHelpers.defineGold()
+    };
+
+    for (const id of Object.keys(catalog)) Game.Items.register(id, catalog[id]);
+})();

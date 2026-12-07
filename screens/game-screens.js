@@ -233,6 +233,9 @@
 
     // --- A notice: a popup explaining something new (e.g. an item when first found) ---
 
+    // An item that explains itself, found for the first time (see Game.Items).
+    Game.Events.on('item.notice', e => Screens.open('notice', {pages: e.pages, sprite: e.sprite}));
+
     Screens.define('notice', {
         showsBelow: true,
         // pages: [{title, lines}], page: the one shown, sprite: picture by the title
@@ -260,6 +263,9 @@
     });
 
     // --- Asleep on the bedroll (Game.state.sleep; see Game.Clock.startSleep) ---
+
+    // Bedded down (see Game.Camp.useBedroll).
+    Game.Events.on('player.sleepStarted', () => Screens.open('sleep'));
 
     Screens.define('sleep', {
         showsBelow: true,
@@ -308,6 +314,8 @@
     });
 
     // --- Game over ---
+
+    Game.Events.on('player.death', () => Screens.open('gameOver'));
 
     Screens.define('gameOver', {
         showsBelow: true,

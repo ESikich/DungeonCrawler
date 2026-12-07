@@ -1,9 +1,10 @@
 /** =========================
  *  Fishing screens: aiming a cast, the cast playing out, the catch, the
  *  stringer and cleaning, the tackle box and gathering bait, and the catch
- *  log. See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle,
- *  which open and close the screens that follow from what happens (a cast
- *  going out, a fish landed).
+ *  log. See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
+ *  Each screen holds what it's showing (the tile aimed at, the cast out, the
+ *  fish landed, the cleaning or gathering under way), passes it to the
+ *  fishing functions, and opens the next screen from what they return.
  *  ========================= */
 
 (function() {
@@ -19,9 +20,17 @@
         canvas = context.canvas;
     }
 
-    // --- Aiming a cast (Game.state.cast: the tile aimed at) ---
+    // --- Aiming a cast (target: the tile aimed at) ---
+
+    // The fishing pole, used at the shore (see Game.Items), starts aiming.
+    Game.Events.on('fishing.aimStarted', e => Screens.open('cast', {target: e.target}));
 
     Screens.define('cast', {
+        create(args) {
+            if (!args.target) return false;
+            this.target = {x: args.target.x, y: args.target.y};
+        },
+
         input(key, e) {
             e.preventDefault();
             const step = Keys.direction(key);
@@ -33,7 +42,7 @@
 
         /** Move the aim a tile, within range of the player. */
         moveAim(dx, dy) {
-            const c = Game.state.cast;
+            const c = this.target;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             if (!c || !p) return;
             const x = c.x + dx, y = c.y + dy;
@@ -44,11 +53,11 @@
 
         /** Cast: it plays out in real time on the 'fishing' screen (the wait, the bite, reeling in). */
         confirm() {
-            const c = Game.state.cast;
-            if (!c) return;
-            const result = Game.Fishing.startCast(c.x, c.y);
-            if (!result.ok && result.reason === 'land') addMessage('Cast into the water!');
-            else if (!result.ok && result.reason === 'thunder') this.cancel();
+            const c = this.target;
+            const run = Game.Fishing.startCast(c.x, c.y);
+            if (run.ok) Screens.open('fishing', {run, target: c});
+            else if (run.reason === 'land') addMessage('Cast into the water!');
+            else if (run.reason === 'thunder') this.cancel();
         },
 
         /** Put the pole away: with fish on the stringer, first decide which to clean and which to let go. */
@@ -58,68 +67,90 @@
                 Screens.open('stringer');
                 return;
             }
-            Game.state.cast = null;
             Screens.close(this);
         },
 
         render(context) {
-            if (!Game.state.cast) return;
             bind(context);
-            renderCastOverlay(Game.state.cast, Game.world.playerEid);
+            renderCastOverlay(this.target, Game.world.playerEid);
         }
     });
 
-    // --- A cast out (Game.state.fishing; see Game.Fishing.startCast) ---
+    // --- A cast out (run: the cast in progress, from Game.Fishing.startCast) ---
 
     Screens.define('fishing', {
+        create(args) {
+            if (!args.run) return false;
+            this.run = args.run;
+            this.target = args.target;
+        },
+
         // The clock runs while waiting and reeling in.
         update(dt) {
-            Game.Fishing.updateFishing(dt);
+            Game.Fishing.updateFishing(this.run, dt);
+            this.closeIfDone();
         },
 
         // Strike at a bite, or reel in before one.
         input(key, e) {
             e.preventDefault();
-            if (Keys.isConfirm(key, e)) Game.Fishing.setHook();
-            else if (key === 'Escape') Game.Fishing.reelIn();
+            if (Keys.isConfirm(key, e)) Game.Fishing.setHook(this.run);
+            else if (key === 'Escape') Game.Fishing.reelIn(this.run);
+            this.closeIfDone();
         },
 
         // A click sets the hook, as Space does.
         click(e) {
             e.preventDefault();
-            Game.Fishing.setHook();
+            Game.Fishing.setHook(this.run);
+            this.closeIfDone();
+        },
+
+        /** When the cast is over: back to aiming, or on to the fish landed. */
+        closeIfDone() {
+            if (this.run.phase !== 'done' || !Screens.close(this)) return;
+            const landed = this.run.result && this.run.result.catch;
+            if (landed) Screens.open('catch', {catch: landed});
         },
 
         render(context) {
-            const f = Game.state.fishing, cast = Game.state.cast;
-            if (!f || !cast) return;
             bind(context);
-            renderFishingOverlay(f, cast, Game.world.playerEid);
+            renderFishingOverlay(this.run, this.target, Game.world.playerEid);
         }
     });
 
-    // --- A fish landed (Game.state.catch): the field guide page for a new kind, then keep or let go ---
+    // --- A fish landed (catch: the choice waiting, see Game.Fishing.decide): the field guide page for a new kind, then keep or let go ---
 
     Screens.define('catch', {
+        create(args) {
+            if (!args.catch) return false;
+            this.catch = args.catch;
+        },
+
         input(key, e) {
             e.preventDefault();
-            const c = Game.state.catch;
-            if (!c) { Screens.close(this); return; }
+            const c = this.catch;
             if (c.page === 'guide') {
                 if (Keys.isConfirm(key, e) || key === 'Escape' || key === 'ArrowRight') c.page = 'choice';
                 return;
             }
-            if (Keys.is(key, 'k')) Game.Fishing.decide(true);
-            else if (Keys.is(key, 'r')) Game.Fishing.decide(false);
+            if (Keys.is(key, 'k')) this.decide(true);
+            else if (Keys.is(key, 'r')) this.decide(false);
             else if (Keys.direction(key)) {
                 if (!c.mustRelease) c.choice = c.choice === 'keep' ? 'release' : 'keep';
-            } else if (Keys.isConfirm(key, e)) Game.Fishing.decide(c.choice === 'keep');
+            } else if (Keys.isConfirm(key, e)) this.decide(c.choice === 'keep');
+        },
+
+        /** Keep it or let it go, then back to aiming. Returns Game.Fishing.decide's result. */
+        decide(keep) {
+            const result = Game.Fishing.decide(this.catch, keep);
+            Screens.close(this);
+            return result;
         },
 
         render(context) {
-            if (!Game.state.catch) return;
             bind(context);
-            renderCatchOverlay(Game.Fishing.catchCard(Game.state.catch));
+            renderCatchOverlay(Game.Fishing.catchCard(this.catch));
         }
     });
 
@@ -149,11 +180,11 @@
 
         /** Done choosing: cleaning plays out over time, or with nothing to clean, the pole goes away now. */
         done() {
-            if (Game.Fishing.startCleaning()) {
-                Screens.swap('cleaning');
+            const cleaning = Game.Fishing.startCleaning();
+            if (cleaning) {
+                Screens.swap('cleaning', {cleaning});
                 return;
             }
-            Game.state.cast = null;
             Screens.close(this);
             Screens.close('cast');
         },
@@ -165,12 +196,16 @@
         }
     });
 
-    // --- Cleaning fish (Game.state.cleaning): the clock runs with it, a fish at a time ---
+    // --- Cleaning fish (cleaning: from Game.Fishing.startCleaning): the clock runs with it, a fish at a time ---
 
     Screens.define('cleaning', {
+        create(args) {
+            if (!args.cleaning) return false;
+            this.cleaning = args.cleaning;
+        },
+
         update(dt) {
-            if (Game.Fishing.updateCleaning(dt) === 'done') {
-                Game.state.cast = null;
+            if (Game.Fishing.updateCleaning(this.cleaning, dt) === 'done') {
                 Screens.close(this);
                 Screens.close('cast');
             }
@@ -183,17 +218,19 @@
 
         /** Stop partway: back to the stringer, to finish or let the rest go. */
         stop() {
-            Game.Fishing.stopCleaning();
             Screens.swap('stringer');
         },
 
         render(context) {
             bind(context);
-            renderCleaningOverlay(Game.Fishing.cleaningNow(), Game.Fishing.stringerFish().length, Game.state.cleaning);
+            renderCleaningOverlay(Game.Fishing.cleaningNow(this.cleaning), Game.Fishing.stringerFish().length, this.cleaning);
         }
     });
 
     // --- The tackle box: pick a rig, or gather bait ---
+
+    // The tackle box, used from the inventory (see Game.Items).
+    Game.Events.on('tackle.opened', () => Screens.open('tackle'));
 
     Screens.define('tackle', {
         input(key, e) {
@@ -201,9 +238,9 @@
             const step = Keys.direction(key);
             if (step && step[1] !== 0) Game.Tackle.moveRow(step[1]);
             else if (Keys.isConfirm(key, e)) {
-                const done = Game.Tackle.choose();
-                if (done === 'gather') Screens.open('gather');
-                else if (done === 'rig') Screens.close(this);
+                const picked = Game.Tackle.choose();
+                if (picked && picked.gather) Screens.open('gather', {gather: picked.gather});
+                else if (picked && picked.rig) Screens.close(this);
             } else if (key === 'Escape' || Keys.is(key, 't')) Screens.close(this);
         },
 
@@ -213,25 +250,29 @@
         }
     });
 
-    // --- Gathering bait (Game.state.gather): the clock runs with it; then back to the tackle box ---
+    // --- Gathering bait (gather: from Game.Tackle.startGather): the clock runs with it; then back to the tackle box ---
 
     Screens.define('gather', {
+        create(args) {
+            if (!args.gather) return false;
+            this.gather = args.gather;
+        },
+
         update(dt) {
-            if (Game.Tackle.updateGather(dt)) Screens.close(this);
+            if (Game.Tackle.updateGather(this.gather, dt)) Screens.close(this);
         },
 
         input(key, e) {
             e.preventDefault();
             if (key === 'Escape') {   // stop early: keep what's found
-                Game.Tackle.finishGather();
+                Game.Tackle.finishGather(this.gather);
                 Screens.close(this);
             }
         },
 
         render(context) {
-            if (!Game.state.gather) return;
             bind(context);
-            renderGatherOverlay(Game.state.gather);
+            renderGatherOverlay(this.gather);
         }
     });
 

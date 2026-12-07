@@ -29,23 +29,15 @@ const Game = {
             day: 0,
             floor: 0,
             playerGold: 0,
-            playerAttackedThisTurn: false,
-            justDescended: false,
             area: 'overworld',
-            speedActionCount: 0,
             goldMultiplier: 1,
             xpMultiplier: 1,
             sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep
             noticesSeen: {},  // item names whose notice has been shown this game
             sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
             fishingPoleGiven: false, // left on the shore during the first night's sleep
-            cast: null,             // the tile a fishing cast is aimed at, while the pole is out (screen 'cast'), {x, y}
-            catch: null,            // the fish just landed (screen 'catch'), to keep or let go (see Game.Fishing.decide)
             stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
-            fishing: null,          // a cast playing out (screen 'fishing') (wait, bite, reel; see Game.Fishing.startCast)
-            cleaning: null,         // cleaning the stringer's fish over time (screen 'cleaning'), {carry, cleaned, minutes}
             tackle: Game.Tackle ? Game.Tackle.fresh() : null, // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
-            gather: null,           // gathering live bait over time (screen 'gather')
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
             fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)

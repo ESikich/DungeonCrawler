@@ -1,3 +1,6 @@
+// The game's scripts, in load order (index.html must match: see the
+// smoke test). The game is plain scripts sharing the Game namespace, so a
+// file can only use what loads before it.
 const browserScripts = [
     'globals.js',
     'profiler.js',
@@ -13,6 +16,7 @@ const browserScripts = [
     'overworld-gen.js',
     'dungeon-gen.js',
     'items.js',
+    'item-catalog.js',
     'camp.js',
     'monsters.js',
     'systems.js',
@@ -21,6 +25,7 @@ const browserScripts = [
     'fishing-rules.js',
     'tackle.js',
     'fishing.js',
+    'fishing-catch.js',
     'forest.js',
     'foliage.js',
     'foliage-art.js',
@@ -38,37 +43,20 @@ const browserScripts = [
     'tv-noise.js'
 ];
 
-const smokeScripts = [
-    'globals.js',
-    'profiler.js',
-    'utils.js',
-    'clock.js',
-    'ambience.js',
-    'astro.js',
-    'climate.js',
-    'weather.js',
-    'ecs.js',
-    'messages.js',
-    'tiles.js',
-    'overworld-gen.js',
-    'dungeon-gen.js',
-    'items.js',
-    'camp.js',
-    'monsters.js',
-    'systems.js',
-    'areas.js',
-    'water-features.js',
-    'fishing-rules.js',
-    'tackle.js',
-    'fishing.js',
-    'forest.js',
-    'foliage.js',
-    'main.js',
-    'screens/screens.js',
-    'screens/draw.js',
-    'screens/game-screens.js',
-    'screens/fishing-screens.js'
-];
+// What only draws, or needs a real page (canvas, WebGL, the DOM): left out
+// when the game runs headless in Node, for the tests and the simulations.
+const browserOnly = new Set([
+    'foliage-art.js',
+    'hud.js',
+    'renderer.js',
+    'visual-effects.js',
+    'visual-integration.js',
+    'devpanel.js',
+    'crt-shader.js',
+    'tv-noise.js'
+]);
+
+const smokeScripts = browserScripts.filter(file => !browserOnly.has(file));
 
 module.exports = {
     browserScripts,
