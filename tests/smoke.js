@@ -70,6 +70,29 @@ function testEventBusResetScopes() {
     assert(result.sessionCount === 1, 'session event listeners should be cleared by resetAll()');
 }
 
+function testStateResetsToFresh() {
+    const result = run(`
+        Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+        Game.Controller.initGame();
+        const held = Game.state;
+        Object.assign(Game.state, {playerGold: 99, goldMultiplier: 3, invSelIndex: 4, day: 5,
+            fishLog: {walleye: {caught: 1}}, stringer: {fish: [1], row: 0}, smokeStray: true});
+        Game.state.tackle.bait.worm = 0;
+        Game.Controller.initGame();
+        const afterInit = JSON.parse(JSON.stringify(Game.state));
+        Game.state.playerGold = 7;
+        Game.resetAll();
+        const fresh = JSON.parse(JSON.stringify(Game.freshState()));
+        ({afterInit, afterReset: JSON.parse(JSON.stringify(Game.state)), fresh, sameObject: held === Game.state});
+    `);
+
+    const expected = Object.assign({}, result.fresh, {current: 'playing'});
+    assert(JSON.stringify(result.afterInit) === JSON.stringify(expected), 'initGame() should leave the state exactly as freshState(), playing');
+    assert(JSON.stringify(result.afterReset) === JSON.stringify(result.fresh), 'resetAll() should leave the state exactly as freshState()');
+    assert(result.fresh.tackle && result.fresh.tackle.bait.worm > 0, 'a fresh state should carry the starter tackle box');
+    assert(result.sameObject, 'resets should keep the same Game.state object');
+}
+
 function testNamespaceAliases() {
     const result = run(`
         ({
@@ -3342,6 +3365,7 @@ function testFishingRules() {
 
 testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
+testStateResetsToFresh();
 testNamespaceAliases();
 initializeSession();
 testGeneratedDungeon();

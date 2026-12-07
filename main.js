@@ -387,33 +387,8 @@ Game.Controller = (function() {
             ecs.reset();
             Game.world.reset();
             if (Game.Weather) Game.Weather.reset();
+            Game.resetState();
             Game.state.current = 'playing';
-            Game.state.uiMode = 'game';
-            Game.state.turnCount = 0;
-            Game.state.timeMinutes = 8 * 60;
-            Game.state.day = 0;
-            Game.state.sleep = null;
-            Game.state.notice = null;
-            Game.state.noticesSeen = {};
-            Game.state.invNotice = null;
-            Game.state.sunsetWarnedDay = null;
-            Game.state.fishingPoleGiven = false;
-            Game.state.cast = null;
-            Game.state.fishLog = {};
-            Game.state.fishingPressure = {};
-            Game.state.fishKept = null;
-            Game.state.stringer = null;
-            Game.state.cleaning = null;
-            Game.state.fishing = null;
-            Game.state.tackle = Game.Tackle ? Game.Tackle.fresh() : null;
-            Game.state.gather = null;
-            Game.state.catch = null;
-            Game.state.gameOver = false;
-            Game.state.floor = 0;
-            Game.state.justDescended = false;
-            Game.state.area = 'overworld';
-            Game.state.mapView = { x: 0, y: 0 };
-            Game.state.mapTransition = null;
             
             // Ensure explosions array is initialized
             Game.effects.explosions = [];

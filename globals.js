@@ -15,40 +15,53 @@ const Game = {
     },
 
     // --- Game State ---
-    state: {
-        current: 'start', // 'start', 'playing', 'paused', 'gameOver'
-        uiMode: 'game',   // 'game', 'inventory', 'map', 'notice'
-        invSelIndex: 0,
-        turnCount: 0,
-        timeMinutes: 8 * 60,
-        day: 0,
-        gameOver: false,
-        floor: 0,
-        playerGold: 0,
-        playerAttackedThisTurn: false,
-        justDescended: false,
-        area: 'overworld',
-        speedActionCount: 0,
-        goldMultiplier: 1,
-        xpMultiplier: 1,
-        mapView: { x: 0, y: 0 },
-        mapTransition: null,
-        sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep
-        notice: null,     // popup shown in uiMode 'notice': {pages: [{title, lines}], page, sprite}
-        noticesSeen: {},  // item names whose notice has been shown this game
-        invNotice: null,  // why the selected inventory item couldn't be used: {text, index}
-        sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
-        fishingPoleGiven: false, // left on the shore during the first night's sleep
-        cast: null,             // in uiMode 'cast': the tile the fishing cast is aimed at, {x, y}
-        catch: null,            // in uiMode 'catch': the fish just landed, to keep or let go (see Game.Fishing.decide)
-        stringer: null,
-        fishing: null,          // in uiMode 'fishing': a cast playing out (wait, bite, reel; see Game.Fishing.startCast)
-        cleaning: null,
-        tackle: null,           // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
-        gather: null,           // in uiMode 'gather': gathering live bait over time         // in uiMode 'cleaning': cleaning the stringer's fish over time, {carry, cleaned, minutes}         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (uiMode 'stringer')
-        fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
-        fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
-        fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)
+    // Everything a run keeps, laid out by freshState() below. To add a field,
+    // add it there: both new games and resets take their defaults from it.
+    state: null,
+
+    /** The state of a new run, before the game starts. */
+    freshState() {
+        return {
+            current: 'start', // 'start', 'playing', 'paused', 'gameOver'
+            uiMode: 'game',   // 'game', 'inventory', 'map', 'notice', 'cast', 'fishing', 'catch', 'stringer', 'cleaning', 'tackle', 'gather', 'log'
+            invSelIndex: 0,
+            turnCount: 0,
+            timeMinutes: 8 * 60,
+            day: 0,
+            gameOver: false,
+            floor: 0,
+            playerGold: 0,
+            playerAttackedThisTurn: false,
+            justDescended: false,
+            area: 'overworld',
+            speedActionCount: 0,
+            goldMultiplier: 1,
+            xpMultiplier: 1,
+            mapView: { x: 0, y: 0 },
+            mapTransition: null,
+            sleep: null,      // while sleeping on the bedroll: see Game.Clock.startSleep
+            notice: null,     // popup shown in uiMode 'notice': {pages: [{title, lines}], page, sprite}
+            noticesSeen: {},  // item names whose notice has been shown this game
+            invNotice: null,  // why the selected inventory item couldn't be used: {text, index}
+            sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
+            fishingPoleGiven: false, // left on the shore during the first night's sleep
+            cast: null,             // in uiMode 'cast': the tile the fishing cast is aimed at, {x, y}
+            catch: null,            // in uiMode 'catch': the fish just landed, to keep or let go (see Game.Fishing.decide)
+            stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (uiMode 'stringer')
+            fishing: null,          // in uiMode 'fishing': a cast playing out (wait, bite, reel; see Game.Fishing.startCast)
+            cleaning: null,         // in uiMode 'cleaning': cleaning the stringer's fish over time, {carry, cleaned, minutes}
+            tackle: Game.Tackle ? Game.Tackle.fresh() : null, // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
+            gather: null,           // in uiMode 'gather': gathering live bait over time
+            fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
+            fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
+            fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)
+        };
+    },
+
+    /** Put Game.state back to freshState(), in place (so held references stay good). */
+    resetState() {
+        for (const key of Object.keys(this.state)) delete this.state[key];
+        Object.assign(this.state, this.freshState());
     },
 
     // --- World Data ---
@@ -210,23 +223,7 @@ const Game = {
     resetAll() {
         this.events.emit('game.resetStart');
 
-        this.state.current = 'start';
-        this.state.uiMode = 'game';
-        this.state.invSelIndex = 0;
-        this.state.turnCount = 0;
-        this.state.timeMinutes = 8 * 60;
-        this.state.day = 0;
-        this.state.gameOver = false;
-        this.state.floor = 0;
-        this.state.playerGold = 0;
-        this.state.playerAttackedThisTurn = false;
-        this.state.justDescended = false;
-        this.state.area = 'overworld';
-        this.state.speedActionCount = 0;
-        this.state.goldMultiplier = 1;
-        this.state.xpMultiplier = 1;
-        this.state.mapView = { x: 0, y: 0 };
-        this.state.mapTransition = null;
+        this.resetState();
 
         this.effects.explosions = [];
         this.events.clearSession();
@@ -235,6 +232,8 @@ const Game = {
         this.events.emit('game.resetComplete');
     }
 };
+
+Game.state = Game.freshState();
 
 // Event bus helper for systems that predate the Game namespace shape
 Game.Events = Game.events;
