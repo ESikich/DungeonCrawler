@@ -1,5 +1,5 @@
 /** =========================
- *  Game Systems Module - Updated AI for Random Slime Movement
+ *  Game Systems: movement, combat, vision, progression and the turn (monster AI is Game.Monsters)
  *  ========================= */
 
 Game.Systems = (function() {
@@ -179,73 +179,6 @@ Game.Systems = (function() {
             }
         },
         
-        // AI System - UPDATED with random movement for slimes
-        AI: {
-            process() {
-                const aiList = Game.ECS.getEntitiesWith(['ai', 'position', 'health']);
-                const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                
-                for (let i = 0; i < aiList.length; i++) {
-                    const eid = aiList[i];
-                    const hp = Game.ECS.getComponent(eid, 'health');
-                    if (!hp || hp.hp <= 0) continue;
-
-                    const ai = Game.ECS.getComponent(eid, 'ai');
-                    const pos = Game.ECS.getComponent(eid, 'position');
-                    const desc = Game.ECS.getComponent(eid, 'descriptor');
-
-                    // Check if this is a slime
-                    const isSlime = desc && desc.name && desc.name.toLowerCase().includes('slime');
-
-                    // Handle slime behavior (random movement) - slimes are always active
-                    if (isSlime) {
-                        // Move randomly every turn with 70% probability
-                        if (Math.random() < 0.7) { // 70% chance to move each turn
-                            const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-                            const randomDir = directions[Math.floor(Math.random() * directions.length)];
-                            const newX = pos.x + randomDir[0];
-                            const newY = pos.y + randomDir[1];
-                            
-                            Game.ECS.postEvent({
-                                type: 'move', 
-                                entityId: eid, 
-                                toX: newX, 
-                                toY: newY
-                            });
-                        }
-                        // Skip the rest of the AI logic for slimes
-                        continue;
-                    }
-
-                    // Handle other monsters (chase behavior) - need to see player first
-                    if (!ai.active) {
-                        if (Game.Systems.Vision.canSeePlayer(eid)) {
-                            ai.active = true;
-                            ai.lastPlayerPos = {x: ppos.x, y: ppos.y};
-                        }
-                        continue;
-                    }
-
-                    if (Game.Systems.Vision.canSeePlayer(eid)) {
-                        ai.lastPlayerPos = {x: ppos.x, y: ppos.y};
-                    }
-
-                    if (ai.lastPlayerPos) {
-                        const tx = ai.lastPlayerPos.x, ty = ai.lastPlayerPos.y;
-                        const dx = tx - pos.x, dy = ty - pos.y;
-                        let mx = 0, my = 0;
-
-                        if (Math.abs(dx) > Math.abs(dy)) mx = dx > 0 ? 1 : -1;
-                        else if (dy !== 0)               my = dy > 0 ? 1 : -1;
-
-                        if (mx !== 0 || my !== 0) {
-                            Game.ECS.postEvent({type: 'move', entityId: eid, toX: pos.x + mx, toY: pos.y + my});
-                        }
-                    }
-                }
-            }
-        },
-        
         // Vision System
         Vision: {
             canSeePlayer(eid) {
@@ -358,7 +291,6 @@ Game.Systems = (function() {
             }
         },
         
-        // Status Effects System
         // Turn Processing System
         TurnProcessor: {
             // The turn under way: whether the player attacked (the monsters

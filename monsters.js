@@ -466,18 +466,9 @@ Game.Monsters = (function() {
         }
     }
 
-    /**
-     * Updated AI system to handle the new behavior system
-     */
+    // One monster turn. (A speed boost is the turn processor's: the player
+    // gets two actions for each of these; see Game.Systems.TurnProcessor.)
     function processMonsterAI() {
-        // Check if player has speed boost - if so, enemies move less frequently
-        const playerSpeedBoost = Game.Effects.has(Game.world.playerEid, 'speed');
-
-        // If player is speed boosted, enemies only move 50% of the time (making player effectively 2x faster)
-        if (playerSpeedBoost && Math.random() < 0.5) {
-            return; // Skip enemy movement this turn
-        }
-
         const aiList = Game.ECS.getEntitiesWith(['ai', 'position', 'health']);
         const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
 

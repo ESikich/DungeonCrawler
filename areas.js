@@ -352,11 +352,11 @@ Game.Areas = {
         const cached = Game.world.overworldSections[key];
         let grid;
 
+        // A saved screen is loaded as it was left: generation's clean-up
+        // passes ran when it was made (seam matching only swaps trees, rocks
+        // and grass), and again wherever the game has changed it since.
         if (cached) {
             grid = this.cloneGrid(cached);
-            Game.OverworldGen.pruneInvalidBridges(grid);
-            Game.OverworldGen.pruneWideBridgeComponents(grid);
-            Game.OverworldGen.cleanupTinyWater(grid);
         } else {
             grid = Game.OverworldGen.generateOverworldSection(section).grid;
             Game.OverworldGen.matchOverworldSeams(grid, section);
@@ -415,7 +415,12 @@ Game.Areas = {
         }
 
         if (!Game.world.grid[p.y][p.x].walkable) {
+            // Arriving onto water or a rock: clear a spot, and tidy the water
+            // around it (a bridge now leading nowhere, a pond cut too small).
             Game.world.grid[p.y][p.x] = Tile.grass();
+            Game.OverworldGen.pruneInvalidBridges(Game.world.grid);
+            Game.OverworldGen.pruneWideBridgeComponents(Game.world.grid);
+            Game.OverworldGen.cleanupTinyWater(Game.world.grid);
             this.saveCurrentOverworldSection();
         }
 

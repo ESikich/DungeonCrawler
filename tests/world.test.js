@@ -126,6 +126,31 @@ function testTurnProcessing() {
 
     assert(result.after >= result.before, 'turn processing should not move turn count backward');
     assert(result.playerExists, 'player should still exist after processing a turn');
+
+    // With a speed boost the player gets exactly two actions per monster
+    // turn: the monsters don't also skip turns at random.
+    const speed = run(`
+        (function() {
+            const eid = Game.world.playerEid;
+            // A monster that only counts its turns, run by the real monster AI.
+            let monsterTurns = 0;
+            Game.Monsters.behaviors.countTurns = {process() { monsterTurns++; }};
+            const counter = Game.ECS.createEntity();
+            Game.ECS.addComponent(counter, 'position', {x: -10, y: -10});
+            Game.ECS.addComponent(counter, 'health', {hp: 1, maxHp: 1});
+            Game.ECS.addComponent(counter, 'ai', {behavior: 'countTurns'});
+            Game.Systems.TurnProcessor.reset();
+            Game.Effects.add(eid, 'speed', 100);
+            for (let i = 0; i < 20; i++) Game.Systems.TurnProcessor.process();
+            Game.Effects.removeWhere(eid, e => e.type === 'speed');
+            Game.ECS.destroyEntity(counter);
+            delete Game.Monsters.behaviors.countTurns;
+            Game.Systems.TurnProcessor.reset();
+            return {monsterTurns, cleared: !Game.Effects.has(eid, 'speed')};
+        })();
+    `);
+    assert(speed.monsterTurns === 10, 'a speed boost should give two player actions per monster turn, got ' + speed.monsterTurns + ' monster turns in 20 actions');
+    assert(speed.cleared, 'the test should take its speed boost off again');
 }
 
 function testOverworldMapToggle() {
@@ -534,12 +559,26 @@ function testOverworldSectionTravelAndPersistence() {
             const eastMarker = Game.world.grid[2][2];
             const eastPersisted = eastMarker && eastMarker.color[0] === 7 &&
                 eastMarker.color[1] === 8 && eastMarker.color[2] === 9;
+            Game.world.overworldTransition = null;
+
+            // A saved screen comes back exactly as it was left: generation's
+            // clean-up passes (which would drop a bridge over dry land) don't
+            // run again on load.
+            for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) Game.world.grid[y][x] = Tile.grass();
+            Game.world.grid[5][5] = Tile.bridge();
+            const kinds = grid => grid.map(row => row.map(t => t.kind).join(',')).join('|');
+            const before = kinds(Game.world.grid);
+            Game.Areas.saveCurrentOverworldSection();
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 1, y: 0});
+            const loadedAsLeft = kinds(Game.world.grid) === before;
 
             return {
                 movedEast,
                 returnedWest,
                 originPersisted,
-                eastPersisted
+                eastPersisted,
+                loadedAsLeft
             };
         })();
     `);
@@ -548,6 +587,7 @@ function testOverworldSectionTravelAndPersistence() {
     assert(result.returnedWest, 'walking off the west edge should return to the previous overworld section');
     assert(result.originPersisted, 'overworld origin section should persist changes');
     assert(result.eastPersisted, 'new overworld sections should persist after being visited');
+    assert(result.loadedAsLeft, 'a saved overworld section should load exactly as it was left');
 }
 
 function testScreenSeams() {
