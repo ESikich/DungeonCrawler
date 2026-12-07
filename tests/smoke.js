@@ -3297,9 +3297,21 @@ function testTackle() {
             const openBottom = {layers: ['open'], around: [['open'], ['open'], ['open'], ['open'], ['open'], ['open'], ['open'], ['open']], depth: 5, ocean: false, edge: 0, edgeOf: 'weeds', steep: 0.5};
             out.bullheadBottom = rate(openBottom, 'bottom-worm', 'bullhead') / Math.max(1e-9, rate(openBottom, 'bobber-worm', 'bullhead'));
             out.bottomInWeeds = rate(weedEdge, 'bottom-worm', 'bullhead') < rate(openBottom, 'bottom-worm', 'bullhead') * 10;
-            // Topwater: calm dusk beats bright calm midday.
-            const noonEnv = F.environment(Game.state.day * 1440 + 12 * 60);
-            out.topDusk = rate(weedEdge, 'topwater', 'largemouth'); out.topNoon = rate(weedEdge, 'topwater', 'largemouth', noonEnv);
+            // Topwater: calm dusk beats bright calm midday. Dusk is the evening
+            // minute with the most low light (19:00 in July is still broad
+            // day), and the wind is held light and the sky clear for both,
+            // so the world's random weather can't decide it.
+            Game.Weather.overrides.wind = 4; Game.Weather.overrides.cover = 0;
+            const today = Game.state.day * 1440;
+            let duskEnv = F.environment(today + 17 * 60);
+            for (let m = 17 * 60; m <= 23 * 60; m += 5) {
+                const e = F.environment(today + m);
+                if (e.low > duskEnv.low) duskEnv = e;
+            }
+            const noonEnv = F.environment(today + 12 * 60);
+            out.duskLow = duskEnv.low;
+            out.topDusk = rate(weedEdge, 'topwater', 'largemouth', duskEnv); out.topNoon = rate(weedEdge, 'topwater', 'largemouth', noonEnv);
+            Game.Weather.releaseOverrides();
             // No casting lures through the ice.
             out.iceCast = T.factor(T.RIG.spinner, F.BY_ID.pike, env, weedEdge, 34, true);
             out.iceUsable = T.usable(T.RIG.spinner, true).ok;
@@ -3361,6 +3373,7 @@ function testTackle() {
     assert(r.gillWorm > 3 * r.gillSpoon, 'bluegill should take a worm far better than a spoon');
     assert(r.walleyeJigDrop > 1.3 * r.walleyeJigFlat, 'a jig should fish a drop-off best');
     assert(r.bullheadBottom > 1.3, 'on an open bottom, a bottom rig should beat a bobber for bullheads: ' + r.bullheadBottom);
+    assert(r.duskLow > 0.9, 'the dusk moment should be low light (got ' + r.duskLow + ')');
     assert(r.topDusk > 1.5 * r.topNoon, 'topwater should work best in low light: ' + r.topDusk + ' vs ' + r.topNoon);
     assert(r.iceCast === 0 && !r.iceUsable && r.iceJig, 'no casting lures through the ice, but jigging works');
     assert(r.noBoxRig === null && r.boxRig === 'bobber-worm', 'without a tackle box it is a bare hook; with one, the starter rig');
