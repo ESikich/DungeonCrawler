@@ -550,7 +550,7 @@ Game.Fishing = (function() {
     const PRESSURE_REACH = 2;
 
     function placeKey() {
-        return Game.Systems.World.outdoorPlaceKey();
+        return Game.Areas.outdoorPlaceKey();
     }
 
     function faded(spot, t) {

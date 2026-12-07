@@ -1,0 +1,236 @@
+/** =========================
+ *  Camping: the bedroll's rules (sleep through the night by water and a
+ *  tree or rock; shelter under a tree from a storm), healing while asleep,
+ *  waking up, and what turns up around camp (the start bedroll, the first
+ *  night's fishing pole). The clock side of sleeping is Game.Clock.
+ *  ========================= */
+
+Game.Camp = (function() {
+    'use strict';
+
+    // The bedroll does two things. At night, camped by water and a tree or
+    // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter
+    // under a tree until it clears (or night falls).
+    function useBedroll(playerEid) {
+        if (Game.state.area !== 'overworld') {
+            addMessage("You can't camp down here! Head back outside.");
+            return false;
+        }
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        const spot = pos ? campSiteAt(pos.x, pos.y) : {tree: false, rock: false, water: false};
+        const night = Game.Clock.isNight();
+        const stormy = !night && Game.Weather && Game.Weather.isStormy();
+
+        if (!night && !stormy) {
+            addMessage("It's still daytime! Your bedroll is for nighttime, or for hiding from storms.");
+            return false;
+        }
+        if (night && !(spot.water && (spot.tree || spot.rock))) {
+            const find = !spot.water && !(spot.tree || spot.rock) ? 'water and a tree or rock'
+                : (!spot.water ? 'water' : 'a tree or rock');
+            addMessage('To camp, you need WATER and a TREE or ROCK right next to you. Go find ' + find + '!');
+            return false;
+        }
+        if (stormy && !spot.tree) {
+            const what = Game.Weather.precipType() || 'storm';
+            addMessage('Stand right next to a TREE to take shelter from the ' + (what === 'mix' ? 'sleet' : what) + '!');
+            return false;
+        }
+        const vision = Game.ECS.getComponent(playerEid, 'vision');
+        const threat = Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
+            const p = Game.ECS.getComponent(eid, 'position');
+            const hp = Game.ECS.getComponent(eid, 'health');
+            return (!hp || hp.hp > 0) && (!vision || vision.visible.has(p.x + ',' + p.y));
+        });
+        if (threat) {
+            addMessage('Too dangerous! Monsters are close by.');
+            return false;
+        }
+        const kind = night ? 'night' : 'shelter';
+        const minutes = Game.Clock.startSleep(Date.now(), kind);
+        const hp = Game.ECS.getComponent(playerEid, 'health');
+        Game.state.sleep.missingHp = hp ? Math.max(0, hp.maxHp - hp.hp) : 0;
+        Game.state.sleep.healed = 0;
+        Game.Screens.open('sleep');
+        addMessage(night ? 'You roll out your bedroll and snuggle in...'
+            : 'You curl up under the tree and wait for the storm to pass...');
+        Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
+        return true;
+    }
+
+    /**
+     * What's around (x, y) for camping: whether a tree, rock or water is among
+     * its 8 neighbours.
+     */
+    function campSiteAt(x, y) {
+        const grid = Game.world.grid;
+        const camp = {tree: false, rock: false, water: false};
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if ((dx === 0 && dy === 0) || !inBounds(x + dx, y + dy)) continue;
+                const special = grid[y + dy][x + dx].special;
+                if (special === 'tree') camp.tree = true;
+                if (special === 'rock') camp.rock = true;
+                if (special === 'water' || special === 'ocean') camp.water = true;
+            }
+        }
+        return camp;
+    }
+
+    /**
+     * While carrying the bedroll outdoors: a hint when the player is standing
+     * where it would work (shown as a badge on screen), else null.
+     */
+    function campHint(playerEid) {
+        if (Game.state.area !== 'overworld') return null;
+        const inv = Game.ECS.getComponent(playerEid, 'inventory');
+        if (!inv || !inv.items.some(item => item.effect === 'sleep')) return null;
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (!pos) return null;
+        const spot = campSiteAt(pos.x, pos.y);
+        if (spot.tree && !Game.Clock.isNight() && Game.Weather && Game.Weather.isStormy()) {
+            return 'Good spot to wait out the storm!';
+        }
+        if (spot.water && (spot.tree || spot.rock)) return 'Good camping spot!';
+        return null;
+    }
+
+    // Sleep heals at a steady rate: this long heals half the health that was
+    // missing at bedtime. Shorter sleeps heal less and longer ones more (long
+    // winter nights heal more, to balance the harder winter), never past max HP.
+    const HALF_HEAL_SLEEP_MINUTES = 8 * 60;
+
+    /** HP a night's sleep has healed after `minutesSlept`, for `missingHp` missing at bedtime. */
+    function sleepHealing(missingHp, minutesSlept) {
+        const share = Math.max(0, minutesSlept) / HALF_HEAL_SLEEP_MINUTES;
+        return Math.min(missingHp, Math.ceil(missingHp / 2 * share - 1e-9));
+    }
+
+    /**
+     * While a night's sleep runs, raise health along with the clock (call after
+     * each Game.Clock.updateSleep with the sleep it was given).
+     */
+    function healWhileSleeping(sleep, playerEid) {
+        if (!sleep || sleep.kind !== 'night' || !sleep.missingHp) return;
+        const slept = Math.min(Game.Clock.totalMinutes(), sleep.to) - sleep.from;
+        const target = sleepHealing(sleep.missingHp, slept);
+        const hp = Game.ECS.getComponent(playerEid, 'health');
+        if (!hp || target <= (sleep.healed || 0)) return;
+        const before = hp.hp;
+        hp.hp = Math.min(hp.maxHp, hp.hp + target - (sleep.healed || 0));
+        sleep.healed = target;
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (pos && hp.hp > before) {
+            Game.Events.emit('player.healed', {
+                entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: hp.hp - before, source: 'sleep'
+            });
+        }
+    }
+
+    /** When a bedroll sleep ends (kind 'night' or 'shelter'). */
+    function wakeUp(kind, playerEid, sleep) {
+        if (kind === 'shelter') {
+            addMessage(Game.Clock.isNight()
+                ? "It's getting dark! Time to find a camping spot."
+                : (Game.Weather && Game.Weather.isStormy()
+                    ? 'The storm is still going. Time to move on!'
+                    : 'The storm is over. You pack up your bedroll.'));
+            Game.Events.emit('player.slept', {entityId: playerEid, kind, healed: 0});
+            return;
+        }
+        const healed = sleep && sleep.healed || 0;
+        addMessage(healed > 0
+            ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
+            : 'Good morning! You made it through the night.');
+        if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
+        Game.Events.emit('player.slept', {entityId: playerEid, kind, healed});
+    }
+
+    /**
+     * Put the bedroll on the ground a couple of steps from the start spawn, off
+     * the trail to the dungeon (which runs straight up from the spawn), on a
+     * tile the player can walk to: found by walking out from the spawn, so a
+     * walkable pocket boxed in by rocks or trees is never chosen.
+     */
+    function placeStartBedroll(spawn) {
+        const grid = Game.world.grid;
+        const steps = new Map([[spawn.x + ',' + spawn.y, 0]]);
+        const queue = [{x: spawn.x, y: spawn.y, d: 0}];
+        let best = null;
+        while (queue.length) {
+            const {x, y, d} = queue.shift();
+            if (d > 0 && x !== spawn.x && grid[y][x].special !== 'dungeonEntrance') {
+                const score = Math.abs(d - 2) * 10 + (x < spawn.x ? 1 : 0);  // 2 steps away, east first
+                if (!best || score < best.score) best = {x, y, score};
+            }
+            if (d >= 6) continue;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+                if (!inBounds(nx, ny) || steps.has(k) || !grid[ny][nx].walkable) continue;
+                steps.set(k, d + 1);
+                queue.push({x: nx, y: ny, d: d + 1});
+            }
+        }
+        if (!best) best = {x: spawn.x, y: Math.max(0, spawn.y - 1)};
+        return Game.Items.create('bedroll', best.x, best.y);
+    }
+
+    /**
+     * The first time the player sleeps through a night, a fishing pole turns up
+     * on the shore near their camp, halfway through the night (call after each
+     * Game.Clock.updateSleep with the sleep it was given). Returns its entity on
+     * the step it's left, else null.
+     */
+    function deliverFishingPole(sleep, playerEid) {
+        if (!sleep || sleep.kind !== 'night' || Game.state.fishingPoleGiven) return null;
+        if (Game.state.area !== 'overworld') return null;
+        if (Game.Clock.totalMinutes() < (sleep.from + sleep.to) / 2) return null;
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (!pos) return null;
+        const spot = shoreSpotNear(pos.x, pos.y, playerEid);
+        if (!spot) return null;   // nowhere fitting: try again another night
+        Game.state.fishingPoleGiven = true;
+        sleep.fishingPoleLeft = true;
+        Game.Items.create('tackleBox', spot.x, spot.y);
+        return Game.Items.create('fishingPole', spot.x, spot.y);
+    }
+
+    /**
+     * Open ground beside water a few steps from (x, y), for leaving something
+     * on the shore: sand first, then in sight of the player, then about 3 steps
+     * away. Null if there's none within 6 steps.
+     */
+    function shoreSpotNear(x, y, playerEid) {
+        const grid = Game.world.grid;
+        const vision = Game.ECS.getComponent(playerEid, 'vision');
+        const R = 6;
+        let best = null;
+        for (let ty = y - R; ty <= y + R; ty++) {
+            for (let tx = x - R; tx <= x + R; tx++) {
+                if (!inBounds(tx, ty) || (tx === x && ty === y)) continue;
+                const tile = grid[ty][tx];
+                if (!tile.walkable) continue;
+                const sand = tile.special === 'sand';
+                if (!sand && tile.special && tile.special !== 'grass') continue;
+                if (!campSiteAt(tx, ty).water) continue;
+                if (Game.ECS.getEntitiesAt(tx, ty).length) continue;
+                const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));
+                const seen = !vision || !vision.visible || vision.visible.has(tx + ',' + ty);
+                const score = (sand ? 0 : 100) + (seen ? 0 : 50) + Math.abs(d - 3) * 5 + Math.abs(tx - x) + Math.abs(ty - y);
+                if (!best || score < best.score) best = {x: tx, y: ty, score};
+            }
+        }
+        return best;
+    }
+
+    return {
+        useBedroll,
+        campSiteAt,
+        campHint,
+        sleepHealing,
+        healWhileSleeping,
+        wakeUp,
+        placeStartBedroll,
+        deliverFishingPole
+    };
+})();

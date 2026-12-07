@@ -1,11 +1,32 @@
 /** =========================
  *  Dungeon generation: a floor from one of several algorithms (rooms,
  *  caves, maze, hybrid), with special rooms, hazards and stairs. Writes
- *  into Game.world.grid and Game.world.rooms.
+ *  into grid and levelRooms.
  *  ========================= */
 
 Game.DungeonGen = (function() {
     'use strict';
+
+    // The level being worked on, for the duration of one exported call (see
+    // withLevel).
+    let grid = null;
+    let levelRooms = null;
+    let depth = 0;          // how far down the level being generated is (1 = first floor)
+
+    function withLevel(level, work) {
+        grid = level.grid;
+        levelRooms = level.rooms || [];
+        try {
+            return work();
+        } finally {
+            grid = null;
+            levelRooms = null;
+        }
+    }
+
+    function inGrid(x, y) {
+        return x >= 0 && y >= 0 && y < grid.length && x < grid[0].length;
+    }
 
     // --- Generation Algorithms ---
     const DungeonGenerators = {
@@ -45,35 +66,41 @@ Game.DungeonGen = (function() {
     };
 
     // --- Main Generation Function ---
-    function generateDungeon() {
-        Game.state.area = 'dungeon';
-        const floor = Math.abs(Game.state.floor);
+    /** A new level for `floor` (negative, below ground): {grid, rooms}. */
+    function generateDungeon(floor) {
+        depth = Math.abs(floor);
 
-        // Choose generation algorithm based on floor
+        // Choose generation algorithm based on depth
         let algorithm = 'rooms'; // default
 
-        if (floor <= 3) {
+        if (depth <= 3) {
             algorithm = Math.random() < 0.8 ? 'rooms' : 'maze';
-        } else if (floor <= 6) {
+        } else if (depth <= 6) {
             algorithm = ['rooms', 'caves', 'maze'][randInt(0, 2)];
-        } else if (floor <= 10) {
+        } else if (depth <= 10) {
             algorithm = ['caves', 'maze', 'hybrid'][randInt(0, 2)];
         } else {
             algorithm = Math.random() < 0.6 ? 'hybrid' : 'caves';
         }
 
-        console.log(`Generating floor ${Game.state.floor} using ${algorithm} algorithm`);
+        console.log(`Generating floor ${floor} using ${algorithm} algorithm`);
 
-        Game.world.rooms = DungeonGenerators[algorithm]();
+        const level = {grid: [], rooms: []};
+        return withLevel(level, () => {
+            levelRooms = DungeonGenerators[algorithm]();
 
-        // Ensure we have at least one room
-        if (Game.world.rooms.length === 0) {
-            Game.world.rooms = createFallbackRoom();
-        }
+            // Ensure we have at least one room
+            if (levelRooms.length === 0) {
+                levelRooms = createFallbackRoom();
+            }
 
-        // Add final touches
-        addEnvironmentalHazards();
-        validateDungeon();
+            // Add final touches
+            addEnvironmentalHazards();
+            validateDungeon();
+            level.grid = grid;
+            level.rooms = levelRooms;
+            return level;
+        });
     }
 
     function nearestDistance(x, y, sources, maxDistance) {
@@ -90,11 +117,11 @@ Game.DungeonGen = (function() {
 
     // --- Core Generation Functions ---
     function initializeGrid() {
-        Game.world.grid = [];
+        grid = [];
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            Game.world.grid[y] = [];
+            grid[y] = [];
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                Game.world.grid[y][x] = Tile.wall();
+                grid[y][x] = Tile.wall();
             }
         }
     }
@@ -220,7 +247,7 @@ Game.DungeonGen = (function() {
         for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
                 if (Math.random() < 0.45) {
-                    Game.world.grid[y][x] = Tile.floor();
+                    grid[y][x] = Tile.floor();
                 }
             }
         }
@@ -241,12 +268,12 @@ Game.DungeonGen = (function() {
                     } else if (wallCount <= 3) {
                         newGrid[y][x] = Tile.floor();
                     } else {
-                        newGrid[y][x] = Game.world.grid[y][x];
+                        newGrid[y][x] = grid[y][x];
                     }
                 }
             }
 
-            Game.world.grid = newGrid;
+            grid = newGrid;
         }
     }
 
@@ -282,7 +309,7 @@ Game.DungeonGen = (function() {
         for (let y = 3; y < Game.config.DUNGEON_HEIGHT - 3; y += 4) {
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
                 if (Math.random() < 0.7) {
-                    Game.world.grid[y][x] = Tile.floor();
+                    grid[y][x] = Tile.floor();
                 }
             }
         }
@@ -291,7 +318,7 @@ Game.DungeonGen = (function() {
         for (let x = 3; x < Game.config.DUNGEON_WIDTH - 3; x += 4) {
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
                 if (Math.random() < 0.7) {
-                    Game.world.grid[y][x] = Tile.floor();
+                    grid[y][x] = Tile.floor();
                 }
             }
         }
@@ -324,11 +351,11 @@ Game.DungeonGen = (function() {
         // Carve main room area
         for (let y = room.y; y < room.y + room.height; y++) {
             for (let x = room.x; x < room.x + room.width; x++) {
-                if (inBounds(x, y)) {
+                if (inGrid(x, y)) {
                     if (room.type === 'special') {
-                        Game.world.grid[y][x] = Tile.specialFloor([70, 70, 100]);
+                        grid[y][x] = Tile.specialFloor([70, 70, 100]);
                     } else {
-                        Game.world.grid[y][x] = Tile.floor();
+                        grid[y][x] = Tile.floor();
                     }
                 }
             }
@@ -349,8 +376,8 @@ Game.DungeonGen = (function() {
             case 'stem':
                 for (let y = feature.y; y < feature.y + feature.h; y++) {
                     for (let x = feature.x; x < feature.x + feature.w; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.floor();
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.floor();
                         }
                     }
                 }
@@ -361,8 +388,8 @@ Game.DungeonGen = (function() {
                 for (let y = centerY - radius; y <= centerY + radius; y++) {
                     for (let x = centerX - radius; x <= centerX + radius; x++) {
                         const distance = Math.sqrt((x - centerX) ** 2 + (y - centerY) ** 2);
-                        if (distance <= radius && inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.floor();
+                        if (distance <= radius && inGrid(x, y)) {
+                            grid[y][x] = Tile.floor();
                         }
                     }
                 }
@@ -377,8 +404,8 @@ Game.DungeonGen = (function() {
             for (let i = 0; i < pillarCount; i++) {
                 const px = randInt(room.x + 1, room.x + room.width - 2);
                 const py = randInt(room.y + 1, room.y + room.height - 2);
-                if (inBounds(px, py)) {
-                    Game.world.grid[py][px] = Tile.pillar();
+                if (inGrid(px, py)) {
+                    grid[py][px] = Tile.pillar();
                 }
             }
         }
@@ -387,8 +414,8 @@ Game.DungeonGen = (function() {
             // Add water feature in center of circular rooms
             const centerX = room.centerX();
             const centerY = room.centerY();
-            if (inBounds(centerX, centerY)) {
-                Game.world.grid[centerY][centerX] = Tile.water();
+            if (inGrid(centerX, centerY)) {
+                grid[centerY][centerX] = Tile.water();
             }
         }
     }
@@ -470,8 +497,8 @@ Game.DungeonGen = (function() {
         const points = bresenhamLine(x1, y1, x2, y2);
 
         for (const point of points) {
-            if (inBounds(point.x, point.y)) {
-                Game.world.grid[point.y][point.x] = Tile.floor();
+            if (inGrid(point.x, point.y)) {
+                grid[point.y][point.x] = Tile.floor();
             }
         }
     }
@@ -480,25 +507,25 @@ Game.DungeonGen = (function() {
         if (Math.random() < 0.5) {
             // Horizontal then vertical
             for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
-                if (inBounds(x, y1)) Game.world.grid[y1][x] = Tile.floor();
+                if (inGrid(x, y1)) grid[y1][x] = Tile.floor();
             }
             for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
-                if (inBounds(x2, y)) Game.world.grid[y][x2] = Tile.floor();
+                if (inGrid(x2, y)) grid[y][x2] = Tile.floor();
             }
         } else {
             // Vertical then horizontal
             for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
-                if (inBounds(x1, y)) Game.world.grid[y][x1] = Tile.floor();
+                if (inGrid(x1, y)) grid[y][x1] = Tile.floor();
             }
             for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
-                if (inBounds(x, y2)) Game.world.grid[y2][x] = Tile.floor();
+                if (inGrid(x, y2)) grid[y2][x] = Tile.floor();
             }
         }
     }
 
     // --- Environmental Features ---
     function addEnvironmentalHazards() {
-        const floor = Math.abs(Game.state.floor);
+        const floor = depth;
 
         if (floor >= 5 && Math.random() < 0.3) {
             addWaterFeatures();
@@ -520,8 +547,8 @@ Game.DungeonGen = (function() {
             const x = randInt(2, Game.config.DUNGEON_WIDTH - 3);
             const y = randInt(2, Game.config.DUNGEON_HEIGHT - 3);
 
-            if (Game.world.grid[y][x].walkable) {
-                Game.world.grid[y][x] = Tile.water();
+            if (grid[y][x].walkable) {
+                grid[y][x] = Tile.water();
             }
         }
     }
@@ -533,16 +560,16 @@ Game.DungeonGen = (function() {
             const x = randInt(2, Game.config.DUNGEON_WIDTH - 3);
             const y = randInt(2, Game.config.DUNGEON_HEIGHT - 3);
 
-            if (Game.world.grid[y][x].walkable) {
-                Game.world.grid[y][x] = Tile.lava();
+            if (grid[y][x].walkable) {
+                grid[y][x] = Tile.lava();
 
                 // Add glow effect around lava
                 const neighbors = [[1,0], [-1,0], [0,1], [0,-1]];
                 for (const [dx, dy] of neighbors) {
                     const nx = x + dx, ny = y + dy;
-                    if (inBounds(nx, ny) && Game.world.grid[ny][nx].walkable) {
+                    if (inGrid(nx, ny) && grid[ny][nx].walkable) {
                         if (Math.random() < 0.3) {
-                            Game.world.grid[ny][nx] = Tile.specialFloor([100, 50, 30]);
+                            grid[ny][nx] = Tile.specialFloor([100, 50, 30]);
                         }
                     }
                 }
@@ -551,9 +578,9 @@ Game.DungeonGen = (function() {
     }
 
     function addSecretAreas() {
-        if (Game.world.rooms.length < 2) return;
+        if (levelRooms.length < 2) return;
 
-        const room = Game.world.rooms[randInt(0, Game.world.rooms.length - 1)];
+        const room = levelRooms[randInt(0, levelRooms.length - 1)];
         const secretSize = 3;
 
         // Try to add secret room adjacent to existing room
@@ -563,11 +590,11 @@ Game.DungeonGen = (function() {
         const secretX = room.x + (dir[0] > 0 ? room.width : dir[0] < 0 ? -secretSize : randInt(1, room.width - secretSize));
         const secretY = room.y + (dir[1] > 0 ? room.height : dir[1] < 0 ? -secretSize : randInt(1, room.height - secretSize));
 
-        if (inBounds(secretX, secretY) && inBounds(secretX + secretSize - 1, secretY + secretSize - 1)) {
+        if (inGrid(secretX, secretY) && inGrid(secretX + secretSize - 1, secretY + secretSize - 1)) {
             // Carve secret room
             for (let y = secretY; y < secretY + secretSize; y++) {
                 for (let x = secretX; x < secretX + secretSize; x++) {
-                    Game.world.grid[y][x] = Tile.specialFloor([100, 100, 150]);
+                    grid[y][x] = Tile.specialFloor([100, 100, 150]);
                 }
             }
 
@@ -575,8 +602,8 @@ Game.DungeonGen = (function() {
             const doorX = room.x + (dir[0] > 0 ? room.width - 1 : dir[0] < 0 ? 0 : randInt(1, room.width - 2));
             const doorY = room.y + (dir[1] > 0 ? room.height - 1 : dir[1] < 0 ? 0 : randInt(1, room.height - 2));
 
-            if (inBounds(doorX, doorY)) {
-                Game.world.grid[doorY][doorX] = Tile.door();
+            if (inGrid(doorX, doorY)) {
+                grid[doorY][doorX] = Tile.door();
             }
         }
     }
@@ -602,7 +629,7 @@ Game.DungeonGen = (function() {
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
                 const nx = x + dx, ny = y + dy;
-                if (!inBounds(nx, ny) || !Game.world.grid[ny][nx].walkable) {
+                if (!inGrid(nx, ny) || !grid[ny][nx].walkable) {
                     count++;
                 }
             }
@@ -616,7 +643,7 @@ Game.DungeonGen = (function() {
 
         for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                if (!visited.has(`${x},${y}`) && Game.world.grid[y][x].walkable) {
+                if (!visited.has(`${x},${y}`) && grid[y][x].walkable) {
                     const area = floodFillArea(x, y, visited);
                     if (area.tiles.length >= 16) {
                         const bounds = area.bounds;
@@ -641,7 +668,7 @@ Game.DungeonGen = (function() {
             const {x, y} = stack.pop();
             const key = `${x},${y}`;
 
-            if (visited.has(key) || !inBounds(x, y) || !Game.world.grid[y][x].walkable) {
+            if (visited.has(key) || !inGrid(x, y) || !grid[y][x].walkable) {
                 continue;
             }
 
@@ -678,7 +705,7 @@ Game.DungeonGen = (function() {
 
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
                 for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                    if (Game.world.grid[y][x].walkable && !isInAnyRoom(x, y, rooms)) {
+                    if (grid[y][x].walkable && !isInAnyRoom(x, y, rooms)) {
                         const distance = Math.abs(x - centerX) + Math.abs(y - centerY);
                         if (distance < nearestDistance) {
                             nearestDistance = distance;
@@ -735,7 +762,7 @@ Game.DungeonGen = (function() {
     function validateDungeon() {
         // Ensure all floor tiles are reachable
         const reachable = new Set();
-        const startRoom = Game.world.rooms[0];
+        const startRoom = levelRooms[0];
 
         if (startRoom) {
             floodFillReachability(startRoom.centerX(), startRoom.centerY(), reachable);
@@ -755,7 +782,7 @@ Game.DungeonGen = (function() {
             const {x, y} = stack.pop();
             const key = `${x},${y}`;
 
-            if (reachable.has(key) || !inBounds(x, y) || !isWalkable(x, y)) {
+            if (reachable.has(key) || !inGrid(x, y) || !isWalkable(x, y)) {
                 continue;
             }
 
@@ -811,7 +838,7 @@ Game.DungeonGen = (function() {
     }
 
     function addSpecialFeatures(rooms) {
-        const floor = Math.abs(Game.state.floor);
+        const floor = depth;
 
         // Add special room types based on floor depth
         for (const room of rooms) {
@@ -835,8 +862,8 @@ Game.DungeonGen = (function() {
                 // Gold-colored floor and pillars
                 for (let y = room.y; y < room.y + room.height; y++) {
                     for (let x = room.x; x < room.x + room.width; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.specialFloor([150, 150, 50]);
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.specialFloor([150, 150, 50]);
                         }
                     }
                 }
@@ -847,8 +874,8 @@ Game.DungeonGen = (function() {
                 // Red-tinted floor with scattered pillars
                 for (let y = room.y; y < room.y + room.height; y++) {
                     for (let x = room.x; x < room.x + room.width; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.specialFloor([100, 50, 50]);
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.specialFloor([100, 50, 50]);
                         }
                     }
                 }
@@ -858,8 +885,8 @@ Game.DungeonGen = (function() {
                 for (let i = 0; i < pillarCount; i++) {
                     const px = randInt(room.x + 1, room.x + room.width - 2);
                     const py = randInt(room.y + 1, room.y + room.height - 2);
-                    if (inBounds(px, py)) {
-                        Game.world.grid[py][px] = Tile.pillar();
+                    if (inGrid(px, py)) {
+                        grid[py][px] = Tile.pillar();
                     }
                 }
                 room.type = 'danger';
@@ -873,22 +900,22 @@ Game.DungeonGen = (function() {
                 // Heated floor
                 for (let y = room.y; y < room.y + room.height; y++) {
                     for (let x = room.x; x < room.x + room.width; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.specialFloor([120, 60, 30]);
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.specialFloor([120, 60, 30]);
                         }
                     }
                 }
 
                 // Central lava pool
-                if (inBounds(centerX, centerY)) {
-                    Game.world.grid[centerY][centerX] = Tile.lava();
+                if (inGrid(centerX, centerY)) {
+                    grid[centerY][centerX] = Tile.lava();
 
                     // Surrounding heated tiles
                     const neighbors = [[1,0], [-1,0], [0,1], [0,-1], [1,1], [-1,-1], [1,-1], [-1,1]];
                     for (const [dx, dy] of neighbors) {
                         const nx = centerX + dx, ny = centerY + dy;
-                        if (inBounds(nx, ny) && Math.random() < 0.6) {
-                            Game.world.grid[ny][nx] = Tile.specialFloor([150, 70, 20]);
+                        if (inGrid(nx, ny) && Math.random() < 0.6) {
+                            grid[ny][nx] = Tile.specialFloor([150, 70, 20]);
                         }
                     }
                 }
@@ -899,8 +926,8 @@ Game.DungeonGen = (function() {
                 // Ice-blue floor with water features
                 for (let y = room.y; y < room.y + room.height; y++) {
                     for (let x = room.x; x < room.x + room.width; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.specialFloor([50, 100, 150]);
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.specialFloor([50, 100, 150]);
                         }
                     }
                 }
@@ -910,8 +937,8 @@ Game.DungeonGen = (function() {
                 for (let i = 0; i < iceCount; i++) {
                     const ix = randInt(room.x + 1, room.x + room.width - 2);
                     const iy = randInt(room.y + 1, room.y + room.height - 2);
-                    if (inBounds(ix, iy)) {
-                        Game.world.grid[iy][ix] = Tile.water();
+                    if (inGrid(ix, iy)) {
+                        grid[iy][ix] = Tile.water();
                     }
                 }
                 room.type = 'ice_chamber';
@@ -921,8 +948,8 @@ Game.DungeonGen = (function() {
                 // Sacred purple floor with central pillar
                 for (let y = room.y; y < room.y + room.height; y++) {
                     for (let x = room.x; x < room.x + room.width; x++) {
-                        if (inBounds(x, y)) {
-                            Game.world.grid[y][x] = Tile.specialFloor([100, 50, 150]);
+                        if (inGrid(x, y)) {
+                            grid[y][x] = Tile.specialFloor([100, 50, 150]);
                         }
                     }
                 }
@@ -930,8 +957,8 @@ Game.DungeonGen = (function() {
                 // Central shrine pillar
                 const shrineX = room.centerX();
                 const shrineY = room.centerY();
-                if (inBounds(shrineX, shrineY)) {
-                    Game.world.grid[shrineY][shrineX] = Tile.pillar();
+                if (inGrid(shrineX, shrineY)) {
+                    grid[shrineY][shrineX] = Tile.pillar();
                 }
                 room.type = 'shrine';
                 break;
@@ -940,16 +967,16 @@ Game.DungeonGen = (function() {
 
     // --- Enhanced Utility Functions ---
     function isWalkable(x, y) {
-        return inBounds(x, y) && Game.world.grid[y][x].walkable;
+        return inGrid(x, y) && grid[y][x].walkable;
     }
 
     function nearestRoomCenterTo(px, py) {
         let best = null;
         let bestDist = Infinity;
 
-        for (let i = 0; i < Game.world.rooms.length; i++) {
-            const cx = Game.world.rooms[i].centerX();
-            const cy = Game.world.rooms[i].centerY();
+        for (let i = 0; i < levelRooms.length; i++) {
+            const cx = levelRooms[i].centerX();
+            const cy = levelRooms[i].centerY();
             const d = Math.abs(px - cx) + Math.abs(py - cy);
             if (d < bestDist) {
                 bestDist = d;
@@ -960,7 +987,7 @@ Game.DungeonGen = (function() {
     }
 
     function connectPlayerToDungeon(px, py) {
-        if (!isWalkable(px, py)) Game.world.grid[py][px] = Tile.floor();
+        if (!isWalkable(px, py)) grid[py][px] = Tile.floor();
         const target = nearestRoomCenterTo(px, py);
         carveLShapedCorridor(px, py, target.x, target.y);
     }
@@ -990,7 +1017,7 @@ Game.DungeonGen = (function() {
             for (let i = 0; i < 4; i++) {
                 const nx = cx + dirs[i][0];
                 const ny = cy + dirs[i][1];
-                if (inBounds(nx, ny) && dist[ny][nx] === -1 && isWalkable(nx, ny)) {
+                if (inGrid(nx, ny) && dist[ny][nx] === -1 && isWalkable(nx, ny)) {
                     dist[ny][nx] = cd + 1;
                     q.push([nx, ny]);
                 }
@@ -1023,14 +1050,13 @@ Game.DungeonGen = (function() {
             }
         }
 
-        Game.world.grid[far.y][far.x] = Tile.stairs();
-        Game.world.stairsPos.x = far.x;
-        Game.world.stairsPos.y = far.y;
+        grid[far.y][far.x] = Tile.stairs();
+        return {x: far.x, y: far.y};
     }
 
     function placeUpStairsAt(x, y) {
-        if (!inBounds(x, y)) return;
-        Game.world.grid[y][x] = Tile.upStairs();
+        if (!inGrid(x, y)) return;
+        grid[y][x] = Tile.upStairs();
     }
 
     // --- Room Type Information ---
@@ -1055,8 +1081,16 @@ Game.DungeonGen = (function() {
 
     return {
         generateDungeon,
-        connectPlayerToDungeon,
-        placeStairsFarthestFrom,
-        placeUpStairsAt
+        /** Carve a way from (px, py) into the level's rooms. */
+        connectPlayerToDungeon(level, px, py) {
+            withLevel(level, () => connectPlayerToDungeon(px, py));
+        },
+        /** Put the down stairs as far as can be walked from (px, py); returns where, {x, y}. */
+        placeStairsFarthestFrom(level, px, py) {
+            return withLevel(level, () => placeStairsFarthestFrom(px, py));
+        },
+        placeUpStairsAt(level, x, y) {
+            withLevel(level, () => placeUpStairsAt(x, y));
+        }
     };
 })();

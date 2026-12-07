@@ -37,7 +37,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the smoke harness for dungeon generation, event emissions, namespace aliases, and turn processing. `npm run check` syntax-checks all JavaScript files.
+`npm test` runs the smoke harness for dungeon generation, event emissions, turn processing, camping, fishing and the rest of the game rules. `npm run check` syntax-checks all JavaScript files.
 
 ## Performance profiling
 

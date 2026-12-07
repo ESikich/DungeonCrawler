@@ -163,22 +163,14 @@ Game.Controller = (function() {
         // Initialize new game
         initGame() {
             ecs.reset();
-            Game.world.reset();
+            Game.resetRun();
             if (Game.Weather) Game.Weather.reset();
-            Game.resetState();
             Game.Screens.reset('game');
-            
-            // Ensure explosions array is initialized
-            Game.effects.explosions = [];
 
-            if (!Game.stats.startTime) {
-                Game.stats.startTime = Date.now();
-            }
-
-            const spawn = Game.OverworldGen.generateOverworld();
+            const spawn = Game.Areas.newOverworld();
             Game.world.playerEid = createPlayer(spawn.x, spawn.y);
-            Game.Items.placeStartBedroll(spawn);
-            systems.World.saveCurrentOverworldSection();
+            Game.Camp.placeStartBedroll(spawn);
+            Game.Areas.saveCurrentOverworldSection();
 
             const vision = ecs.getComponent(Game.world.playerEid, 'vision');
             vision.radius = 8;

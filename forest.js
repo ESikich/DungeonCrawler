@@ -15,10 +15,6 @@ Game.Forest = (function() {
     const MAX_DEPTH = 3;   // time slows by each level's width (Game.Clock.forestTimeScale)
     const TRANSITION_MS = 430;
 
-    function World() {
-        return Game.Systems.World;
-    }
-
     function path() {
         if (!Array.isArray(Game.world.forestPath)) Game.world.forestPath = [];
         return Game.world.forestPath;
@@ -92,26 +88,9 @@ Game.Forest = (function() {
 
         const key = Game.OverworldGen.overworldSectionKey({x: sx, y: sy});
         if (!Game.world.overworldSections[key]) {
-            // Generate the neighbouring section without disturbing the live one.
-            const saved = {
-                grid: Game.world.grid,
-                rooms: Game.world.rooms,
-                stairsPos: Game.world.stairsPos,
-                section: Game.world.overworldSection,
-                entrance: Game.world.dungeonEntrancePos,
-                area: Game.state.area,
-                floor: Game.state.floor
-            };
-            Game.OverworldGen.generateOverworldSection({x: sx, y: sy});
-            Game.OverworldGen.matchOverworldSeams({x: sx, y: sy});
-            Game.world.overworldSections[key] = World().cloneGrid(Game.world.grid);
-            Game.world.grid = saved.grid;
-            Game.world.rooms = saved.rooms;
-            Game.world.stairsPos = saved.stairsPos;
-            Game.world.overworldSection = saved.section;
-            Game.world.dungeonEntrancePos = saved.entrance;
-            Game.state.area = saved.area;
-            Game.state.floor = saved.floor;
+            const grid = Game.OverworldGen.generateOverworldSection({x: sx, y: sy}).grid;
+            Game.OverworldGen.matchOverworldSeams(grid, {x: sx, y: sy});
+            Game.world.overworldSections[key] = grid;
         }
         return Game.world.overworldSections[key][y][x];
     }
@@ -227,13 +206,10 @@ Game.Forest = (function() {
         applyPatch(grid, 'rock', ratios.rock, hash, 2200);
         applyPatch(grid, 'sand', ratios.sand, hash, 3300);
 
-        // Re-use the overworld's tone passes, which operate on the live grid.
-        const live = Game.world.grid;
-        Game.world.grid = grid;
-        Game.OverworldGen.applyShorelineSand();
-        Game.OverworldGen.applyGrassTones();
-        Game.OverworldGen.applyWaterTones();
-        Game.world.grid = live;
+        // Re-use the overworld's tone passes.
+        Game.OverworldGen.applyShorelineSand(grid);
+        Game.OverworldGen.applyGrassTones(grid);
+        Game.OverworldGen.applyWaterTones(grid);
 
         // Edges facing blocked terrain (water, rock) take on that terrain; edges
         // facing open ground or more trees get a two-tile opening.
@@ -323,12 +299,9 @@ Game.Forest = (function() {
             }
         }
 
-        const live = Game.world.grid;
-        Game.world.grid = grid;
-        Game.OverworldGen.applyShorelineSand();
-        Game.OverworldGen.applyGrassTones();
-        Game.OverworldGen.applyWaterTones();
-        Game.world.grid = live;
+        Game.OverworldGen.applyShorelineSand(grid);
+        Game.OverworldGen.applyGrassTones(grid);
+        Game.OverworldGen.applyWaterTones(grid);
         if (Game.WaterFeatures) Game.WaterFeatures.scatter(grid, key);
 
         // Keep the way clear from the land edge to the water's edge in the
@@ -380,7 +353,7 @@ Game.Forest = (function() {
     function startTransition(fromGrid, dx, dy) {
         Game.world.overworldTransition = {
             fromGrid: fromGrid,
-            toGrid: World().cloneGrid(Game.world.grid),
+            toGrid: Game.Areas.cloneGrid(Game.world.grid),
             direction: {x: dx, y: dy},
             startTime: Date.now(),
             duration: TRANSITION_MS
@@ -412,11 +385,11 @@ Game.Forest = (function() {
 
         saveCurrent() {
             if (depth() === 0) {
-                World().saveCurrentOverworldSection();
+                Game.Areas.saveCurrentOverworldSection();
                 return;
             }
-            sections()[path()[depth() - 1].key] = World().cloneGrid(Game.world.grid);
-            World().saveOutdoorEntities();
+            sections()[path()[depth() - 1].key] = Game.Areas.cloneGrid(Game.world.grid);
+            Game.Areas.saveOutdoorEntities();
         },
 
         /**
@@ -431,7 +404,7 @@ Game.Forest = (function() {
 
             const p = playerPos();
             if (!p) return false;
-            const fromGrid = fromGridOverride || World().cloneGrid(Game.world.grid);
+            const fromGrid = fromGridOverride || Game.Areas.cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             const index = depth();
@@ -439,8 +412,8 @@ Game.Forest = (function() {
             path().push({key: key, treeX: treeX, treeY: treeY});
 
             const cached = sections()[key];
-            Game.world.grid = cached ? World().cloneGrid(cached) : generate(index, key, treeX, treeY);
-            World().loadOutdoorEntities();
+            Game.world.grid = cached ? Game.Areas.cloneGrid(cached) : generate(index, key, treeX, treeY);
+            Game.Areas.loadOutdoorEntities();
 
             const parent = parentGridAt(index);
             const width = gridWidth(Game.world.grid);
@@ -456,7 +429,7 @@ Game.Forest = (function() {
             if (!Game.world.grid[p.y][p.x].walkable) {
                 Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
-            sections()[key] = World().cloneGrid(Game.world.grid);
+            sections()[key] = Game.Areas.cloneGrid(Game.world.grid);
 
             startTransition(fromGrid, dx, dy);
             Game.Systems.Vision.update(Game.world.playerEid);
@@ -473,7 +446,7 @@ Game.Forest = (function() {
         enterShore(wdx, wdy, waterTile) {
             const p = playerPos();
             if (!p || depth() >= MAX_DEPTH) return false;
-            const fromGrid = World().cloneGrid(Game.world.grid);
+            const fromGrid = Game.Areas.cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             const index = depth();
@@ -481,10 +454,10 @@ Game.Forest = (function() {
             path().push({key: key, treeX: p.x, treeY: p.y, kind: 'shore'});
 
             const cached = sections()[key];
-            Game.world.grid = cached ? World().cloneGrid(cached)
+            Game.world.grid = cached ? Game.Areas.cloneGrid(cached)
                 : generateShore(index, key, p.x, p.y, wdx, wdy, waterTile);
-            sections()[key] = World().cloneGrid(Game.world.grid);
-            World().loadOutdoorEntities();
+            sections()[key] = Game.Areas.cloneGrid(Game.world.grid);
+            Game.Areas.loadOutdoorEntities();
 
             const arrive = shoreArrival(Game.world.grid, wdx, wdy);
             p.x = arrive.x;
@@ -511,7 +484,7 @@ Game.Forest = (function() {
                 x: p.x,
                 y: p.y
             };
-            const fromGrid = World().cloneGrid(Game.world.grid);
+            const fromGrid = Game.Areas.cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             // Step out beside the tree we came from; if that is off the parent
@@ -541,10 +514,10 @@ Game.Forest = (function() {
             }
 
             if (depth() > 0) {
-                Game.world.grid = World().cloneGrid(sections()[path()[depth() - 1].key]);
-                World().loadOutdoorEntities();
+                Game.world.grid = Game.Areas.cloneGrid(sections()[path()[depth() - 1].key]);
+                Game.Areas.loadOutdoorEntities();
             } else {
-                World().loadOverworldSection(nextSection || Game.world.overworldSection || {x: 0, y: 0});
+                Game.Areas.loadOverworldSection(nextSection || Game.world.overworldSection || {x: 0, y: 0});
             }
 
             const tile = Game.world.grid[ty][tx];
@@ -559,7 +532,7 @@ Game.Forest = (function() {
                 Game.world.grid = snapshot.grid;
                 p.x = snapshot.x;
                 p.y = snapshot.y;
-                World().loadOutdoorEntities();
+                Game.Areas.loadOutdoorEntities();
                 addMessage('That way is blocked.');
                 return false;
             }

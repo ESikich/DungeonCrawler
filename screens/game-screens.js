@@ -199,7 +199,7 @@
                 addMessage('You can only check the map in the overworld.');
                 return false;
             }
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             this.view = mapViewFor(Game.world.overworldSection, visitedMapBounds());
             this.transition = null;
         },
@@ -272,10 +272,10 @@
             const sleep = Game.state.sleep;
             const playerEid = Game.world.playerEid;
             const woke = Game.Clock.updateSleep(now);
-            Game.Items.healWhileSleeping(sleep, playerEid);
-            Game.Items.deliverFishingPole(sleep, playerEid);
+            Game.Camp.healWhileSleeping(sleep, playerEid);
+            Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
-                Game.Items.wakeUp(woke, playerEid, sleep);
+                Game.Camp.wakeUp(woke, playerEid, sleep);
                 Screens.close(this);
             }
         },
@@ -370,7 +370,7 @@
     // While carrying the bedroll outdoors, a small badge says when the
     // player is standing somewhere it would work.
     function renderCampHint(playerEid) {
-        const text = Game.Items.campHint ? Game.Items.campHint(playerEid) : null;
+        const text = Game.Camp.campHint(playerEid);
         if (!text) return;
         ctx.save();
         ctx.font = '16px monospace';

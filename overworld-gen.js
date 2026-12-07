@@ -1,11 +1,32 @@
 /** =========================
  *  Overworld generation: each screen of the world from shared regional
  *  noise (terrain, lakes, rivers, bridges, shores), seams that match the
- *  screens beside it, and the start area. Writes into Game.world.grid.
+ *  screens beside it, and the start area. Returns grids: Game.Areas makes
+ *  them live. It reads the world's seed, and keeps records by it (each
+ *  screen's natural border, the dungeons found); the start reroll changes it.
  *  ========================= */
 
 Game.OverworldGen = (function() {
     'use strict';
+
+    // The grid being worked on, for the duration of one exported call (see
+    // withGrid). Calls can nest: generating a neighbour to match seams
+    // works on its own grid and then puts this one back.
+    let grid = null;
+
+    function withGrid(target, work) {
+        const outer = grid;
+        grid = target;
+        try {
+            return work();
+        } finally {
+            grid = outer;
+        }
+    }
+
+    function inGrid(x, y) {
+        return x >= 0 && y >= 0 && y < grid.length && x < grid[0].length;
+    }
 
     function overworldSectionKey(section) {
         return section.x + ',' + section.y;
@@ -46,7 +67,7 @@ Game.OverworldGen = (function() {
 
         for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                const tile = Game.world.grid[y][x];
+                const tile = grid[y][x];
                 if (!tile || !tile.walkable || tile.special === 'bridge') continue;
 
                 const distance = Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
@@ -67,7 +88,6 @@ Game.OverworldGen = (function() {
             ? { x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: 4 }
             : findOverworldDungeonEntrance(section);
         applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
-        rememberDungeonEntrance(section, entrance);
         return entrance;
     }
 
@@ -119,13 +139,13 @@ Game.OverworldGen = (function() {
     }
 
     function applyOverworldTile(x, y, tile) {
-        if (inBounds(x, y)) Game.world.grid[y][x] = tile;
+        if (inGrid(x, y)) grid[y][x] = tile;
     }
 
     function paintRegionalOverworldTerrain(section) {
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                const tile = Game.world.grid[y][x];
+                const tile = grid[y][x];
                 if (!tile || tile.special === 'water' || tile.special === 'ocean' || tile.special === 'bridge') continue;
 
                 const worldX = overworldWorldX(section, x);
@@ -420,7 +440,7 @@ Game.OverworldGen = (function() {
             const current = frontier.splice(index, 1)[0];
             const key = current.x + ',' + current.y;
 
-            if (!inBounds(current.x, current.y) || painted.has(key)) continue;
+            if (!inGrid(current.x, current.y) || painted.has(key)) continue;
             if (avoidWater && isWaterLike(current.x, current.y)) continue;
 
             applyOverworldTile(current.x, current.y, tileFactory());
@@ -430,7 +450,7 @@ Game.OverworldGen = (function() {
             for (let i = 0; i < dirs.length; i++) {
                 const nx = current.x + dirs[i][0];
                 const ny = current.y + dirs[i][1];
-                if (!inBounds(nx, ny)) continue;
+                if (!inGrid(nx, ny)) continue;
 
                 const spread = overworldNoise(section, nx, ny, salt + attempts + i * 19);
                 if (spread > spreadCutoff) frontier.push({x: nx, y: ny});
@@ -444,9 +464,9 @@ Game.OverworldGen = (function() {
                 if (Math.abs(dx) + Math.abs(dy) <= 1) {
                     const x = cx + dx;
                     const y = cy + dy;
-                    if (!inBounds(x, y)) continue;
-                    if (Game.world.grid[y][x].special === 'water' ||
-                        Game.world.grid[y][x].special === 'ocean') {
+                    if (!inGrid(x, y)) continue;
+                    if (grid[y][x].special === 'water' ||
+                        grid[y][x].special === 'ocean') {
                         continue;
                     } else {
                         applyOverworldTile(x, y, Tile.grass());
@@ -545,21 +565,21 @@ Game.OverworldGen = (function() {
     }
 
     function isWaterLike(x, y) {
-        if (!inBounds(x, y)) return false;
-        const special = Game.world.grid[y][x].special;
+        if (!inGrid(x, y)) return false;
+        const special = grid[y][x].special;
         return special === 'water' || special === 'ocean';
     }
 
     function isLandLike(x, y) {
-        return inBounds(x, y) && !isWaterLike(x, y) && Game.world.grid[y][x].special !== 'bridge';
+        return inGrid(x, y) && !isWaterLike(x, y) && grid[y][x].special !== 'bridge';
     }
 
     function isBridgeApproach(x, y) {
-        return inBounds(x, y) &&
-            Game.world.grid[y][x].walkable &&
+        return inGrid(x, y) &&
+            grid[y][x].walkable &&
             !isWaterLike(x, y) &&
-            Game.world.grid[y][x].special !== 'bridge' &&
-            Game.world.grid[y][x].special !== 'dungeonEntrance';
+            grid[y][x].special !== 'bridge' &&
+            grid[y][x].special !== 'dungeonEntrance';
     }
 
     function cleanupTinyWater() {
@@ -567,7 +587,7 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].special !== 'water') continue;
+                if (grid[y][x].special !== 'water') continue;
 
                 let adjacentWater = 0;
                 const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -648,7 +668,7 @@ Game.OverworldGen = (function() {
         if (!isBridgeApproach(startX - 1, y) || !isBridgeApproach(endX + 1, y)) return false;
 
         for (let x = startX; x <= endX; x++) {
-            if (Game.world.grid[y][x].special !== 'water') return false;
+            if (grid[y][x].special !== 'water') return false;
         }
         for (let x = startX; x <= endX; x++) {
             if (!isWaterLike(x, y - 1) || !isWaterLike(x, y + 1)) return false;
@@ -677,7 +697,7 @@ Game.OverworldGen = (function() {
         if (!isBridgeApproach(x, startY - 1) || !isBridgeApproach(x, endY + 1)) return false;
 
         for (let y = startY; y <= endY; y++) {
-            if (Game.world.grid[y][x].special !== 'water') return false;
+            if (grid[y][x].special !== 'water') return false;
         }
         for (let y = startY; y <= endY; y++) {
             if (!isWaterLike(x - 1, y) || !isWaterLike(x + 1, y)) return false;
@@ -702,7 +722,7 @@ Game.OverworldGen = (function() {
     function hasBridgeNearHorizontalRun(startX, endX, y) {
         for (let yy = y - 1; yy <= y + 1; yy++) {
             for (let x = startX - 1; x <= endX + 1; x++) {
-                if (inBounds(x, yy) && Game.world.grid[yy][x].special === 'bridge') return true;
+                if (inGrid(x, yy) && grid[yy][x].special === 'bridge') return true;
             }
         }
         return false;
@@ -711,7 +731,7 @@ Game.OverworldGen = (function() {
     function hasBridgeNearVerticalRun(x, startY, endY) {
         for (let y = startY - 1; y <= endY + 1; y++) {
             for (let xx = x - 1; xx <= x + 1; xx++) {
-                if (inBounds(xx, y) && Game.world.grid[y][xx].special === 'bridge') return true;
+                if (inGrid(xx, y) && grid[y][xx].special === 'bridge') return true;
             }
         }
         return false;
@@ -721,7 +741,7 @@ Game.OverworldGen = (function() {
         for (let y = 2; y < Game.config.DUNGEON_HEIGHT - 2; y++) {
             let runStart = null;
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                const special = Game.world.grid[y][x].special;
+                const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = x;
                 } else {
@@ -743,7 +763,7 @@ Game.OverworldGen = (function() {
         for (let x = 2; x < Game.config.DUNGEON_WIDTH - 2; x++) {
             let runStart = null;
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-                const special = Game.world.grid[y][x].special;
+                const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = y;
                 } else {
@@ -769,7 +789,7 @@ Game.OverworldGen = (function() {
         for (let y = 2; y < Game.config.DUNGEON_HEIGHT - 2; y++) {
             let runStart = null;
             for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                const special = Game.world.grid[y][x].special;
+                const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = x;
                 } else {
@@ -784,7 +804,7 @@ Game.OverworldGen = (function() {
         for (let x = 2; x < Game.config.DUNGEON_WIDTH - 2; x++) {
             let runStart = null;
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-                const special = Game.world.grid[y][x].special;
+                const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = y;
                 } else {
@@ -802,8 +822,8 @@ Game.OverworldGen = (function() {
     function bridgeTileHasValidSpan(x, y) {
         let startX = x;
         let endX = x;
-        while (inBounds(startX - 1, y) && Game.world.grid[y][startX - 1].special === 'bridge') startX--;
-        while (inBounds(endX + 1, y) && Game.world.grid[y][endX + 1].special === 'bridge') endX++;
+        while (inGrid(startX - 1, y) && grid[y][startX - 1].special === 'bridge') startX--;
+        while (inGrid(endX + 1, y) && grid[y][endX + 1].special === 'bridge') endX++;
 
         if (endX > startX && isBridgeApproach(startX - 1, y) && isBridgeApproach(endX + 1, y)) {
             let waterOnBothSides = true;
@@ -818,8 +838,8 @@ Game.OverworldGen = (function() {
 
         let startY = y;
         let endY = y;
-        while (inBounds(x, startY - 1) && Game.world.grid[startY - 1][x].special === 'bridge') startY--;
-        while (inBounds(x, endY + 1) && Game.world.grid[endY + 1][x].special === 'bridge') endY++;
+        while (inGrid(x, startY - 1) && grid[startY - 1][x].special === 'bridge') startY--;
+        while (inGrid(x, endY + 1) && grid[endY + 1][x].special === 'bridge') endY++;
 
         if (endY > startY && isBridgeApproach(x, startY - 1) && isBridgeApproach(x, endY + 1)) {
             let waterOnBothSides = true;
@@ -840,7 +860,7 @@ Game.OverworldGen = (function() {
 
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].special === 'bridge' && !bridgeTileHasValidSpan(x, y)) {
+                if (grid[y][x].special === 'bridge' && !bridgeTileHasValidSpan(x, y)) {
                     toWater.push({x, y});
                 }
             }
@@ -858,7 +878,7 @@ Game.OverworldGen = (function() {
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
                 const key = x + ',' + y;
-                if (visited.has(key) || Game.world.grid[y][x].special !== 'bridge') continue;
+                if (visited.has(key) || grid[y][x].special !== 'bridge') continue;
 
                 const stack = [{x, y}];
                 const cells = [];
@@ -872,8 +892,8 @@ Game.OverworldGen = (function() {
                         const nx = current.x + dirs[i][0];
                         const ny = current.y + dirs[i][1];
                         const nkey = nx + ',' + ny;
-                        if (!inBounds(nx, ny) || visited.has(nkey)) continue;
-                        if (Game.world.grid[ny][nx].special !== 'bridge') continue;
+                        if (!inGrid(nx, ny) || visited.has(nkey)) continue;
+                        if (grid[ny][nx].special !== 'bridge') continue;
                         visited.add(nkey);
                         stack.push({x: nx, y: ny});
                     }
@@ -913,9 +933,9 @@ Game.OverworldGen = (function() {
         const toSand = [];
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-        for (let y = 0; y < gridHeight(Game.world.grid); y++) {
-            for (let x = 0; x < gridWidth(Game.world.grid); x++) {
-                const tile = Game.world.grid[y][x];
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                const tile = grid[y][x];
                 if (!canBecomeShorelineSand(tile)) continue;
 
                 let waterBorders = 0;
@@ -964,17 +984,17 @@ Game.OverworldGen = (function() {
         const forestSources = [];
         const shoreSources = [];
 
-        for (let y = 0; y < gridHeight(Game.world.grid); y++) {
-            for (let x = 0; x < gridWidth(Game.world.grid); x++) {
-                const special = Game.world.grid[y][x].special;
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                const special = grid[y][x].special;
                 if (special === 'tree') forestSources.push({x, y});
                 if (special === 'sand' || special === 'water' || special === 'ocean') shoreSources.push({x, y});
             }
         }
 
-        for (let y = 0; y < gridHeight(Game.world.grid); y++) {
-            for (let x = 0; x < gridWidth(Game.world.grid); x++) {
-                if (!isGrassLikeTile(Game.world.grid[y][x])) continue;
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                if (!isGrassLikeTile(grid[y][x])) continue;
 
                 const forestDistance = nearestDistance(x, y, forestSources, 8);
                 const shoreDistance = nearestDistance(x, y, shoreSources, 8);
@@ -997,17 +1017,17 @@ Game.OverworldGen = (function() {
     function applyWaterTones() {
         const landSources = [];
 
-        for (let y = 0; y < gridHeight(Game.world.grid); y++) {
-            for (let x = 0; x < gridWidth(Game.world.grid); x++) {
-                if (isWaterToneSource(Game.world.grid[y][x])) {
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                if (isWaterToneSource(grid[y][x])) {
                     landSources.push({x, y});
                 }
             }
         }
 
-        for (let y = 0; y < gridHeight(Game.world.grid); y++) {
-            for (let x = 0; x < gridWidth(Game.world.grid); x++) {
-                const special = Game.world.grid[y][x].special;
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                const special = grid[y][x].special;
                 if (special !== 'water' && special !== 'ocean') continue;
 
                 const shoreDistance = nearestDistance(x, y, landSources, 6);
@@ -1108,17 +1128,7 @@ Game.OverworldGen = (function() {
         if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
         if (Game.world.overworldEdges[key]) return Game.world.overworldEdges[key];
 
-        const saved = {
-            area: Game.state.area, floor: Game.state.floor,
-            grid: Game.world.grid, rooms: Game.world.rooms, stairsPos: Game.world.stairsPos,
-            section: Game.world.overworldSection, dungeons: Object.assign({}, Game.world.dungeons)
-        };
-        generateOverworldSection(section);
-        const edges = readSeamEdges(Game.world.grid);
-        Game.state.area = saved.area; Game.state.floor = saved.floor;
-        Game.world.grid = saved.grid; Game.world.rooms = saved.rooms; Game.world.stairsPos = saved.stairsPos;
-        Game.world.overworldSection = saved.section; Game.world.dungeons = saved.dungeons;
-
+        const edges = readSeamEdges(buildSection(section).grid);
         Game.world.overworldEdges[key] = edges;
         return edges;
     }
@@ -1134,11 +1144,10 @@ Game.OverworldGen = (function() {
     }
 
     /**
-     * Match the live grid's borders (screen `section`, just generated) to its
+     * Match the grid's borders (screen `section`, just generated) to its
      * neighbours'. Records this screen's natural border first.
      */
     function matchOverworldSeams(section) {
-        const grid = Game.world.grid;
         const w = gridWidth(grid), h = gridHeight(grid);
         if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
         const natural = readSeamEdges(grid);
@@ -1170,27 +1179,33 @@ Game.OverworldGen = (function() {
         }
     }
 
-    function generateOverworldSection(section) {
-        Game.state.area = 'overworld';
-        Game.state.floor = 0;
-        Game.world.grid = [];
+    /**
+     * Screen `section` of the overworld as the seed makes it, before its seams
+     * are matched: {grid, entrance} (entrance: its dungeon's, or null).
+     * Changes nothing in the world.
+     */
+    function buildSection(section) {
+        const built = [];
         // Where this grid is in the world (cloneGrid carries it): trees use it to
         // know which tree they are (see Game.Foliage).
-        Game.world.grid.place = {kind: 'overworld', x: section.x, y: section.y};
-        Game.world.rooms = [new Room(1, 1, Game.config.DUNGEON_WIDTH - 2, Game.config.DUNGEON_HEIGHT - 2, 'overworld')];
-        Game.world.stairsPos = { x: null, y: null };
-        Game.world.overworldSection = { x: section.x, y: section.y };
+        built.place = {kind: 'overworld', x: section.x, y: section.y};
+        return withGrid(built, () => {
+            const entrance = paintSection(section);
+            return {grid: built, entrance};
+        });
+    }
 
+    function paintSection(section) {
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            Game.world.grid[y] = [];
+            grid[y] = [];
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
                 const grassNoise = overworldField(overworldWorldX(section, x), overworldWorldY(section, y), 9);
                 if (grassNoise < 0.22) {
-                    Game.world.grid[y][x] = Tile.darkGrass();
+                    grid[y][x] = Tile.darkGrass();
                 } else if (grassNoise > 0.78) {
-                    Game.world.grid[y][x] = Tile.lightGrass();
+                    grid[y][x] = Tile.lightGrass();
                 } else {
-                    Game.world.grid[y][x] = Tile.grass();
+                    grid[y][x] = Tile.grass();
                 }
             }
         }
@@ -1198,9 +1213,6 @@ Game.OverworldGen = (function() {
         paintOcean(section);
         paintRegionalWater(section);
         paintRegionalOverworldTerrain(section);
-
-        const midX = Math.floor(Game.config.DUNGEON_WIDTH / 2);
-        const midY = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
 
         if (overworldRandom(section, 71) > 0.55) {
             const lakeX = overworldRange(section, 72, 4, Game.config.DUNGEON_WIDTH - 5);
@@ -1257,23 +1269,20 @@ Game.OverworldGen = (function() {
         applyShorelineSand();
         applyGrassTones();
         applyWaterTones();
-        if (!(section.x === 0 && section.y === 0)) {
-            placeDungeonEntranceForSection(section);
-        }
-
-        return { x: midX, y: midY };
+        if (section.x === 0 && section.y === 0) return null;
+        return placeDungeonEntranceForSection(section);
     }
 
     const MIN_START_LAND_TILES = 60;
     const MAX_START_ATTEMPTS = 25;
 
     /**
-     * Walkable tiles reachable from (sx, sy) in the live grid, and whether that
+     * Walkable tiles reachable from (sx, sy) in the grid, and whether that
      * area reaches a section edge (so the player can travel on).
      */
     function startAreaReach(sx, sy) {
-        const width = gridWidth(Game.world.grid);
-        const height = gridHeight(Game.world.grid);
+        const width = gridWidth(grid);
+        const height = gridHeight(grid);
         const seen = new Set([sx + ',' + sy]);
         const queue = [{x: sx, y: sy}];
         let touchesEdge = false;
@@ -1286,7 +1295,7 @@ Game.OverworldGen = (function() {
                 const nx = cell.x + dirs[i][0];
                 const ny = cell.y + dirs[i][1];
                 const key = nx + ',' + ny;
-                if (seen.has(key) || !inBounds(nx, ny) || !Game.world.grid[ny][nx].walkable) continue;
+                if (seen.has(key) || !inGrid(nx, ny) || !grid[ny][nx].walkable) continue;
                 seen.add(key);
                 queue.push({x: nx, y: ny});
             }
@@ -1314,23 +1323,28 @@ Game.OverworldGen = (function() {
         for (let step = 1; step <= dir.distance; step++) {
             const x = spawn.x + dir.dx * step;
             const y = spawn.y + dir.dy * step;
-            const tile = Game.world.grid[y][x];
+            const tile = grid[y][x];
             if (tile.walkable) continue;
             const isWater = tile.special === 'water' || tile.special === 'ocean';
             applyOverworldTile(x, y, isWater ? Tile.bridge() : Tile.grass());
         }
     }
 
-    function generateOverworld() {
+    /**
+     * A new world's start screen: {grid, spawn, entrance} (Game.Areas.newOverworld
+     * makes it live). Rerolls the world (its seed, and the records kept for the
+     * old seed) until the start isn't cut off, an island in a lake say.
+     */
+    function generateStart() {
+        let start = null;
         for (let attempt = 1; attempt <= MAX_START_ATTEMPTS; attempt++) {
-            const spawn = generateStartSection();
-            if (startAreaIsPlayable(spawn)) return spawn;
+            start = buildStartSection();
+            if (withGrid(start.grid, () => startAreaIsPlayable(start.spawn))) return start;
             if (attempt === MAX_START_ATTEMPTS) {
-                carveStartEscapePath(spawn);
-                return spawn;
+                withGrid(start.grid, () => carveStartEscapePath(start.spawn));
+                return start;
             }
 
-            // The start is cut off (e.g. an island in a lake): reroll the world.
             Game.world.overworldSeed = Math.floor(Math.random() * 1000000000);
             Game.world.overworldSections = {};
             Game.world.overworldEdges = {};
@@ -1339,50 +1353,50 @@ Game.OverworldGen = (function() {
             Game.world.forestPath = [];
             Game.world.outdoorEntities = {};
         }
+        return start;
     }
 
-    function generateStartSection() {
+    /** The start screen, seams matched: {grid, spawn, entrance}. */
+    function buildStartSection() {
         const section = { x: 0, y: 0 };
-        generateOverworldSection(section);
-
+        const built = buildSection(section);
         const entrance = { x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: 4 };
         const spawn = { x: entrance.x, y: Game.config.DUNGEON_HEIGHT - 4 };
-        placeDungeonEntranceForSection(section);
 
-        for (let y = entrance.y + 1; y <= spawn.y; y++) {
-            applyOverworldTile(entrance.x, y, Tile.grass());
-        }
-        applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
-        rememberDungeonEntrance(section, entrance);
-        matchOverworldSeams(section);
-
-        Game.world.dungeonEntrancePos = entrance;
-        Game.world.overworldReturnPos = { x: entrance.x, y: entrance.y + 1 };
-        Game.world.overworldGrid = Game.world.grid;
-        Game.world.overworldSection = section;
-        Game.world.overworldSections[overworldSectionKey(section)] = Game.world.grid;
-        return spawn;
+        withGrid(built.grid, () => {
+            for (let y = entrance.y + 1; y <= spawn.y; y++) {
+                applyOverworldTile(entrance.x, y, Tile.grass());
+            }
+            applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
+            matchOverworldSeams(section);
+        });
+        return {grid: built.grid, spawn, entrance};
     }
 
+    // Passes on a grid (an overworld screen, or a forest or shore chunk).
+    const onGrid = work => (target, ...args) => withGrid(target, () => work(...args));
+
     return {
-        generateOverworld,
-        generateOverworldSection,
+        generateStart,
+        /** Screen `section` as the seed makes it: {grid, entrance}. Changes nothing in the world. */
+        generateOverworldSection: buildSection,
         overworldSectionKey,
         dungeonIdForSection,
         sectionHasDungeon,
         rememberDungeonEntrance,
-        matchOverworldSeams,
-        cleanupTinyWater,
-        pruneInvalidBridges,
-        pruneWideBridgeComponents,
-        applyShorelineSand,
-        applyGrassTones,
-        applyWaterTones,
+        /** matchOverworldSeams(grid, section): match screen `section`'s borders to its neighbours'. */
+        matchOverworldSeams: onGrid(matchOverworldSeams),
+        cleanupTinyWater: onGrid(cleanupTinyWater),
+        pruneInvalidBridges: onGrid(pruneInvalidBridges),
+        pruneWideBridgeComponents: onGrid(pruneWideBridgeComponents),
+        applyShorelineSand: onGrid(applyShorelineSand),
+        applyGrassTones: onGrid(applyGrassTones),
+        applyWaterTones: onGrid(applyWaterTones),
         seamKind,
         seamOutcome,
         MIN_START_LAND_TILES,
-        startAreaReach,
-        startAreaIsPlayable,
-        carveStartEscapePath
+        startAreaReach: onGrid(startAreaReach),
+        startAreaIsPlayable: onGrid(startAreaIsPlayable),
+        carveStartEscapePath: onGrid(carveStartEscapePath)
     };
 })();

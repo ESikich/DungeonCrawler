@@ -252,7 +252,7 @@ Game.Perf = (function() {
         const step = () => {
             if (Game.world.overworldTransition) return;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            Game.Systems.World.changeOverworldSection(dir > 0 ? Game.config.DUNGEON_WIDTH : -1, p.y);
+            Game.Areas.changeOverworldSection(dir > 0 ? Game.config.DUNGEON_WIDTH : -1, p.y);
             dir = -dir;
         };
         step();
@@ -294,7 +294,7 @@ Game.Perf = (function() {
             teardown: stopSliding,
             ablate: ['shadows']},
         {name: 'dungeon', note: 'first dungeon floor: vision/lighting layer, no sky',
-            setup() { newGame(1234); setWeather({force: 0, cover: 0}); Game.Systems.World.enterDungeon(); },
+            setup() { newGame(1234); setWeather({force: 0, cover: 0}); Game.Areas.enterDungeon(); },
             ablate: ['lighting', 'crt']}
     ];
 

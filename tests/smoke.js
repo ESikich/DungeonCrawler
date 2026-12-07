@@ -200,27 +200,16 @@ function testScreenStack() {
     assert(!result.died || (result.gameOver === 'game,inventory,gameOver' && result.gameOverHeld === 'gameOver'), 'dying should open game over on top: ' + JSON.stringify(result));
 }
 
-function testNamespaceAliases() {
-    const result = run(`
-        ({
-            itemDataFor: Game.Items.dataFor === itemDataFor,
-            itemCreate: Game.Items.create === createItem,
-            itemCreateFromData: Game.Items.createFromData === createItemFromData,
-            itemSpawn: Game.Items.spawnAvoiding === spawnItemsAvoiding,
-            itemDropLoot: Game.Items.dropLoot === dropLoot,
-            itemPickup: Game.Items.pickupAt === pickupItemsAt,
-            itemUse: Game.Items.useInventoryItem === useInventoryItem,
-            itemDrop: Game.Items.dropInventoryItem === dropInventoryItem,
-            monsterDataFor: Game.Monsters.dataFor === monsterDataFor,
-            monsterCreateFromData: Game.Monsters.createFromData === createMonsterFromData,
-            monsterSpawn: Game.Monsters.spawnAvoiding === spawnMonstersModular,
-            monsterProcessAI: Game.Monsters.processAI === processMonsterAI
-        });
-    `);
-
-    for (const [name, matches] of Object.entries(result)) {
-        assert(matches, `namespace alias should match legacy function: ${name}`);
-    }
+function testModulesKeepTheirNames() {
+    // items.js, camp.js and monsters.js keep their helpers to themselves:
+    // other files go through Game.Items, Game.Camp and Game.Monsters.
+    const names = ['ItemEffects', 'ItemHelpers', 'ItemRegistry', 'registerItem', 'itemDataFor',
+        'createItem', 'createItemFromData', 'spawnItemsAvoiding', 'dropLoot', 'pickupItemsAt',
+        'useInventoryItem', 'dropInventoryItem', 'campSiteAt', 'campHint', 'wakeUp',
+        'MonsterBehaviors', 'MonsterRegistry', 'MonsterHelpers', 'registerMonster',
+        'monsterDataFor', 'createMonsterFromData', 'spawnMonstersModular', 'processMonsterAI'];
+    const leaked = run(`${JSON.stringify(names)}.filter(name => typeof globalThis[name] !== 'undefined' || (() => { try { return eval(name) !== undefined; } catch (e) { return false; } })())`);
+    assert(leaked.length === 0, 'module helpers should not be globals: ' + leaked.join(', '));
 }
 
 function testIndexScriptOrderMatchesManifest() {
@@ -293,7 +282,7 @@ function testStartIsNeverStranded() {
             for (let i = 0; i < games; i++) {
                 Game.Controller.initGame();
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                const reach = Game.OverworldGen.startAreaReach(p.x, p.y);
+                const reach = Game.OverworldGen.startAreaReach(Game.world.grid, p.x, p.y);
                 if (!reach.touchesEdge) stranded++;
                 if (reach.size < Game.OverworldGen.MIN_START_LAND_TILES) tooSmall++;
             }
@@ -307,9 +296,9 @@ function testStartIsNeverStranded() {
                     if (!onStrip) Game.world.grid[y][x] = Tile.water();
                 }
             }
-            const islandDetected = !Game.OverworldGen.startAreaIsPlayable(p);
-            Game.OverworldGen.carveStartEscapePath(p);
-            const escapeWorks = Game.OverworldGen.startAreaReach(p.x, p.y).touchesEdge;
+            const islandDetected = !Game.OverworldGen.startAreaIsPlayable(Game.world.grid, p);
+            Game.OverworldGen.carveStartEscapePath(Game.world.grid, p);
+            const escapeWorks = Game.OverworldGen.startAreaReach(Game.world.grid, p.x, p.y).touchesEdge;
             Game.Controller.initGame();
 
             return {stranded, tooSmall, games, islandDetected, escapeWorks};
@@ -375,7 +364,7 @@ function testOverworldMapToggle() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
 
             const map = Game.Screens.open('map');
@@ -386,7 +375,7 @@ function testOverworldMapToggle() {
             const realSections = {};
             for (let sx = 1; sx <= 7; sx++) {
                 realSections[sx + ',0'] = Game.world.overworldSections[sx + ',0'];
-                Game.world.overworldSections[sx + ',0'] = Game.Systems.World.cloneGrid(Game.world.grid);
+                Game.world.overworldSections[sx + ',0'] = Game.Areas.cloneGrid(Game.world.grid);
             }
             map.pan(1, 0);
             const pannedEast = map.view.x === 1 && map.view.y === 0;
@@ -407,10 +396,10 @@ function testOverworldMapToggle() {
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
             const refused = Game.Screens.open('map') === null;
             const blockedInDungeon = refused && Game.Screens.is('game');
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
 
             return {openedInOverworld, savedCurrentSection, pannedEast, startedSmoothPan, clampedEast, clampedWest, closed, blockedInDungeon};
         })();
@@ -431,14 +420,14 @@ function testDungeonEntryAndExit() {
         (function() {
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
             const dungeonPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const entryTile = Game.world.grid[dungeonPos.y][dungeonPos.x];
             const inDungeon = Game.state.area === 'dungeon' && Game.state.floor === -1;
             const hasUpStairs = entryTile && entryTile.glyph === '<';
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
 
-            Game.Systems.World.exitDungeon({x: 1, y: 0});
+            Game.Areas.exitDungeon({x: 1, y: 0});
             const overworldPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const returnTile = Game.world.grid[overworldPos.y][overworldPos.x];
             const entrance = Game.world.dungeonEntrancePos;
@@ -469,7 +458,7 @@ function testDungeonBacktrackingAndPersistence() {
         (function() {
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
 
             let marker = null;
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1 && !marker; y++) {
@@ -483,16 +472,16 @@ function testDungeonBacktrackingAndPersistence() {
                 }
             }
 
-            Game.Systems.World.nextLevel();
+            Game.Areas.nextLevel();
             const reachedLowerFloor = Game.state.area === 'dungeon' && Game.state.floor === -2;
 
-            Game.Systems.World.previousLevel();
+            Game.Areas.previousLevel();
             const returnedToFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 1 &&
                 markerTile.color[1] === 2 && markerTile.color[2] === 3;
 
-            Game.Systems.World.previousLevel();
+            Game.Areas.previousLevel();
 
             return {
                 reachedLowerFloor,
@@ -514,7 +503,7 @@ function testDungeonMaxDepthMatchesEntryLevel() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
 
             let section = null;
@@ -529,22 +518,22 @@ function testDungeonMaxDepthMatchesEntryLevel() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Systems.World.loadOverworldSection(section);
+            Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.world.dungeonEntrancePos.x;
             p.y = Game.world.dungeonEntrancePos.y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
-            Game.Systems.World.nextLevel();
+            Game.Areas.nextLevel();
 
             const stoppedAtFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
-            const activeDungeon = Game.Systems.World.getActiveDungeon();
+            const activeDungeon = Game.Areas.getActiveDungeon();
             const maxDepth = activeDungeon ? activeDungeon.maxDepth : null;
 
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
             return {foundSection: true, stoppedAtFirstFloor, maxDepth, hasDownStairs};
         })();
     `);
@@ -559,7 +548,7 @@ function testDungeonStairsRespectMaxDepth() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
 
             let section = null;
@@ -574,14 +563,14 @@ function testDungeonStairsRespectMaxDepth() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Systems.World.loadOverworldSection(section);
+            Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.world.dungeonEntrancePos.x;
             p.y = Game.world.dungeonEntrancePos.y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
 
             const stairs = {x: p.x + 1, y: p.y};
             Game.world.grid[stairs.y][stairs.x] = Tile.stairs();
@@ -597,7 +586,7 @@ function testDungeonStairsRespectMaxDepth() {
             const stillActiveDungeon = Game.state.area === 'dungeon' &&
                 Game.world.activeDungeonId === section.x + ',' + section.y;
 
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
             return {foundSection: true, beforeFloor, afterFloor, stillActiveDungeon};
         })();
     `);
@@ -612,7 +601,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
 
             let section = null;
@@ -627,27 +616,27 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Systems.World.loadOverworldSection(section);
+            Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.world.dungeonEntrancePos.x;
             p.y = Game.world.dungeonEntrancePos.y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Systems.World.enterDungeon();
-            const firstEntryMaxDepth = Game.Systems.World.getActiveDungeon().maxDepth;
-            Game.Systems.World.exitDungeon();
+            Game.Areas.enterDungeon();
+            const firstEntryMaxDepth = Game.Areas.getActiveDungeon().maxDepth;
+            Game.Areas.exitDungeon();
 
             p.x = Game.world.dungeonEntrancePos.x;
             p.y = Game.world.dungeonEntrancePos.y;
             prog.level = 2;
-            Game.Systems.World.enterDungeon();
-            const secondEntryMaxDepth = Game.Systems.World.getActiveDungeon().maxDepth;
+            Game.Areas.enterDungeon();
+            const secondEntryMaxDepth = Game.Areas.getActiveDungeon().maxDepth;
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
-            Game.Systems.World.nextLevel();
+            Game.Areas.nextLevel();
             const stayedOnFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
 
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
             return {foundSection: true, firstEntryMaxDepth, secondEntryMaxDepth, hasDownStairs, stayedOnFirstFloor};
         })();
     `);
@@ -663,7 +652,7 @@ function testAdditionalDungeonEntrancePersistence() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
 
             let section = null;
@@ -677,7 +666,7 @@ function testAdditionalDungeonEntrancePersistence() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Systems.World.loadOverworldSection(section);
+            Game.Areas.loadOverworldSection(section);
             const entrance = Game.world.dungeonEntrancePos;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = entrance.x;
@@ -685,7 +674,7 @@ function testAdditionalDungeonEntrancePersistence() {
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
             const dungeonId = Game.world.activeDungeonId;
 
             let marker = null;
@@ -700,19 +689,19 @@ function testAdditionalDungeonEntrancePersistence() {
                 }
             }
 
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
             const returnedToSection = Game.world.overworldSection.x === section.x &&
                 Game.world.overworldSection.y === section.y;
 
             p.x = entrance.x;
             p.y = entrance.y;
-            Game.Systems.World.enterDungeon();
+            Game.Areas.enterDungeon();
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 9 &&
                 markerTile.color[1] === 8 && markerTile.color[2] === 7;
             const reenteredSameDungeon = Game.world.activeDungeonId === dungeonId;
 
-            Game.Systems.World.exitDungeon();
+            Game.Areas.exitDungeon();
 
             return {
                 foundSection: true,
@@ -733,15 +722,15 @@ function testOverworldSectionTravelAndPersistence() {
     const result = run(`
         (function() {
             if (Game.state.area !== 'overworld') {
-                Game.Systems.World.exitDungeon();
+                Game.Areas.exitDungeon();
             }
             // Walking into a tree at a section edge enters the forest, so make
             // sure the crossing points are open ground for this test.
             const midY = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
-            Game.Systems.World.loadOverworldSection({x: 1, y: 0});
+            Game.Areas.loadOverworldSection({x: 1, y: 0});
             Game.world.grid[midY][0] = Tile.grass();
-            Game.Systems.World.saveCurrentOverworldSection();
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.saveCurrentOverworldSection();
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
             Game.world.grid[midY][Game.config.DUNGEON_WIDTH - 1] = Tile.grass();
 
             Game.world.grid[1][1] = Tile.specialFloor([4, 5, 6]);
@@ -1787,7 +1776,7 @@ function testScreenSeams() {
                 Game.world.dungeons = {};
                 const grids = {};
                 for (const s of order) {
-                    Game.Systems.World.loadOverworldSection(s);
+                    Game.Areas.loadOverworldSection(s);
                     grids[s.x + ',' + s.y] = Game.world.grid;
                 }
                 return grids;
@@ -1836,11 +1825,11 @@ function testScreenSeams() {
 function testForestChunks() {
     const result = run(`
         (function() {
-            if (Game.state.area !== 'overworld') Game.Systems.World.exitDungeon();
+            if (Game.state.area !== 'overworld') Game.Areas.exitDungeon();
             Game.world.forestPath = [];
             Game.world.forestSections = {};
             Game.world.overworldTransition = null;
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             const W = Game.config.DUNGEON_WIDTH;
             const H = Game.config.DUNGEON_HEIGHT;
@@ -1894,7 +1883,7 @@ function testForestChunks() {
                 {key: 'c', treeX: 1, treeY: 1}, {key: 'd', treeX: 1, treeY: 1}];
             const blockedAtMax = Game.Forest.enter(1, 1, 1, 0) === false;
             Game.world.forestPath = [];
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             return {
                 depth1, size1, enteredWestEdge, overworldUntouched, depth2, size2,
@@ -1923,7 +1912,7 @@ function testForestChunks() {
 function testOverworldWaterAndBridgeShapes() {
     const result = run(`
         (function() {
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             let isolatedWater = 0;
             let invalidBridges = 0;
@@ -2253,16 +2242,16 @@ function testFallFoliage() {
             const genesA = F.genes(10, 20, 10, 20), genesB = F.genes(10, 20, 10, 20);
 
             // Trees know which grid they belong to.
-            if (Game.state.area !== 'overworld') Game.Systems.World.exitDungeon();
+            if (Game.state.area !== 'overworld') Game.Areas.exitDungeon();
             Game.world.forestPath = [];
             Game.world.overworldTransition = null;
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
             const grid = Game.world.grid;
             let tx = -1, ty = -1;
             for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].special === 'tree') { tx = x; ty = y; break; }
             const sameTree = tx < 0 || F.treeAt(grid, tx, ty) === F.treeAt(grid, tx, ty);
             const strangerUnknown = F.treeAt(grid.map(r => r.slice()), 0, 0) === null;
-            const cloneSame = tx < 0 || F.treeAt(Game.Systems.World.cloneGrid(grid), tx, ty) === F.treeAt(grid, tx, ty);
+            const cloneSame = tx < 0 || F.treeAt(Game.Areas.cloneGrid(grid), tx, ty) === F.treeAt(grid, tx, ty);
 
             // Screen slides: both sides are copies, and must show the same trees as the grids they copy.
             const genesOf = (g) => {
@@ -2298,7 +2287,7 @@ function testFallFoliage() {
                 JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.grid));
             Game.world.overworldTransition = null;
             Game.world.forestPath = [];
-            Game.Systems.World.loadOverworldSection({x: 0, y: 0});
+            Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             // A source with rate 0 (a bare tree) drops no leaves.
             const L = Game.Leaves;
@@ -2426,7 +2415,7 @@ function testBedroll() {
     const result = run(`
         (function() {
             Game.Controller.initGame();
-            const W = Game.Systems.World;
+            const W = Game.Areas;
             const bedrolls = () => Game.ECS.getEntitiesWith(['item', 'position'])
                 .filter(eid => Game.ECS.getComponent(eid, 'item').effect === 'sleep');
             const start = bedrolls();
@@ -2503,7 +2492,7 @@ function testBedroll() {
             grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
             const treeOnlyUse = Game.Items.useInventoryItem(index);
             grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
-            const camp = Game.Items.campSiteAt(p.x, p.y);
+            const camp = Game.Camp.campSiteAt(p.x, p.y);
             const noSleepYet = !Game.state.sleep;
             // A rock does as well as a tree for a night camp.
             grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.rock();
@@ -2538,10 +2527,10 @@ function testBedroll() {
                 const sl = Game.state.sleep, ms = Game.Clock.SLEEP_SECONDS * 1000;
                 const startHp = hp.hp;
                 Game.Clock.updateSleep(sl.startMs + ms / 2);
-                Game.Items.healWhileSleeping(sl, Game.world.playerEid);
+                Game.Camp.healWhileSleeping(sl, Game.world.playerEid);
                 const midHp = hp.hp;
                 Game.Clock.updateSleep(sl.startMs + ms);
-                Game.Items.healWhileSleeping(sl, Game.world.playerEid);
+                Game.Camp.healWhileSleeping(sl, Game.world.playerEid);
                 const slept = sl.to - sl.from;
                 const r = {slept, healed: hp.hp - startHp, midway: midHp - startHp,
                     expected: Math.min(missing, Math.ceil(missing / 2 * slept / 480 - 1e-9))};
@@ -2549,18 +2538,18 @@ function testBedroll() {
                 return r;
             }
             const heal = {long: sleepFrom(22 * 60, 41), short: sleepFrom(5 * 60 + 30, 41),
-                full: sleepFrom(22 * 60, 0), eight: Game.Items.sleepHealing(41, 8 * 60),
-                twelve: Game.Items.sleepHealing(41, 12 * 60), twenty: Game.Items.sleepHealing(41, 20 * 60)};
+                full: sleepFrom(22 * 60, 0), eight: Game.Camp.sleepHealing(41, 8 * 60),
+                twelve: Game.Camp.sleepHealing(41, 12 * 60), twenty: Game.Camp.sleepHealing(41, 20 * 60)};
 
             // The camping-spot badge: a camp site (water + tree), then a plain spot.
             setRing(Tile.grass);
             grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
             grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
-            const hint = {camp: Game.Items.campHint(Game.world.playerEid)};
+            const hint = {camp: Game.Camp.campHint(Game.world.playerEid)};
             grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.grass();
-            hint.none = Game.Items.campHint(Game.world.playerEid);
+            hint.none = Game.Camp.campHint(Game.world.playerEid);
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0.6;
-            hint.storm = Game.Items.campHint(Game.world.playerEid);
+            hint.storm = Game.Camp.campHint(Game.world.playerEid);
             Game.Weather.force = null;
 
             // Sunset warning: once, in the last half hour of daylight.
@@ -2669,14 +2658,14 @@ function testFishingPoleDelivery() {
             Game.Items.useInventoryItem(index);
             const sleep = Game.state.sleep, ms = Game.Clock.SLEEP_SECONDS * 1000;
             Game.Clock.updateSleep(sleep.startMs + ms / 4);
-            const early = Game.Items.deliverFishingPole(sleep, eid);
+            const early = Game.Camp.deliverFishingPole(sleep, eid);
             Game.Clock.updateSleep(sleep.startMs + ms * 0.6);
-            const placed = Game.Items.deliverFishingPole(sleep, eid);
-            const again = Game.Items.deliverFishingPole(sleep, eid);
+            const placed = Game.Camp.deliverFishingPole(sleep, eid);
+            const again = Game.Camp.deliverFishingPole(sleep, eid);
             const pos = placed !== null ? Game.ECS.getComponent(placed, 'position') : null;
             Game.world.messages = [];
             const woke = Game.Clock.updateSleep(sleep.startMs + ms);
-            Game.Items.wakeUp(woke, eid, sleep);
+            Game.Camp.wakeUp(woke, eid, sleep);
             const shoreMsg = Game.world.messages.some(m => /shore/.test(m.text));
 
             // A second night brings no second pole.
@@ -2684,11 +2673,11 @@ function testFishingPoleDelivery() {
             Game.Items.useInventoryItem(index);
             const sleep2 = Game.state.sleep;
             Game.Clock.updateSleep(sleep2.startMs + ms);
-            Game.Items.deliverFishingPole(sleep2, eid);
+            Game.Camp.deliverFishingPole(sleep2, eid);
 
             return {early, placed: placed !== null, again, pos, sandAt,
                 onSand: pos && grid[pos.y][pos.x].special === 'sand',
-                byWater: pos && Game.Items.campSiteAt(pos.x, pos.y).water,
+                byWater: pos && Game.Camp.campSiteAt(pos.x, pos.y).water,
                 sprite: pos && Game.ECS.getComponent(placed, 'descriptor').sprite,
                 shoreMsg, count: poles().length};
         })();
@@ -2744,7 +2733,7 @@ function testShoreChunks() {
                         }
                     }
                 });
-                Game.Systems.World.saveCurrentOverworldSection();
+                Game.Areas.saveCurrentOverworldSection();
                 const used = Game.Items.useInventoryItem(index);
                 Game.world.overworldTransition = null;
                 const g = Game.world.grid;
@@ -2780,7 +2769,7 @@ function testShoreChunks() {
             // At the shore, the pole casts (no turn); a return visit finds the same shore.
             home.x -= 1;   // a fresh spot (shores are kept per spot and direction)
             clearAround(grid => { grid[home.y][home.x + 1] = Tile.ocean(); });
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
             const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.special)));
@@ -2836,7 +2825,7 @@ function testWaterFeatures() {
                 for (let i = 0; i < spots; i++) {
                     p.x = home.x - 6 + i; p.y = row;
                     Game.world.grid[p.y][p.x] = Tile.grass();   // somewhere the player could stand
-                    Game.Systems.World.saveCurrentOverworldSection();
+                    Game.Areas.saveCurrentOverworldSection();
                     const w = make();
                     Game.Forest.enterShore(1, 0, w);
                     Game.world.overworldTransition = null;
@@ -2997,7 +2986,7 @@ function testFishing() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             inv.items.length = 0;
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('fishingPole'))));
             Game.state.timeMinutes = 12 * 60;
@@ -3261,7 +3250,7 @@ function testShoreTime() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             const overworldTurn = Game.Clock.minutesPerTurn();
             Game.Forest.enterShore(1, 0, Tile.water());
             Game.world.overworldTransition = null;
@@ -3319,7 +3308,7 @@ function testTackle() {
             const g = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.water();
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             out.noBoxRig = T.current();
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
             out.boxRig = T.current() && T.current().id;
@@ -3420,7 +3409,7 @@ function testFishingRules() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
-            Game.Systems.World.saveCurrentOverworldSection();
+            Game.Areas.saveCurrentOverworldSection();
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
             Game.Forest.enterShore(1, 0, Tile.water());
             Game.world.overworldTransition = null;
@@ -3475,7 +3464,7 @@ testEventBusResetScopes();
 testStateResetsToFresh();
 testSkyUpdatesWithoutRenderer();
 testScreenStack();
-testNamespaceAliases();
+testModulesKeepTheirNames();
 initializeSession();
 testGeneratedDungeon();
 testOverworldSeedChangesBetweenGames();
