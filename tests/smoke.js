@@ -93,6 +93,24 @@ function testStateResetsToFresh() {
     assert(result.sameObject, 'resets should keep the same Game.state object');
 }
 
+function testSkyUpdatesWithoutRenderer() {
+    const result = run(`
+        Game.Controller.init({canvasId: 'gameCanvas', renderer: fakeRenderer, inputHandler: fakeInput});
+        Game.Controller.initGame();
+        Game.Weather.shown.lastSeconds = null;
+        Game.Wind.travel = null;
+        Game.Controller.update();
+        const out = {ticked: Game.Weather.shown.lastSeconds !== null, driven: Game.Wind.travel !== null,
+          drift: Number.isFinite(Game.Clouds.driftX) && Number.isFinite(Game.Clouds.driftY)};
+        Game.Wind.undrive();   // later tests expect the steady, undriven wind
+        out;
+    `);
+
+    assert(result.ticked, 'Controller.update() should ease the shown sky (Game.Weather.tick), not the renderer');
+    assert(result.driven, 'Controller.update() should drive the wind');
+    assert(result.drift, 'Controller.update() should keep the cloud drift finite');
+}
+
 function testNamespaceAliases() {
     const result = run(`
         ({
@@ -3366,6 +3384,7 @@ function testFishingRules() {
 testIndexScriptOrderMatchesManifest();
 testEventBusResetScopes();
 testStateResetsToFresh();
+testSkyUpdatesWithoutRenderer();
 testNamespaceAliases();
 initializeSession();
 testGeneratedDungeon();

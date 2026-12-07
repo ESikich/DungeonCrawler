@@ -9,20 +9,6 @@ Game.VisualEffects = (function() {
     let damageNumbers = [];
     let dungeonShakeData = null;
     let colorPulses = new Map();
-    let animationFrameId = null;
-    let isRunning = false;
-    
-    // Independent animation loop - runs at 60fps regardless of game turns
-    function animationLoop() {
-        if (!isRunning) return;
-        
-        updateEffects();
-        animationFrameId = requestAnimationFrame(animationLoop);
-    }
-    
-    function updateEffects() {
-        updateDamageNumbers();
-    }
     
     function updateDamageNumbers() {
         for (let i = damageNumbers.length - 1; i >= 0; i--) {
@@ -60,20 +46,9 @@ Game.VisualEffects = (function() {
     }
     
     return {
-        // Start the independent animation loop
-        start() {
-            if (isRunning) return;
-            isRunning = true;
-            animationLoop();
-        },
-        
-        // Stop the animation loop
-        stop() {
-            isRunning = false;
-            if (animationFrameId) {
-                cancelAnimationFrame(animationFrameId);
-                animationFrameId = null;
-            }
+        // Once a frame (from Game.Controller.update), whatever the turns do.
+        update() {
+            updateDamageNumbers();
         },
         
         // Dungeon Shake Effect
@@ -84,8 +59,7 @@ Game.VisualEffects = (function() {
                     duration: duration,
                     startTime: Date.now()
                 };
-                
-                console.log(`Dungeon shake applied: intensity=${intensity}, duration=${duration}`);
+
             },
             
             isActive() {

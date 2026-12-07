@@ -1,22 +1,10 @@
 /** =========================
- *  Visual Effects Integration - Fixed for Turn-Based Game
- *  Sets up independent 60fps animation loop alongside turn-based game logic
+ *  Visual Effects Integration
+ *  Visual reactions to gameplay events (the effects update with the main loop)
  *  ========================= */
 
 // Centralized visual reactions to gameplay events
 if (Game.Events) {
-    Game.Events.on('controller.init', function() {
-        Game.VisualEffects.start();
-    });
-
-    Game.Events.on('controller.start', function() {
-        Game.VisualEffects.start();
-    });
-
-    Game.Events.on('controller.stop', function() {
-        Game.VisualEffects.stop();
-    });
-
     Game.Events.on('combat.damage', function(event) {
         if (!event.position) return;
 
@@ -166,27 +154,6 @@ if (Game.Events) {
         }
     });
 }
-
-// Initialize visual effects when game starts
-document.addEventListener('DOMContentLoaded', function() {
-    if (Game.VisualEffects) {
-        console.log('Visual Effects System loaded successfully!');
-        
-        // Start the visual effects immediately
-        Game.VisualEffects.start();
-        
-        // Add subtle startup effect
-        setTimeout(() => {
-            if (Game.world.playerEid) {
-                const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                if (ppos) {
-                    // 3 second golden pulse for game start
-                    Game.VFX.pulse(Game.world.playerEid, 'gold', 0.004, 0.2, 3000);
-                }
-            }
-        }, 1000);
-    }
-});
 
 // Export for debugging
 window.VFX = Game.VFX;

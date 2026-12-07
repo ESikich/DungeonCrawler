@@ -10,6 +10,14 @@ function randInt(min, max) {
 }
 
 /**
+ * Seconds on the animation clock (real time, kept small so sin() stays
+ * precise). Wind, sway, rain and cloud motion all run on it.
+ */
+function animationSeconds() {
+    return (Date.now() % 10000000) / 1000;
+}
+
+/**
  * Check if coordinates are within the active grid. Forest chunks can be
  * smaller than the standard dungeon size, so prefer the live grid's shape.
  */
@@ -636,6 +644,39 @@ Game.Clouds = {
     EDGE: 0.05,           // fringe width in noise units (smaller = harsher edge)
     THIN: 0.7,            // shadow strength at a cloud's thin edge (cores reach 1)
     _levels: null,        // sorted sample of the noise, for threshold()
+
+    // The clouds ride the wind on game time: their offset (in tiles) builds
+    // up from the weather's wind for every game minute that passes, so they
+    // turn and slow with it, stand still when the clock does (night between
+    // turns, menus, deep forest), and race by while you sleep. The shown
+    // offset (driftX, driftY) eases after the true one, so a turn's minutes
+    // glide rather than jump.
+    DRIFT_SPEED: 0.2,         // tiles per game minute in an average (10 mph) wind
+    DRIFT_EASE_SECONDS: 0.2,  // how quickly the shown clouds catch up
+    DRIFT_SNAP_TILES: 25,     // further behind than this (a long sleep, a time jump): snap
+    DRIFT_CARRY_SLACK: 2,     // minutes: a dropped clock fraction (at sunset) is not time running back
+    driftX: 0,
+    driftY: 0,
+    _target: {x: 0, y: 0, minutes: null},
+    _lastSeconds: null,
+
+    /** Once a frame: move the clouds with the wind of `sky` (Game.Weather.sky()). */
+    drift(seconds, sky) {
+        const target = this._target;
+        const minutes = Game.Clock.preciseMinutes();
+        let dm = target.minutes === null ? 0 : minutes - target.minutes;
+        if (dm < 0 && dm > -this.DRIFT_CARRY_SLACK) dm = 0;
+        else target.minutes = minutes;
+        target.x += sky.windX * this.DRIFT_SPEED * dm;
+        target.y += sky.windY * this.DRIFT_SPEED * dm;
+
+        const dt = this._lastSeconds === null ? 0 : clamp(seconds - this._lastSeconds, 0, 0.25);
+        this._lastSeconds = seconds;
+        const gx = target.x - this.driftX, gy = target.y - this.driftY;
+        const k = Math.hypot(gx, gy) > this.DRIFT_SNAP_TILES ? 1 : 1 - Math.exp(-dt / this.DRIFT_EASE_SECONDS);
+        this.driftX += gx * k;
+        this.driftY += gy * k;
+    },
 
     hash(ix, iy) {
         // Integer hash (much cheaper than a sin hash; this runs ~100k times a rebuild).

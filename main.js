@@ -118,8 +118,21 @@ Game.Controller = (function() {
                 Game.Clock.tick(dt, Game.state.area === 'dungeon' || Game.Clock.atShore());
             }
             this.checkSunsetWarning();
+            this.updateSky();
             messageSystem.update();
             systems.Effects.update();
+            if (Game.VisualEffects) Game.VisualEffects.update();
+        },
+
+        // Once a frame, in a game: ease the shown sky towards the weather,
+        // drift the clouds and drive the wind the trees and leaves follow.
+        updateSky() {
+            if (!Game.Weather || !Game.world.playerEid || Game.state.current === 'start') return;
+            const seconds = animationSeconds();
+            Game.Weather.tick(seconds);
+            const sky = Game.Weather.sky();
+            Game.Clouds.drift(seconds, sky);
+            Game.Wind.drive(seconds, sky.windX, sky.windY, Math.hypot(sky.windX, sky.windY), sky.gusts);
         },
 
         // Once a day, outdoors, shortly before dark: warn that night is coming.

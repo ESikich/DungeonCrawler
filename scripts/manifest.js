@@ -24,7 +24,6 @@ const browserScripts = [
     'visual-integration.js',
     'main.js',
     'devpanel.js',
-    'shake-integration.js',
     'crt-shader.js',
     'tv-noise.js'
 ];
