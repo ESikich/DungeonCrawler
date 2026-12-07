@@ -59,7 +59,7 @@ const Game = {
 
     // --- World Data ---
     world: {
-        dungeonGrid: [],
+        grid: [],          // the screen the player is on: overworld, forest, shore or dungeon floor
         overworldGrid: [],
         overworldSections: {},
         overworldEdges: {},     // each screen's natural border, for matching seams
@@ -80,7 +80,7 @@ const Game = {
         overworldReturnPos: { x: null, y: null },
 
         reset() {
-            this.dungeonGrid = [];
+            this.grid = [];
             this.overworldGrid = [];
             this.overworldSections = {};
             this.overworldEdges = {};
@@ -108,7 +108,7 @@ const Game = {
     },
 
     // --- Gameplay Event Bus ---
-    events: {
+    Events: {
         appListeners: {},
         sessionListeners: {},
 
@@ -214,27 +214,17 @@ const Game = {
 
     // --- Full Game Reset ---
     resetAll() {
-        this.events.emit('game.resetStart');
+        this.Events.emit('game.resetStart');
 
         this.resetState();
         if (this.Screens) this.Screens.reset('start');
 
         this.effects.explosions = [];
-        this.events.clearSession();
+        this.Events.clearSession();
         this.stats.reset();
         this.world.reset();
-        this.events.emit('game.resetComplete');
+        this.Events.emit('game.resetComplete');
     }
 };
 
 Game.state = Game.freshState();
-
-// Event bus helper for systems that predate the Game namespace shape
-Game.Events = Game.events;
-
-// For backward compatibility during migration
-const TILE_SIZE = Game.config.TILE_SIZE;
-const DUNGEON_WIDTH = Game.config.DUNGEON_WIDTH;
-const DUNGEON_HEIGHT = Game.config.DUNGEON_HEIGHT;
-const DUNGEON_PIXEL_WIDTH = Game.config.DUNGEON_PIXEL_WIDTH;
-const DUNGEON_PIXEL_HEIGHT = Game.config.DUNGEON_PIXEL_HEIGHT;

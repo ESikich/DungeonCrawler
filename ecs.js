@@ -105,14 +105,3 @@ Game.ECS = (function() {
         }
     };
 })();
-
-// Backward compatibility functions
-function createEntity() { return Game.ECS.createEntity(); }
-function destroyEntity(eid) { return Game.ECS.destroyEntity(eid); }
-function addComponent(eid, type, data) { return Game.ECS.addComponent(eid, type, data); }
-function getComponent(eid, type) { return Game.ECS.getComponent(eid, type); }
-function hasComponent(eid, type) { return Game.ECS.hasComponent(eid, type); }
-function getEntitiesWith(types) { return Game.ECS.getEntitiesWith(types); }
-function getEntitiesAt(x, y) { return Game.ECS.getEntitiesAt(x, y); }
-function postEvent(event) { return Game.ECS.postEvent(event); }
-function drainEvents() { return Game.ECS.drainEvents(); }

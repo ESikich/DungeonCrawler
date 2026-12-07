@@ -223,7 +223,7 @@ Game.Tackle = (function() {
 
     function playerTile() {
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-        const g = Game.world.dungeonGrid;
+        const g = Game.world.grid;
         return p ? {p, tile: g[p.y] && g[p.y][p.x], grid: g} : null;
     }
 

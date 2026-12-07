@@ -256,7 +256,7 @@
     function renderCastOverlay(cast, playerEid) {
         const p = Game.ECS.getComponent(playerEid, 'position');
         if (!p || !Game.Fishing) return;
-        const grid = Game.world.dungeonGrid;
+        const grid = Game.world.grid;
         const origin = Game.Draw.gridOrigin(grid);
         const T = Game.config.TILE_SIZE;
         const R = Game.Fishing.RANGE;
@@ -463,7 +463,7 @@
     function renderFishingOverlay(f, cast, playerEid) {
         const p = Game.ECS.getComponent(playerEid, 'position');
         if (!p) return;
-        const origin = Game.Draw.gridOrigin(Game.world.dungeonGrid);
+        const origin = Game.Draw.gridOrigin(Game.world.grid);
         const T = Game.config.TILE_SIZE;
         const now = Date.now();
         ctx.save();

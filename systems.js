@@ -38,11 +38,11 @@ Game.Systems = (function() {
                     if (eid === Game.world.playerEid) addMessage("Can't go that way!"); 
                     return;
                 }
-                if (playerOutdoors && Game.Forest && Game.world.dungeonGrid[toY][toX].special === 'tree') {
+                if (playerOutdoors && Game.Forest && Game.world.grid[toY][toX].special === 'tree') {
                     Game.Forest.enter(toX, toY, stepX, stepY);
                     return;
                 }
-                if (!Game.world.dungeonGrid[toY][toX].walkable) return;
+                if (!Game.world.grid[toY][toX].walkable) return;
                 const fromX = pos.x;
                 const fromY = pos.y;
 
@@ -65,7 +65,7 @@ Game.Systems = (function() {
 
                 if (eid === Game.world.playerEid) { 
                     Game.Items.pickupAt(toX, toY);
-                    const t = Game.world.dungeonGrid[toY][toX];
+                    const t = Game.world.grid[toY][toX];
                     if (t && t.special === 'dungeonEntrance' && Game.state.area === 'overworld') Game.Systems.World.enterDungeon();
                     if (t && t.glyph === '>') Game.Systems.World.nextLevel();
                     if (t && t.glyph === '<') {
@@ -306,7 +306,7 @@ Game.Systems = (function() {
                 for (let i = 1; i < pts.length - 1; i++) {
                     const p = pts[i];
                     if (!inBounds(p.x, p.y)) return false;
-                    if (Game.world.dungeonGrid[p.y][p.x].opaque) return false;
+                    if (Game.world.grid[p.y][p.x].opaque) return false;
                 }
                 return true;
             },
@@ -551,7 +551,7 @@ Game.Systems = (function() {
             },
 
             dungeonLevelKey(floor) {
-                const dungeonId = Game.world.activeDungeonId || dungeonIdForSection(Game.world.overworldSection || {x: 0, y: 0});
+                const dungeonId = Game.world.activeDungeonId || Game.OverworldGen.dungeonIdForSection(Game.world.overworldSection || {x: 0, y: 0});
                 return dungeonId + ':' + floor;
             },
 
@@ -562,7 +562,7 @@ Game.Systems = (function() {
 
             syncCurrentSectionDungeonEntrance() {
                 const section = Game.world.overworldSection || {x: 0, y: 0};
-                const id = dungeonIdForSection(section);
+                const id = Game.OverworldGen.dungeonIdForSection(section);
                 const dungeon = Game.world.dungeons && Game.world.dungeons[id];
 
                 if (dungeon && dungeon.entrance) {
@@ -572,10 +572,10 @@ Game.Systems = (function() {
 
                 for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                     for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                        const tile = Game.world.dungeonGrid[y][x];
+                        const tile = Game.world.grid[y][x];
                         if (tile && tile.special === 'dungeonEntrance') {
                             Game.world.dungeonEntrancePos = {x: x, y: y};
-                            return rememberDungeonEntrance(section, Game.world.dungeonEntrancePos);
+                            return Game.OverworldGen.rememberDungeonEntrance(section, Game.world.dungeonEntrancePos);
                         }
                     }
                 }
@@ -587,11 +587,11 @@ Game.Systems = (function() {
             activateCurrentDungeon() {
                 const section = Game.world.overworldSection || {x: 0, y: 0};
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                const tile = p && inBounds(p.x, p.y) ? Game.world.dungeonGrid[p.y][p.x] : null;
+                const tile = p && inBounds(p.x, p.y) ? Game.world.grid[p.y][p.x] : null;
                 const entrance = tile && tile.special === 'dungeonEntrance'
                     ? {x: p.x, y: p.y}
                     : (Game.world.dungeonEntrancePos || {x: 12, y: 4});
-                const dungeon = rememberDungeonEntrance(section, entrance);
+                const dungeon = Game.OverworldGen.rememberDungeonEntrance(section, entrance);
                 if (!Number.isInteger(dungeon.maxDepth)) {
                     dungeon.maxDepth = this.getPlayerLevel();
                 }
@@ -622,7 +622,7 @@ Game.Systems = (function() {
             findDownStairs() {
                 for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                     for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                        if (Game.world.dungeonGrid[y][x].glyph === '>') {
+                        if (Game.world.grid[y][x].glyph === '>') {
                             return {x: x, y: y};
                         }
                     }
@@ -633,8 +633,8 @@ Game.Systems = (function() {
             removeDownStairs() {
                 for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                     for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                        if (Game.world.dungeonGrid[y][x].glyph === '>') {
-                            Game.world.dungeonGrid[y][x] = Tile.floor();
+                        if (Game.world.grid[y][x].glyph === '>') {
+                            Game.world.grid[y][x] = Tile.floor();
                         }
                     }
                 }
@@ -654,14 +654,14 @@ Game.Systems = (function() {
                 }
 
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                if (p) placeStairsFarthestFrom(p.x, p.y);
+                if (p) Game.DungeonGen.placeStairsFarthestFrom(p.x, p.y);
             },
 
             saveCurrentDungeonLevel() {
                 if (Game.state.area !== 'dungeon' || Game.state.floor >= 0) return;
 
                 Game.world.dungeonLevels[this.dungeonLevelKey(Game.state.floor)] = {
-                    grid: this.cloneGrid(Game.world.dungeonGrid),
+                    grid: this.cloneGrid(Game.world.grid),
                     rooms: this.cloneRooms(Game.world.rooms),
                     stairsPos: this.cloneValue(Game.world.stairsPos),
                     entities: this.snapshotNonPlayerEntities()
@@ -673,7 +673,7 @@ Game.Systems = (function() {
             outdoorPlaceKey() {
                 const path = Game.world.forestPath;
                 if (Array.isArray(path) && path.length > 0) return path[path.length - 1].key;
-                return 'ow:' + overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
+                return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
             },
 
             // Items lying on the ground belong to their screen: save them with
@@ -698,8 +698,8 @@ Game.Systems = (function() {
                 }
 
                 const section = Game.world.overworldSection || {x: 0, y: 0};
-                const key = overworldSectionKey(section);
-                Game.world.overworldSections[key] = this.cloneGrid(Game.world.dungeonGrid);
+                const key = Game.OverworldGen.overworldSectionKey(section);
+                Game.world.overworldSections[key] = this.cloneGrid(Game.world.grid);
                 this.saveOutdoorEntities();
 
                 if (section.x === 0 && section.y === 0) {
@@ -720,7 +720,7 @@ Game.Systems = (function() {
                 if (!cached) return false;
 
                 this.clearNonPlayerEntities();
-                Game.world.dungeonGrid = this.cloneGrid(cached.grid);
+                Game.world.grid = this.cloneGrid(cached.grid);
                 Game.world.rooms = this.cloneRooms(cached.rooms);
                 Game.world.stairsPos = this.cloneValue(cached.stairsPos);
                 this.restoreNonPlayerEntities(cached.entities);
@@ -729,31 +729,31 @@ Game.Systems = (function() {
             },
 
             loadOverworldSection(section) {
-                const key = overworldSectionKey(section);
+                const key = Game.OverworldGen.overworldSectionKey(section);
                 const cached = Game.world.overworldSections[key];
 
                 if (cached) {
-                    Game.world.dungeonGrid = this.cloneGrid(cached);
+                    Game.world.grid = this.cloneGrid(cached);
                     Game.world.rooms = [new Room(1, 1, Game.config.DUNGEON_WIDTH - 2, Game.config.DUNGEON_HEIGHT - 2, 'overworld')];
                     Game.world.stairsPos = { x: null, y: null };
                     Game.world.overworldSection = {x: section.x, y: section.y};
-                    pruneInvalidBridges();
-                    pruneWideBridgeComponents();
-                    cleanupTinyWater();
+                    Game.OverworldGen.pruneInvalidBridges();
+                    Game.OverworldGen.pruneWideBridgeComponents();
+                    Game.OverworldGen.cleanupTinyWater();
                     this.syncCurrentSectionDungeonEntrance();
                     this.loadOutdoorEntities();
                     return;
                 }
 
-                generateOverworldSection(section);
-                matchOverworldSeams(section);
-                Game.world.overworldSections[key] = this.cloneGrid(Game.world.dungeonGrid);
+                Game.OverworldGen.generateOverworldSection(section);
+                Game.OverworldGen.matchOverworldSeams(section);
+                Game.world.overworldSections[key] = this.cloneGrid(Game.world.grid);
                 this.syncCurrentSectionDungeonEntrance();
                 this.loadOutdoorEntities();
             },
 
             changeOverworldSection(toX, toY) {
-                const oldGrid = this.cloneGrid(Game.world.dungeonGrid);
+                const oldGrid = this.cloneGrid(Game.world.grid);
                 this.saveCurrentOverworldSection();
 
                 const section = Game.world.overworldSection || {x: 0, y: 0};
@@ -788,19 +788,19 @@ Game.Systems = (function() {
 
                 this.loadOverworldSection(nextSection);
 
-                if (Game.Forest && Game.world.dungeonGrid[p.y][p.x].special === 'tree') {
+                if (Game.Forest && Game.world.grid[p.y][p.x].special === 'tree') {
                     // Arriving straight into a tree: walk into its forest instead.
                     if (Game.Forest.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
                 }
 
-                if (!Game.world.dungeonGrid[p.y][p.x].walkable) {
-                    Game.world.dungeonGrid[p.y][p.x] = Tile.grass();
+                if (!Game.world.grid[p.y][p.x].walkable) {
+                    Game.world.grid[p.y][p.x] = Tile.grass();
                     this.saveCurrentOverworldSection();
                 }
 
                 Game.world.overworldTransition = {
                     fromGrid: oldGrid,
-                    toGrid: this.cloneGrid(Game.world.dungeonGrid),
+                    toGrid: this.cloneGrid(Game.world.grid),
                     direction: direction,
                     startTime: Date.now(),
                     duration: 430
@@ -824,23 +824,23 @@ Game.Systems = (function() {
             generateDungeonLevel(floor, keepPosition) {
                 Game.state.floor = floor;
                 Game.state.area = 'dungeon';
-                generateDungeon();
+                Game.DungeonGen.generateDungeon();
 
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
                 if (keepPosition) {
                     p.x = Math.min(Math.max(p.x, 0), Game.config.DUNGEON_WIDTH - 1);
                     p.y = Math.min(Math.max(p.y, 0), Game.config.DUNGEON_HEIGHT - 1);
-                    Game.world.dungeonGrid[p.y][p.x] = Tile.floor();
-                    connectPlayerToDungeon(p.x, p.y);
+                    Game.world.grid[p.y][p.x] = Tile.floor();
+                    Game.DungeonGen.connectPlayerToDungeon(p.x, p.y);
                 } else {
                     const startRoom = Game.world.rooms[0];
                     p.x = startRoom.centerX();
                     p.y = startRoom.centerY();
                 }
 
-                placeUpStairsAt(p.x, p.y);
+                Game.DungeonGen.placeUpStairsAt(p.x, p.y);
                 if (this.canDescendFromCurrentFloor()) {
-                    placeStairsFarthestFrom(p.x, p.y);
+                    Game.DungeonGen.placeStairsFarthestFrom(p.x, p.y);
                 } else {
                     Game.world.stairsPos = { x: null, y: null };
                 }
@@ -860,7 +860,7 @@ Game.Systems = (function() {
 
                 for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                     for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                        if (arrivalMode === 'upStairs' && Game.world.dungeonGrid[y][x].glyph === '<') {
+                        if (arrivalMode === 'upStairs' && Game.world.grid[y][x].glyph === '<') {
                             p.x = x;
                             p.y = y;
                             return;
@@ -920,7 +920,7 @@ Game.Systems = (function() {
                 const returnSection = activeDungeon && activeDungeon.section ? activeDungeon.section : {x: 0, y: 0};
 
                 if (!Game.world.overworldGrid || Game.world.overworldGrid.length === 0) {
-                    generateOverworld();
+                    Game.OverworldGen.generateOverworld();
                 } else {
                     this.loadOverworldSection(returnSection);
                 }
@@ -934,8 +934,8 @@ Game.Systems = (function() {
                     x: Math.min(Math.max(entrance.x + dir.x, 0), Game.config.DUNGEON_WIDTH - 1),
                     y: Math.min(Math.max(entrance.y + dir.y, 0), Game.config.DUNGEON_HEIGHT - 1)
                 };
-                if (Game.world.dungeonGrid[ret.y][ret.x] && !Game.world.dungeonGrid[ret.y][ret.x].walkable) {
-                    Game.world.dungeonGrid[ret.y][ret.x] = Tile.grass();
+                if (Game.world.grid[ret.y][ret.x] && !Game.world.grid[ret.y][ret.x].walkable) {
+                    Game.world.grid[ret.y][ret.x] = Tile.grass();
                     this.saveCurrentOverworldSection();
                 }
                 p.x = ret.x;
@@ -1089,9 +1089,3 @@ Game.Systems = (function() {
         }
     };
 })();
-
-// Backward compatibility functions
-function processTurn() { return Game.Systems.TurnProcessor.process(); }
-function updateVision(eid) { return Game.Systems.Vision.update(eid); }
-function createExplosion(x, y, radius) { return Game.Systems.Effects.createExplosion(x, y, radius); }
-function updateExplosions() { return Game.Systems.Effects.update(); }

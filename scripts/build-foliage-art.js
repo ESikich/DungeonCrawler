@@ -73,7 +73,7 @@ function decodePng(buf) {
 }
 
 const context = vm.createContext({console, navigator: {}, window: {}, document: {addEventListener() {}, getElementById() { return null; }, createElement() { return {}; }}});
-for (const file of ['globals.js', 'utils.js', 'astro.js', 'climate.js', 'foliage.js']) {
+for (const file of ['globals.js', 'utils.js', 'clock.js', 'astro.js', 'climate.js', 'foliage.js']) {
     vm.runInContext(fs.readFileSync(path.join(rootDir, file), 'utf8'), context, {filename: file});
 }
 const RAMPS = vm.runInContext('Game.Foliage.SOURCE_RAMPS', context);

@@ -1181,7 +1181,7 @@ Game.Renderer = (function() {
             } else {
                 this.renderDungeon(world, playerEid);   // times its own parts
                 t = P.begin();
-                this.renderEntities(playerEid, gridOrigin(world.dungeonGrid));
+                this.renderEntities(playerEid, gridOrigin(world.grid));
                 this.renderExplosions(Game.effects.explosions);
                 t = P.lap('render.entities', t);
                 if (!off.lighting) this.renderLighting(playerEid);
@@ -1226,7 +1226,7 @@ Game.Renderer = (function() {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!vision) return;
 
-            this.renderGrid(world.dungeonGrid, vision, 0, 0);
+            this.renderGrid(world.grid, vision, 0, 0);
         },
 
         renderGrid(grid, vision, offsetX, offsetY) {
@@ -1243,7 +1243,7 @@ Game.Renderer = (function() {
             const day = foliageDay();
             updateSeasonTint(day);
             const P = Game.Perf;
-            const timed = grid === Game.world.dungeonGrid && !Game.world.overworldTransition;
+            const timed = grid === Game.world.grid && !Game.world.overworldTransition;
             let t = P.begin();
 
             // Outdoors: ground first, then shadows, then trees/rocks on top
@@ -1302,8 +1302,8 @@ Game.Renderer = (function() {
             const seconds = windSeconds();
             const sky = Game.Weather ? Game.Weather.sky() : {rain: 0, snow: 0};
             Game.Leaves.source = leafSource(foliageDay());
-            Game.Leaves.update(world.dungeonGrid, seconds, sky.rain * (1 - sky.snow));
-            const origin = gridOrigin(world.dungeonGrid);
+            Game.Leaves.update(world.grid, seconds, sky.rain * (1 - sky.snow));
+            const origin = gridOrigin(world.grid);
 
             ctx.save();
             for (const leaf of Game.Leaves.list) {
@@ -1342,7 +1342,7 @@ Game.Renderer = (function() {
             const T = Game.config.TILE_SIZE;
             const W = Game.config.DUNGEON_PIXEL_WIDTH;
             const H = Game.config.DUNGEON_PIXEL_HEIGHT;
-            const grid = world.dungeonGrid;
+            const grid = world.grid;
             const origin = gridOrigin(grid);
             const sliding = !!world.overworldTransition;
             const sky = Game.Weather.sky();
@@ -1418,9 +1418,9 @@ Game.Renderer = (function() {
             if (!Game.Fireflies || Game.state.area !== 'overworld') return;
             const seconds = windSeconds();
             const shelter = Game.Weather ? Game.Fireflies.shelter(Game.Weather.sky().rain, Game.Weather.conditions().temp) : 0;
-            Game.Fireflies.update(world.dungeonGrid, seconds, Game.Clock.minutes(), shelter);
+            Game.Fireflies.update(world.grid, seconds, Game.Clock.minutes(), shelter);
             if (Game.Fireflies.list.length === 0) return;
-            const origin = gridOrigin(world.dungeonGrid);
+            const origin = gridOrigin(world.grid);
 
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';

@@ -136,11 +136,11 @@ function simulate(opts) {
         for (const [kind, row] of [['lake', home.y], ['ocean', home.y - 1]]) {
             for (let i = 0; i < opts.perWorld; i++) {
                 p.x = home.x - 6 + i; p.y = row;
-                Game.world.dungeonGrid[p.y][p.x] = Tile.grass();
+                Game.world.grid[p.y][p.x] = Tile.grass();
                 Game.Systems.World.saveCurrentOverworldSection();
                 Game.Forest.enterShore(1, 0, kind === 'lake' ? Tile.water() : Tile.ocean());
                 Game.world.overworldTransition = null;
-                const g = Game.world.dungeonGrid;
+                const g = Game.world.grid;
                 const me = Game.ECS.getComponent(eid, 'position');
                 const spots = [];
                 for (let y = me.y - F.RANGE; y <= me.y + F.RANGE; y++) {

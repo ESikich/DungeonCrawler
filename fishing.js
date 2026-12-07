@@ -529,7 +529,7 @@ Game.Fishing = (function() {
      * chance of a bite within a cast, and each species' share of the bites.
      */
     function odds(x, y, env, rig) {
-        const h = habitatAt(Game.world.dungeonGrid, x, y);
+        const h = habitatAt(Game.world.grid, x, y);
         if (!h) return null;
         env = env || environment();
         const list = rates(env, h, pressureHere(env.t, x, y), rig || null);
@@ -735,7 +735,7 @@ Game.Fishing = (function() {
     function planCast(x, y, rng, rig = null) {
         const eid = Game.world.playerEid;
         const p = Game.ECS.getComponent(eid, 'position');
-        const grid = Game.world.dungeonGrid;
+        const grid = Game.world.grid;
         const h = habitatAt(grid, x, y);
         if (!p || !inRange(p.x, p.y, x, y)) return {ok: false, reason: 'range'};
         if (!h) return {ok: false, reason: 'land'};
@@ -1222,7 +1222,7 @@ Game.Fishing = (function() {
     /** Where the cast cursor starts: the nearest water in range of the player (or null). */
     function startTarget() {
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-        const grid = Game.world.dungeonGrid;
+        const grid = Game.world.grid;
         let best = null;
         for (let y = p.y - RANGE; y <= p.y + RANGE; y++) {
             for (let x = p.x - RANGE; x <= p.x + RANGE; x++) {

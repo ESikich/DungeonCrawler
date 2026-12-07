@@ -231,7 +231,7 @@ Game.Perf = (function() {
 
     // Move the player next to a tree and walk into it: a dense forest chunk.
     function enterForest() {
-        const grid = Game.world.dungeonGrid;
+        const grid = Game.world.grid;
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         for (let y = 1; y < grid.length - 1; y++) {
             for (let x = 1; x < grid[0].length - 1; x++) {

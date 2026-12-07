@@ -279,7 +279,7 @@
 
     // Trees on this screen by look, and how dormant the grass is.
     function foliageLine() {
-        const F = Game.Foliage, grid = Game.world.dungeonGrid;
+        const F = Game.Foliage, grid = Game.world.grid;
         if (!F || Game.state.area !== 'overworld' || !grid) return 'trees: (indoors)';
         const today = F.today();
         const n = {green: 0, turning: 0, full: 0, thinning: 0, bare: 0};

@@ -34,7 +34,7 @@ Game.Forest = (function() {
     }
 
     function overworldKey() {
-        return 'ow:' + overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
+        return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
     }
 
     // Key of the grid a chunk at `index` in the path was entered from.
@@ -44,7 +44,7 @@ Game.Forest = (function() {
 
     function parentGridAt(index) {
         if (index === 0) {
-            return Game.world.overworldSections[overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0})];
+            return Game.world.overworldSections[Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0})];
         }
         return sections()[path()[index - 1].key];
     }
@@ -90,11 +90,11 @@ Game.Forest = (function() {
         while (y < 0) { sy -= 1; y += h; }
         while (y >= h) { sy += 1; y -= h; }
 
-        const key = overworldSectionKey({x: sx, y: sy});
+        const key = Game.OverworldGen.overworldSectionKey({x: sx, y: sy});
         if (!Game.world.overworldSections[key]) {
             // Generate the neighbouring section without disturbing the live one.
             const saved = {
-                grid: Game.world.dungeonGrid,
+                grid: Game.world.grid,
                 rooms: Game.world.rooms,
                 stairsPos: Game.world.stairsPos,
                 section: Game.world.overworldSection,
@@ -102,10 +102,10 @@ Game.Forest = (function() {
                 area: Game.state.area,
                 floor: Game.state.floor
             };
-            generateOverworldSection({x: sx, y: sy});
-            matchOverworldSeams({x: sx, y: sy});
-            Game.world.overworldSections[key] = World().cloneGrid(Game.world.dungeonGrid);
-            Game.world.dungeonGrid = saved.grid;
+            Game.OverworldGen.generateOverworldSection({x: sx, y: sy});
+            Game.OverworldGen.matchOverworldSeams({x: sx, y: sy});
+            Game.world.overworldSections[key] = World().cloneGrid(Game.world.grid);
+            Game.world.grid = saved.grid;
             Game.world.rooms = saved.rooms;
             Game.world.stairsPos = saved.stairsPos;
             Game.world.overworldSection = saved.section;
@@ -228,12 +228,12 @@ Game.Forest = (function() {
         applyPatch(grid, 'sand', ratios.sand, hash, 3300);
 
         // Re-use the overworld's tone passes, which operate on the live grid.
-        const live = Game.world.dungeonGrid;
-        Game.world.dungeonGrid = grid;
-        applyShorelineSand();
-        applyGrassTones();
-        applyWaterTones();
-        Game.world.dungeonGrid = live;
+        const live = Game.world.grid;
+        Game.world.grid = grid;
+        Game.OverworldGen.applyShorelineSand();
+        Game.OverworldGen.applyGrassTones();
+        Game.OverworldGen.applyWaterTones();
+        Game.world.grid = live;
 
         // Edges facing blocked terrain (water, rock) take on that terrain; edges
         // facing open ground or more trees get a two-tile opening.
@@ -323,12 +323,12 @@ Game.Forest = (function() {
             }
         }
 
-        const live = Game.world.dungeonGrid;
-        Game.world.dungeonGrid = grid;
-        applyShorelineSand();
-        applyGrassTones();
-        applyWaterTones();
-        Game.world.dungeonGrid = live;
+        const live = Game.world.grid;
+        Game.world.grid = grid;
+        Game.OverworldGen.applyShorelineSand();
+        Game.OverworldGen.applyGrassTones();
+        Game.OverworldGen.applyWaterTones();
+        Game.world.grid = live;
         if (Game.WaterFeatures) Game.WaterFeatures.scatter(grid, key);
 
         // Keep the way clear from the land edge to the water's edge in the
@@ -380,7 +380,7 @@ Game.Forest = (function() {
     function startTransition(fromGrid, dx, dy) {
         Game.world.overworldTransition = {
             fromGrid: fromGrid,
-            toGrid: World().cloneGrid(Game.world.dungeonGrid),
+            toGrid: World().cloneGrid(Game.world.grid),
             direction: {x: dx, y: dy},
             startTime: Date.now(),
             duration: TRANSITION_MS
@@ -415,7 +415,7 @@ Game.Forest = (function() {
                 World().saveCurrentOverworldSection();
                 return;
             }
-            sections()[path()[depth() - 1].key] = World().cloneGrid(Game.world.dungeonGrid);
+            sections()[path()[depth() - 1].key] = World().cloneGrid(Game.world.grid);
             World().saveOutdoorEntities();
         },
 
@@ -431,7 +431,7 @@ Game.Forest = (function() {
 
             const p = playerPos();
             if (!p) return false;
-            const fromGrid = fromGridOverride || World().cloneGrid(Game.world.dungeonGrid);
+            const fromGrid = fromGridOverride || World().cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             const index = depth();
@@ -439,12 +439,12 @@ Game.Forest = (function() {
             path().push({key: key, treeX: treeX, treeY: treeY});
 
             const cached = sections()[key];
-            Game.world.dungeonGrid = cached ? World().cloneGrid(cached) : generate(index, key, treeX, treeY);
+            Game.world.grid = cached ? World().cloneGrid(cached) : generate(index, key, treeX, treeY);
             World().loadOutdoorEntities();
 
             const parent = parentGridAt(index);
-            const width = gridWidth(Game.world.dungeonGrid);
-            const height = gridHeight(Game.world.dungeonGrid);
+            const width = gridWidth(Game.world.grid);
+            const height = gridHeight(Game.world.grid);
             const entryX = scaleCoordinate(treeX, gridWidth(parent), width);
             const entryY = scaleCoordinate(treeY, gridHeight(parent), height);
 
@@ -453,10 +453,10 @@ Game.Forest = (function() {
             else if (dy > 0) { p.x = entryX; p.y = 0; }
             else { p.x = entryX; p.y = height - 1; }
 
-            if (!Game.world.dungeonGrid[p.y][p.x].walkable) {
-                Game.world.dungeonGrid[p.y][p.x] = Tile.darkGrass();
+            if (!Game.world.grid[p.y][p.x].walkable) {
+                Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
-            sections()[key] = World().cloneGrid(Game.world.dungeonGrid);
+            sections()[key] = World().cloneGrid(Game.world.grid);
 
             startTransition(fromGrid, dx, dy);
             Game.Systems.Vision.update(Game.world.playerEid);
@@ -473,7 +473,7 @@ Game.Forest = (function() {
         enterShore(wdx, wdy, waterTile) {
             const p = playerPos();
             if (!p || depth() >= MAX_DEPTH) return false;
-            const fromGrid = World().cloneGrid(Game.world.dungeonGrid);
+            const fromGrid = World().cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             const index = depth();
@@ -481,12 +481,12 @@ Game.Forest = (function() {
             path().push({key: key, treeX: p.x, treeY: p.y, kind: 'shore'});
 
             const cached = sections()[key];
-            Game.world.dungeonGrid = cached ? World().cloneGrid(cached)
+            Game.world.grid = cached ? World().cloneGrid(cached)
                 : generateShore(index, key, p.x, p.y, wdx, wdy, waterTile);
-            sections()[key] = World().cloneGrid(Game.world.dungeonGrid);
+            sections()[key] = World().cloneGrid(Game.world.grid);
             World().loadOutdoorEntities();
 
-            const arrive = shoreArrival(Game.world.dungeonGrid, wdx, wdy);
+            const arrive = shoreArrival(Game.world.grid, wdx, wdy);
             p.x = arrive.x;
             p.y = arrive.y;
 
@@ -507,11 +507,11 @@ Game.Forest = (function() {
             const snapshot = {
                 path: path().map(function(frame) { return Object.assign({}, frame); }),
                 section: Object.assign({}, Game.world.overworldSection),
-                grid: Game.world.dungeonGrid,
+                grid: Game.world.grid,
                 x: p.x,
                 y: p.y
             };
-            const fromGrid = World().cloneGrid(Game.world.dungeonGrid);
+            const fromGrid = World().cloneGrid(Game.world.grid);
             this.saveCurrent();
 
             // Step out beside the tree we came from; if that is off the parent
@@ -541,13 +541,13 @@ Game.Forest = (function() {
             }
 
             if (depth() > 0) {
-                Game.world.dungeonGrid = World().cloneGrid(sections()[path()[depth() - 1].key]);
+                Game.world.grid = World().cloneGrid(sections()[path()[depth() - 1].key]);
                 World().loadOutdoorEntities();
             } else {
                 World().loadOverworldSection(nextSection || Game.world.overworldSection || {x: 0, y: 0});
             }
 
-            const tile = Game.world.dungeonGrid[ty][tx];
+            const tile = Game.world.grid[ty][tx];
             if (tile.special === 'tree' && depth() < MAX_DEPTH) {
                 // The neighbouring tile is forest too: walk straight into it.
                 return this.enter(tx, ty, dx, dy, fromGrid);
@@ -556,7 +556,7 @@ Game.Forest = (function() {
             if (!tile.walkable) {
                 Game.world.forestPath = snapshot.path;
                 Game.world.overworldSection = snapshot.section;
-                Game.world.dungeonGrid = snapshot.grid;
+                Game.world.grid = snapshot.grid;
                 p.x = snapshot.x;
                 p.y = snapshot.y;
                 World().loadOutdoorEntities();

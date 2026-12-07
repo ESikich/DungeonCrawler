@@ -377,7 +377,7 @@ const ItemEffects = {
 
         for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
             for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.dungeonGrid[y][x].walkable) {
+                if (Game.world.grid[y][x].walkable) {
                     vision.seen.add(x + ',' + y);
                 }
             }
@@ -416,7 +416,7 @@ const ItemEffects = {
             for (let dx = -radius; dx <= radius; dx++) {
                 const x = ppos.x + dx;
                 const y = ppos.y + dy;
-                if (!inBounds(x, y) || !Game.world.dungeonGrid[y][x].walkable) continue;
+                if (!inBounds(x, y) || !Game.world.grid[y][x].walkable) continue;
                 if (Game.ECS.getEntitiesAt(x, y).some(eid => {
                     const blocker = Game.ECS.getComponent(eid, 'blocker');
                     return blocker && !blocker.passable;
@@ -473,7 +473,7 @@ const ItemEffects = {
             const y = ppos.y + dir[1];
             const tx = ppos.x + dir[0] * (radius + 1);
             const ty = ppos.y + dir[1] * (radius + 1);
-            if (!inBounds(x, y) || !inBounds(tx, ty) || !Game.world.dungeonGrid[ty][tx].walkable) continue;
+            if (!inBounds(x, y) || !inBounds(tx, ty) || !Game.world.grid[ty][tx].walkable) continue;
             const ents = Game.ECS.getEntitiesAt(x, y);
             for (const eid of ents) {
                 if (eid === playerEid || !Game.ECS.getComponent(eid, 'health')) continue;
@@ -1133,11 +1133,11 @@ function itemDataFor(type) {
  * Create an item entity from item data
  */
 function createItemFromData(data, x, y) {
-    const eid = createEntity();
-    addComponent(eid, 'position', {x: x, y: y});
-    addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
-    addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite});
-    addComponent(eid, 'blocker', {passable: true});
+    const eid = Game.ECS.createEntity();
+    Game.ECS.addComponent(eid, 'position', {x: x, y: y});
+    Game.ECS.addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
+    Game.ECS.addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite});
+    Game.ECS.addComponent(eid, 'blocker', {passable: true});
 
     Game.Events.emit('item.created', {
         entityId: eid,
@@ -1204,7 +1204,7 @@ function spawnItemsAvoiding(px, py) {
  * its 8 neighbours.
  */
 function campSiteAt(x, y) {
-    const grid = Game.world.dungeonGrid;
+    const grid = Game.world.grid;
     const camp = {tree: false, rock: false, water: false};
     for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -1224,7 +1224,7 @@ function campSiteAt(x, y) {
  * first; water only on a diagonal counts as lying to that side.
  */
 function waterDirectionFrom(x, y) {
-    const grid = Game.world.dungeonGrid;
+    const grid = Game.world.grid;
     const isWater = (tx, ty) => inBounds(tx, ty)
         && (grid[ty][tx].special === 'water' || grid[ty][tx].special === 'ocean');
     const steps = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
@@ -1312,7 +1312,7 @@ function wakeUp(kind, playerEid, sleep) {
  * walkable pocket boxed in by rocks or trees is never chosen.
  */
 function placeStartBedroll(spawn) {
-    const grid = Game.world.dungeonGrid;
+    const grid = Game.world.grid;
     const steps = new Map([[spawn.x + ',' + spawn.y, 0]]);
     const queue = [{x: spawn.x, y: spawn.y, d: 0}];
     let best = null;
@@ -1360,7 +1360,7 @@ function deliverFishingPole(sleep, playerEid) {
  * away. Null if there's none within 6 steps.
  */
 function shoreSpotNear(x, y, playerEid) {
-    const grid = Game.world.dungeonGrid;
+    const grid = Game.world.grid;
     const vision = Game.ECS.getComponent(playerEid, 'vision');
     const R = 6;
     let best = null;
@@ -1386,8 +1386,8 @@ function shoreSpotNear(x, y, playerEid) {
  * Drop loot when an entity dies
  */
 function dropLoot(victimId) {
-    const loot = getComponent(victimId, 'lootTable');
-    const pos = getComponent(victimId, 'position');
+    const loot = Game.ECS.getComponent(victimId, 'lootTable');
+    const pos = Game.ECS.getComponent(victimId, 'position');
     if (!loot || !pos) return;
     
     const floorBonus = Math.abs(Game.state.floor) * 0.05;
@@ -1505,8 +1505,8 @@ function useInventoryItem(index) {
  * Drop an item from the player's inventory
  */
 function dropInventoryItem(index) {
-    const inv = getComponent(Game.world.playerEid, 'inventory');
-    const ppos = getComponent(Game.world.playerEid, 'position');
+    const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+    const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
     if (!inv || !ppos || index < 0 || index >= inv.items.length) return false;
     const data = inv.items[index];
     Game.Items.createFromData(data, ppos.x, ppos.y);

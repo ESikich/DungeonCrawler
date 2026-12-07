@@ -176,7 +176,7 @@ function testScreenStack() {
             Game.Controller.initGame();
             S.open('inventory');
             const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
-            const foe = createMonster('goblin', 0, 0);
+            const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 0, 0);
             hp.hp = 1;
             const st = Game.ECS.getComponent(foe, 'stats'); if (st) { st.accuracy = 999; st.strength = 999; }
             for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Systems.Combat.handleAttack(foe, Game.world.playerEid);
@@ -250,10 +250,10 @@ function testGeneratedDungeon() {
         const playerHealth = Game.ECS.getComponent(Game.world.playerEid, 'health');
         ({
             rooms: Game.world.rooms.length,
-            gridRows: Game.world.dungeonGrid.length,
-            gridCols: Game.world.dungeonGrid[0] ? Game.world.dungeonGrid[0].length : 0,
+            gridRows: Game.world.grid.length,
+            gridCols: Game.world.grid[0] ? Game.world.grid[0].length : 0,
             playerEid: Game.world.playerEid,
-            playerWalkable: playerPos ? Game.world.dungeonGrid[playerPos.y][playerPos.x].walkable : false,
+            playerWalkable: playerPos ? Game.world.grid[playerPos.y][playerPos.x].walkable : false,
             playerHp: playerHealth ? playerHealth.hp : 0,
             area: Game.state.area,
             entranceX: Game.world.dungeonEntrancePos.x,
@@ -293,9 +293,9 @@ function testStartIsNeverStranded() {
             for (let i = 0; i < games; i++) {
                 Game.Controller.initGame();
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                const reach = startAreaReach(p.x, p.y);
+                const reach = Game.OverworldGen.startAreaReach(p.x, p.y);
                 if (!reach.touchesEdge) stranded++;
-                if (reach.size < MIN_START_LAND_TILES) tooSmall++;
+                if (reach.size < Game.OverworldGen.MIN_START_LAND_TILES) tooSmall++;
             }
 
             // A sealed-off start (like an island in a lake) must be caught.
@@ -304,12 +304,12 @@ function testStartIsNeverStranded() {
             for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                 for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
                     const onStrip = x === p.x && y >= 4 && y <= p.y;
-                    if (!onStrip) Game.world.dungeonGrid[y][x] = Tile.water();
+                    if (!onStrip) Game.world.grid[y][x] = Tile.water();
                 }
             }
-            const islandDetected = !startAreaIsPlayable(p);
-            carveStartEscapePath(p);
-            const escapeWorks = startAreaReach(p.x, p.y).touchesEdge;
+            const islandDetected = !Game.OverworldGen.startAreaIsPlayable(p);
+            Game.OverworldGen.carveStartEscapePath(p);
+            const escapeWorks = Game.OverworldGen.startAreaReach(p.x, p.y).touchesEdge;
             Game.Controller.initGame();
 
             return {stranded, tooSmall, games, islandDetected, escapeWorks};
@@ -344,7 +344,7 @@ function testStairsReachable() {
                 for (const dir of [[1,0], [-1,0], [0,1], [0,-1]]) {
                     const nx = current.x + dir[0];
                     const ny = current.y + dir[1];
-                    if (inBounds(nx, ny) && Game.world.dungeonGrid[ny][nx].walkable) {
+                    if (inBounds(nx, ny) && Game.world.grid[ny][nx].walkable) {
                         queue.push({x: nx, y: ny});
                     }
                 }
@@ -380,13 +380,13 @@ function testOverworldMapToggle() {
 
             const map = Game.Screens.open('map');
             const openedInOverworld = Game.Screens.is('map');
-            const savedCurrentSection = !!Game.world.overworldSections[overworldSectionKey(Game.world.overworldSection)];
+            const savedCurrentSection = !!Game.world.overworldSections[Game.OverworldGen.overworldSectionKey(Game.world.overworldSection)];
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
             const realSections = {};
             for (let sx = 1; sx <= 7; sx++) {
                 realSections[sx + ',0'] = Game.world.overworldSections[sx + ',0'];
-                Game.world.overworldSections[sx + ',0'] = Game.Systems.World.cloneGrid(Game.world.dungeonGrid);
+                Game.world.overworldSections[sx + ',0'] = Game.Systems.World.cloneGrid(Game.world.grid);
             }
             map.pan(1, 0);
             const pannedEast = map.view.x === 1 && map.view.y === 0;
@@ -433,14 +433,14 @@ function testDungeonEntryAndExit() {
             prog.level = Math.max(prog.level, 2);
             Game.Systems.World.enterDungeon();
             const dungeonPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const entryTile = Game.world.dungeonGrid[dungeonPos.y][dungeonPos.x];
+            const entryTile = Game.world.grid[dungeonPos.y][dungeonPos.x];
             const inDungeon = Game.state.area === 'dungeon' && Game.state.floor === -1;
             const hasUpStairs = entryTile && entryTile.glyph === '<';
             const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
 
             Game.Systems.World.exitDungeon({x: 1, y: 0});
             const overworldPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const returnTile = Game.world.dungeonGrid[overworldPos.y][overworldPos.x];
+            const returnTile = Game.world.grid[overworldPos.y][overworldPos.x];
             const entrance = Game.world.dungeonEntrancePos;
 
             return {
@@ -474,10 +474,10 @@ function testDungeonBacktrackingAndPersistence() {
             let marker = null;
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1 && !marker; y++) {
                 for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                    const tile = Game.world.dungeonGrid[y][x];
+                    const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
-                        Game.world.dungeonGrid[y][x] = Tile.specialFloor([1, 2, 3]);
+                        Game.world.grid[y][x] = Tile.specialFloor([1, 2, 3]);
                         break;
                     }
                 }
@@ -488,7 +488,7 @@ function testDungeonBacktrackingAndPersistence() {
 
             Game.Systems.World.previousLevel();
             const returnedToFirstFloor = Game.state.area === 'dungeon' && Game.state.floor === -1;
-            const markerTile = marker ? Game.world.dungeonGrid[marker.y][marker.x] : null;
+            const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 1 &&
                 markerTile.color[1] === 2 && markerTile.color[2] === 3;
 
@@ -521,7 +521,7 @@ function testDungeonMaxDepthMatchesEntryLevel() {
             for (let sy = -5; sy <= 5 && !section; sy++) {
                 for (let sx = -5; sx <= 5; sx++) {
                     const id = sx + ',' + sy;
-                    if ((sx !== 0 || sy !== 0) && sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
+                    if ((sx !== 0 || sy !== 0) && Game.OverworldGen.sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
                         section = {x: sx, y: sy};
                         break;
                     }
@@ -566,7 +566,7 @@ function testDungeonStairsRespectMaxDepth() {
             for (let sy = -6; sy <= 6 && !section; sy++) {
                 for (let sx = -6; sx <= 6; sx++) {
                     const id = sx + ',' + sy;
-                    if ((sx !== 0 || sy !== 0) && sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
+                    if ((sx !== 0 || sy !== 0) && Game.OverworldGen.sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
                         section = {x: sx, y: sy};
                         break;
                     }
@@ -584,12 +584,12 @@ function testDungeonStairsRespectMaxDepth() {
             Game.Systems.World.enterDungeon();
 
             const stairs = {x: p.x + 1, y: p.y};
-            Game.world.dungeonGrid[stairs.y][stairs.x] = Tile.stairs();
+            Game.world.grid[stairs.y][stairs.x] = Tile.stairs();
             const beforeFloor = Game.state.floor;
             p.x = Math.max(0, stairs.x - 1);
             p.y = stairs.y;
-            if (!Game.world.dungeonGrid[p.y][p.x].walkable) {
-                Game.world.dungeonGrid[p.y][p.x] = Tile.floor();
+            if (!Game.world.grid[p.y][p.x].walkable) {
+                Game.world.grid[p.y][p.x] = Tile.floor();
             }
 
             Game.Systems.Movement.handleMove(Game.world.playerEid, stairs.x, stairs.y);
@@ -619,7 +619,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
             for (let sy = -7; sy <= 7 && !section; sy++) {
                 for (let sx = -7; sx <= 7; sx++) {
                     const id = sx + ',' + sy;
-                    if ((sx !== 0 || sy !== 0) && sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
+                    if ((sx !== 0 || sy !== 0) && Game.OverworldGen.sectionHasDungeon({x: sx, y: sy}) && !Game.world.dungeons[id]) {
                         section = {x: sx, y: sy};
                         break;
                     }
@@ -669,7 +669,7 @@ function testAdditionalDungeonEntrancePersistence() {
             let section = null;
             for (let sy = -4; sy <= 4 && !section; sy++) {
                 for (let sx = -4; sx <= 4; sx++) {
-                    if ((sx !== 0 || sy !== 0) && sectionHasDungeon({x: sx, y: sy})) {
+                    if ((sx !== 0 || sy !== 0) && Game.OverworldGen.sectionHasDungeon({x: sx, y: sy})) {
                         section = {x: sx, y: sy};
                         break;
                     }
@@ -691,10 +691,10 @@ function testAdditionalDungeonEntrancePersistence() {
             let marker = null;
             for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1 && !marker; y++) {
                 for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
-                    const tile = Game.world.dungeonGrid[y][x];
+                    const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
-                        Game.world.dungeonGrid[y][x] = Tile.specialFloor([9, 8, 7]);
+                        Game.world.grid[y][x] = Tile.specialFloor([9, 8, 7]);
                         break;
                     }
                 }
@@ -707,7 +707,7 @@ function testAdditionalDungeonEntrancePersistence() {
             p.x = entrance.x;
             p.y = entrance.y;
             Game.Systems.World.enterDungeon();
-            const markerTile = marker ? Game.world.dungeonGrid[marker.y][marker.x] : null;
+            const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 9 &&
                 markerTile.color[1] === 8 && markerTile.color[2] === 7;
             const reenteredSameDungeon = Game.world.activeDungeonId === dungeonId;
@@ -739,12 +739,12 @@ function testOverworldSectionTravelAndPersistence() {
             // sure the crossing points are open ground for this test.
             const midY = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
             Game.Systems.World.loadOverworldSection({x: 1, y: 0});
-            Game.world.dungeonGrid[midY][0] = Tile.grass();
+            Game.world.grid[midY][0] = Tile.grass();
             Game.Systems.World.saveCurrentOverworldSection();
             Game.Systems.World.loadOverworldSection({x: 0, y: 0});
-            Game.world.dungeonGrid[midY][Game.config.DUNGEON_WIDTH - 1] = Tile.grass();
+            Game.world.grid[midY][Game.config.DUNGEON_WIDTH - 1] = Tile.grass();
 
-            Game.world.dungeonGrid[1][1] = Tile.specialFloor([4, 5, 6]);
+            Game.world.grid[1][1] = Tile.specialFloor([4, 5, 6]);
 
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.config.DUNGEON_WIDTH - 1;
@@ -757,7 +757,7 @@ function testOverworldSectionTravelAndPersistence() {
                 p.x === 0;
             Game.world.overworldTransition = null;
 
-            Game.world.dungeonGrid[2][2] = Tile.specialFloor([7, 8, 9]);
+            Game.world.grid[2][2] = Tile.specialFloor([7, 8, 9]);
 
             p.x = 0;
             p.y = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
@@ -767,14 +767,14 @@ function testOverworldSectionTravelAndPersistence() {
                 Game.world.overworldSection.y === 0 &&
                 p.x === Game.config.DUNGEON_WIDTH - 1;
             Game.world.overworldTransition = null;
-            const marker = Game.world.dungeonGrid[1][1];
+            const marker = Game.world.grid[1][1];
             const originPersisted = marker && marker.color[0] === 4 &&
                 marker.color[1] === 5 && marker.color[2] === 6;
 
             p.x = Game.config.DUNGEON_WIDTH - 1;
             p.y = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
             Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.DUNGEON_WIDTH, p.y);
-            const eastMarker = Game.world.dungeonGrid[2][2];
+            const eastMarker = Game.world.grid[2][2];
             const eastPersisted = eastMarker && eastMarker.color[0] === 7 &&
                 eastMarker.color[1] === 8 && eastMarker.color[2] === 9;
 
@@ -1775,7 +1775,7 @@ function testScreenSeams() {
         (function() {
             const saved = {
                 seed: Game.world.overworldSeed, sections: Game.world.overworldSections, edges: Game.world.overworldEdges,
-                grid: Game.world.dungeonGrid, section: Game.world.overworldSection, area: Game.state.area,
+                grid: Game.world.grid, section: Game.world.overworldSection, area: Game.state.area,
                 dungeons: Game.world.dungeons, rooms: Game.world.rooms
             };
             const blocked = (t) => t.special === 'tree' || t.special === 'rock';
@@ -1788,7 +1788,7 @@ function testScreenSeams() {
                 const grids = {};
                 for (const s of order) {
                     Game.Systems.World.loadOverworldSection(s);
-                    grids[s.x + ',' + s.y] = Game.world.dungeonGrid;
+                    grids[s.x + ',' + s.y] = Game.world.grid;
                 }
                 return grids;
             };
@@ -1818,11 +1818,11 @@ function testScreenSeams() {
                 }
             }
             Game.world.overworldSeed = saved.seed; Game.world.overworldSections = saved.sections; Game.world.overworldEdges = saved.edges;
-            Game.world.dungeonGrid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
+            Game.world.grid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
             Game.world.dungeons = saved.dungeons; Game.world.rooms = saved.rooms;
             return {mismatches, pairs, matchedBlocked, sameEitherOrder,
-                outcomes: [seamOutcome('tree', 'open', 0.1), seamOutcome('open', 'tree', 0.1), seamOutcome('tree', 'open', 0.9),
-                    seamOutcome('open', 'rock', 0.9), seamOutcome('tree', 'fixed', 0.1), seamOutcome('rock', 'tree', 0.5)]};
+                outcomes: [Game.OverworldGen.seamOutcome('tree', 'open', 0.1), Game.OverworldGen.seamOutcome('open', 'tree', 0.1), Game.OverworldGen.seamOutcome('tree', 'open', 0.9),
+                    Game.OverworldGen.seamOutcome('open', 'rock', 0.9), Game.OverworldGen.seamOutcome('tree', 'fixed', 0.1), Game.OverworldGen.seamOutcome('rock', 'tree', 0.5)]};
         })();
     `);
     assert(result.pairs > 0 && result.mismatches === 0,
@@ -1849,31 +1849,31 @@ function testForestChunks() {
 
             // A tree with open grass to its west, in the middle of the section.
             const tx = 12, ty = 8;
-            Game.world.dungeonGrid[ty][tx] = Tile.tree();
-            Game.world.dungeonGrid[ty][tx - 1] = Tile.grass();
+            Game.world.grid[ty][tx] = Tile.tree();
+            Game.world.grid[ty][tx - 1] = Tile.grass();
             p.x = tx - 1; p.y = ty;
             Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
 
             const depth1 = Game.Forest.depth();
-            const grid1 = Game.world.dungeonGrid;
+            const grid1 = Game.world.grid;
             const size1 = {w: grid1[0].length, h: grid1.length};
             const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
             const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].special === 'tree';
             grid1[2][2] = Tile.specialFloor([1, 2, 3]);
 
             // Go one level deeper through a tree inside the chunk.
-            Game.world.dungeonGrid[p.y][1] = Tile.tree();
+            Game.world.grid[p.y][1] = Tile.tree();
             Game.Systems.Movement.handleMove(Game.world.playerEid, 1, p.y);
             Game.world.overworldTransition = null;
             const depth2 = Game.Forest.depth();
-            const size2 = {w: Game.world.dungeonGrid[0].length, h: Game.world.dungeonGrid.length};
+            const size2 = {w: Game.world.grid[0].length, h: Game.world.grid.length};
 
             // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
             const backToDepth1 = Game.Forest.depth() === 1 && p.x === 0;
-            const markerKept = Game.world.dungeonGrid[2][2].color[0] === 1;
+            const markerKept = Game.world.grid[2][2].color[0] === 1;
 
             // Walk west again: leaves the chunk and lands beside the original tree.
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
@@ -1885,7 +1885,7 @@ function testForestChunks() {
             // Re-entering the same tree restores the same chunk.
             Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
-            const persisted = Game.Forest.depth() === 1 && Game.world.dungeonGrid[2][2].color[0] === 1;
+            const persisted = Game.Forest.depth() === 1 && Game.world.grid[2][2].color[0] === 1;
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
 
@@ -1933,30 +1933,30 @@ function testOverworldWaterAndBridgeShapes() {
 
             function isWaterLike(x, y) {
                 if (!inBounds(x, y)) return false;
-                const special = Game.world.dungeonGrid[y][x].special;
+                const special = Game.world.grid[y][x].special;
                 return special === 'water' || special === 'ocean';
             }
 
             function isLandLike(x, y) {
                 return inBounds(x, y) && !isWaterLike(x, y) &&
-                    Game.world.dungeonGrid[y][x].special !== 'bridge';
+                    Game.world.grid[y][x].special !== 'bridge';
             }
 
             function isBridgeApproach(x, y) {
                 return inBounds(x, y) &&
-                    Game.world.dungeonGrid[y][x].walkable &&
+                    Game.world.grid[y][x].walkable &&
                     !isWaterLike(x, y) &&
-                    Game.world.dungeonGrid[y][x].special !== 'bridge' &&
-                    Game.world.dungeonGrid[y][x].special !== 'dungeonEntrance';
+                    Game.world.grid[y][x].special !== 'bridge' &&
+                    Game.world.grid[y][x].special !== 'dungeonEntrance';
             }
 
             function isBridge(x, y) {
-                return inBounds(x, y) && Game.world.dungeonGrid[y][x].special === 'bridge';
+                return inBounds(x, y) && Game.world.grid[y][x].special === 'bridge';
             }
 
             for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
                 for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                    const special = Game.world.dungeonGrid[y][x].special;
+                    const special = Game.world.grid[y][x].special;
                     if (special === 'water') {
                         let adjacentWater = 0;
                         for (const dir of [[1,0], [-1,0], [0,1], [0,-1]]) {
@@ -2257,7 +2257,7 @@ function testFallFoliage() {
             Game.world.forestPath = [];
             Game.world.overworldTransition = null;
             Game.Systems.World.loadOverworldSection({x: 0, y: 0});
-            const grid = Game.world.dungeonGrid;
+            const grid = Game.world.grid;
             let tx = -1, ty = -1;
             for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].special === 'tree') { tx = x; ty = y; break; }
             const sameTree = tx < 0 || F.treeAt(grid, tx, ty) === F.treeAt(grid, tx, ty);
@@ -2274,28 +2274,28 @@ function testFallFoliage() {
             const W = Game.config.DUNGEON_WIDTH;
             // Cross where the right edge is open land: its seam partner is open too.
             let crossY = -1;
-            for (let y = 1; y < Game.world.dungeonGrid.length - 1 && crossY < 0; y++) {
-                if (seamKind(Game.world.dungeonGrid[y][W - 1]) === 'open') crossY = y;
+            for (let y = 1; y < Game.world.grid.length - 1 && crossY < 0; y++) {
+                if (Game.OverworldGen.seamKind(Game.world.grid[y][W - 1]) === 'open') crossY = y;
             }
-            const before = genesOf(Game.world.dungeonGrid);
+            const before = genesOf(Game.world.grid);
             p.x = W - 1; p.y = crossY;
             Game.Systems.Movement.handleMove(Game.world.playerEid, W, crossY);
             const slide = Game.world.overworldTransition;
             const slideOk = !!slide && slide.fromGrid.place && slide.toGrid.place &&
                 JSON.stringify(genesOf(slide.fromGrid)) === JSON.stringify(before) &&
-                JSON.stringify(genesOf(slide.toGrid)) === JSON.stringify(genesOf(Game.world.dungeonGrid)) &&
+                JSON.stringify(genesOf(slide.toGrid)) === JSON.stringify(genesOf(Game.world.grid)) &&
                 genesOf(slide.fromGrid).every(g => g !== null);
             Game.world.overworldTransition = null;
 
             // Into a forest chunk: the slide's far side is the chunk, with its own place.
-            const g2 = Game.world.dungeonGrid;
+            const g2 = Game.world.grid;
             g2[8][12] = Tile.tree(); g2[8][11] = Tile.grass();
             p.x = 11; p.y = 8;
             Game.Systems.Movement.handleMove(Game.world.playerEid, 12, 8);
             const fslide = Game.world.overworldTransition;
             const forestOk = !!fslide && fslide.toGrid.place && fslide.toGrid.place.kind === 'forest' &&
                 fslide.fromGrid.place && fslide.fromGrid.place.kind === 'overworld' &&
-                JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.dungeonGrid));
+                JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.grid));
             Game.world.overworldTransition = null;
             Game.world.forestPath = [];
             Game.Systems.World.loadOverworldSection({x: 0, y: 0});
@@ -2396,7 +2396,7 @@ function testStartBedrollReachable() {
             for (let i = 0; i < 40; i++) {
                 Game.Controller.initGame();
                 seeds.add(Game.world.overworldSeed);
-                const grid = Game.world.dungeonGrid;
+                const grid = Game.world.grid;
                 const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
                 const roll = Game.ECS.getEntitiesWith(['item', 'position'])
                     .find(e => Game.ECS.getComponent(e, 'item').effect === 'sleep');
@@ -2433,7 +2433,7 @@ function testBedroll() {
             const pos = start.length ? Game.ECS.getComponent(start[0], 'position') : null;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const near = pos && Math.abs(pos.x - p.x) + Math.abs(pos.y - p.y) <= 6;
-            const onWalkable = pos && Game.world.dungeonGrid[pos.y][pos.x].walkable;
+            const onWalkable = pos && Game.world.grid[pos.y][pos.x].walkable;
 
             // It stays on the first screen when the player travels away and back.
             W.saveCurrentOverworldSection();
@@ -2462,7 +2462,7 @@ function testBedroll() {
             inv.items.splice(inv.items.findIndex((item, i) => item.effect === 'sleep' && i !== index), 1);
 
             // Make camp beside the player only when the test wants it.
-            const grid = Game.world.dungeonGrid;
+            const grid = Game.world.grid;
             const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
                 .filter(([dx, dy]) => inBounds(p.x + dx, p.y + dy));
             const setRing = (make) => ring.forEach(([dx, dy]) => { grid[p.y + dy][p.x + dx] = make(); });
@@ -2638,7 +2638,7 @@ function testFishingPoleDelivery() {
     const result = run(`
         (function() {
             Game.Controller.initGame();
-            const grid = Game.world.dungeonGrid;
+            const grid = Game.world.grid;
             const eid = Game.world.playerEid;
             const p = Game.ECS.getComponent(eid, 'position');
             // A clean camp: grass all round, a pond to the east with a sand shore.
@@ -2716,7 +2716,7 @@ function testShoreChunks() {
             const home = {x: p.x, y: p.y};
 
             function clearAround(make) {
-                const grid = Game.world.dungeonGrid;
+                const grid = Game.world.grid;
                 for (let y = home.y - 2; y <= home.y + 2; y++) {
                     for (let x = home.x - 2; x <= home.x + 2; x++) {
                         if (inBounds(x, y)) grid[y][x] = Tile.grass();
@@ -2747,7 +2747,7 @@ function testShoreChunks() {
                 Game.Systems.World.saveCurrentOverworldSection();
                 const used = Game.Items.useInventoryItem(index);
                 Game.world.overworldTransition = null;
-                const g = Game.world.dungeonGrid;
+                const g = Game.world.grid;
                 const here = g[p.y][p.x];
                 const ahead = g[p.y + dy] && g[p.y + dy][p.x + dx];
                 const behind = g[p.y - dy] && g[p.y - dy][p.x - dx];
@@ -2783,8 +2783,8 @@ function testShoreChunks() {
             Game.Systems.World.saveCurrentOverworldSection();
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
-            const first = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => t.special)));
-            const oceanShore = Game.world.dungeonGrid.some(row => row.some(t => t.special === 'ocean'));
+            const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.special)));
+            const oceanShore = Game.world.grid.some(row => row.some(t => t.special === 'ocean'));
             const castUse = Game.Items.useInventoryItem(index);
             const castMode = {mode: Game.Screens.name(), target: Game.state.cast};
             Game.Screens.find('cast').cancel();
@@ -2795,7 +2795,7 @@ function testShoreChunks() {
             const sideHome = Game.Forest.depth() === 0 && p.x === home.x && p.y === home.y;
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
-            const same = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => t.special))) === first;
+            const same = JSON.stringify(Game.world.grid.map(row => row.map(t => t.special))) === first;
 
             return {dryUse, dryMsg, dryDepth, faces, oceanShore, castUse, castMode, stillShore, sideHome, same};
         })();
@@ -2835,12 +2835,12 @@ function testWaterFeatures() {
                 let first = null, again = null;
                 for (let i = 0; i < spots; i++) {
                     p.x = home.x - 6 + i; p.y = row;
-                    Game.world.dungeonGrid[p.y][p.x] = Tile.grass();   // somewhere the player could stand
+                    Game.world.grid[p.y][p.x] = Tile.grass();   // somewhere the player could stand
                     Game.Systems.World.saveCurrentOverworldSection();
                     const w = make();
                     Game.Forest.enterShore(1, 0, w);
                     Game.world.overworldTransition = null;
-                    const g = Game.world.dungeonGrid;
+                    const g = Game.world.grid;
                     const dist = Game.WaterFeatures.distancesFromLand(g);
                     g.forEach((row, y) => row.forEach((t, x) => {
                         if (isWater(t)) {
@@ -2889,7 +2889,7 @@ function testWaterFeatures() {
                         p.x = home.x - 6; p.y = row;
                         Game.Forest.enterShore(1, 0, make());
                         Game.world.overworldTransition = null;
-                        again = JSON.stringify(Game.world.dungeonGrid.map(row => row.map(t => (t.features || []).join('+'))));
+                        again = JSON.stringify(Game.world.grid.map(row => row.map(t => (t.features || []).join('+'))));
                         Game.Systems.Movement.handleMove(eid, -1, p.y);
                         Game.world.overworldTransition = null;
                     }
@@ -2994,7 +2994,7 @@ function testFishing() {
 
             // --- Casting at a real shore ---
             Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
-            const g0 = Game.world.dungeonGrid;
+            const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
             Game.Systems.World.saveCurrentOverworldSection();
@@ -3009,9 +3009,9 @@ function testFishing() {
             out.mode = Game.Screens.name();
             const aim = Game.state.cast;
             out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);
-            const realSpot = aim && F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
+            const realSpot = aim && F.habitatAt(Game.world.grid, aim.x, aim.y);
             out.realSpotShape = !!realSpot && realSpot.edge >= 0 && realSpot.edge <= 1 && Number.isFinite(realSpot.steep);
-            out.aimOnWater = !!aim && !!F.habitatAt(Game.world.dungeonGrid, aim.x, aim.y);
+            out.aimOnWater = !!aim && !!F.habitatAt(Game.world.grid, aim.x, aim.y);
             // The aim can't go past the range (straight out along the player's row).
             Game.state.cast.x = p.x; Game.state.cast.y = p.y;
             for (let i = 0; i < 10; i++) Game.Screens.find('cast').moveAim(1, 0);
@@ -3258,7 +3258,7 @@ function testShoreTime() {
             Game.Controller.initGame();
             const out = {};
             const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
-            const g0 = Game.world.dungeonGrid;
+            const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
             Game.Systems.World.saveCurrentOverworldSection();
@@ -3268,7 +3268,7 @@ function testShoreTime() {
             out.atShore = Game.Clock.atShore();
             // A step's time: by the ground it lands on.
             const pos = Game.ECS.getComponent(eid, 'position');
-            const g = Game.world.dungeonGrid;
+            const g = Game.world.grid;
             const on = (tile) => { g[pos.y][pos.x] = tile; return Game.Clock.minutesPerTurn(); };
             out.steps = {sand: on(Tile.sand()), light: on(Tile.lightGrass()), grass: on(Tile.grass()),
                 dark: on(Tile.darkGrass()), wading: on(Tile.shallowWater())};
@@ -3316,7 +3316,7 @@ function testTackle() {
             out.iceUsable = T.usable(T.RIG.spinner, true).ok;
             out.iceJig = T.factor(T.RIG['jig-minnow'], F.BY_ID.walleye, env, dropOff, 34, true) > 0;
             // In play: a tackle box makes the rig count; bait goes on a bite; none left, no cast.
-            const g = Game.world.dungeonGrid;
+            const g = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.water();
             Game.Systems.World.saveCurrentOverworldSection();
@@ -3343,14 +3343,14 @@ function testTackle() {
             out.snag = {snag: r3.snag, spinners: T.state().lures.spinner};
             // Gathering: worms in the grass near the shore (in September).
             const pos = Game.ECS.getComponent(eid, 'position');
-            Game.world.dungeonGrid[pos.y][pos.x] = Tile.darkGrass();
+            Game.world.grid[pos.y][pos.x] = Tile.darkGrass();
             const opts = T.gatherOptions();
             out.gatherOk = Object.fromEntries(opts.map(o => [o.id, o.ok]));
-            Game.world.dungeonGrid[pos.y][pos.x] = Tile.grass();
+            Game.world.grid[pos.y][pos.x] = Tile.grass();
             out.plainGrassWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
-            Game.world.dungeonGrid[pos.y][pos.x] = Tile.sand();
+            Game.world.grid[pos.y][pos.x] = Tile.sand();
             out.sandWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
-            Game.world.dungeonGrid[pos.y][pos.x] = Tile.darkGrass();
+            Game.world.grid[pos.y][pos.x] = Tile.darkGrass();
             const worms = T.state().bait.worm;
             const t0 = Game.Clock.totalMinutes();
             T.startGather('worm');
@@ -3417,7 +3417,7 @@ function testFishingRules() {
             const F = Game.Fishing;
             const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
             const inv = Game.ECS.getComponent(eid, 'inventory');
-            const g0 = Game.world.dungeonGrid;
+            const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
             Game.Systems.World.saveCurrentOverworldSection();
