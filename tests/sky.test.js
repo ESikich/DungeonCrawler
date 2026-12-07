@@ -1004,9 +1004,10 @@ function testFallFoliage() {
             for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].kind === 'tree') { tx = x; ty = y; break; }
             const sameTree = tx < 0 || F.treeAt(grid, tx, ty) === F.treeAt(grid, tx, ty);
             const strangerUnknown = F.treeAt(grid.map(r => r.slice()), 0, 0) === null;
-            const cloneSame = tx < 0 || F.treeAt(Game.Areas.cloneGrid(grid), tx, ty) === F.treeAt(grid, tx, ty);
+            const copy = grid.map(row => row.slice()); copy.place = grid.place;
+            const cloneSame = tx < 0 || F.treeAt(copy, tx, ty) === F.treeAt(grid, tx, ty);
 
-            // Screen slides: both sides are copies, and must show the same trees as the grids they copy.
+            // Screen slides: both sides show the same trees as the screens they slide between.
             const genesOf = (g) => {
                 const out = [];
                 for (let y = 0; y < g.length; y++) for (let x = 0; x < g[0].length; x++) if (g[y][x].kind === 'tree') out.push(F.treeAt(g, x, y));

@@ -1186,7 +1186,7 @@ Game.OverworldGen = (function() {
      */
     function buildSection(section) {
         const built = [];
-        // Where this grid is in the world (cloneGrid carries it): trees use it to
+        // Where this grid is in the world: trees use it to
         // know which tree they are (see Game.Foliage).
         built.place = {kind: 'overworld', x: section.x, y: section.y};
         return withGrid(built, () => {
@@ -1346,12 +1346,10 @@ Game.OverworldGen = (function() {
             }
 
             Game.world.overworldSeed = Math.floor(Math.random() * 1000000000);
-            Game.world.overworldSections = {};
+            Game.world.places = {};
             Game.world.overworldEdges = {};
             Game.world.dungeons = {};
-            Game.world.chunkSections = {};
             Game.world.chunkPath = [];
-            Game.world.outdoorEntities = {};
         }
         return start;
     }

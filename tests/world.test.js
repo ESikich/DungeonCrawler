@@ -162,13 +162,13 @@ function testOverworldMapToggle() {
 
             const map = Game.Screens.open('map');
             const openedInOverworld = Game.Screens.is('map');
-            const savedCurrentSection = !!Game.world.overworldSections[Game.OverworldGen.overworldSectionKey(Game.world.overworldSection)];
+            const savedCurrentSection = Game.Areas.overworldPlace(Game.world.overworldSection).grid === Game.world.grid;
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
             const realSections = {};
             for (let sx = 1; sx <= 7; sx++) {
-                realSections[sx + ',0'] = Game.world.overworldSections[sx + ',0'];
-                Game.world.overworldSections[sx + ',0'] = Game.Areas.cloneGrid(Game.world.grid);
+                realSections['ow:' + sx + ',0'] = Game.world.places['ow:' + sx + ',0'];
+                Game.world.places['ow:' + sx + ',0'] = {grid: Game.world.grid.map(row => row.slice()), section: {x: sx, y: 0}};
             }
             map.pan(1, 0);
             const pannedEast = map.view.x === 1 && map.view.y === 0;
@@ -183,8 +183,8 @@ function testOverworldMapToggle() {
             map.input('Escape', {key: 'Escape', preventDefault() {}});
             const closed = Game.Screens.is('game');
             for (const key of Object.keys(realSections)) {
-                if (realSections[key]) Game.world.overworldSections[key] = realSections[key];
-                else delete Game.world.overworldSections[key];
+                if (realSections[key]) Game.world.places[key] = realSections[key];
+                else delete Game.world.places[key];
             }
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
@@ -265,6 +265,30 @@ function testDungeonBacktrackingAndPersistence() {
                 }
             }
 
+            // Two monsters of the test's own on the floor (free floor tiles,
+            // asleep): one killed, one moved.
+            const monsters = () => Game.ECS.getEntitiesWith(['ai', 'position']);
+            const freeSpot = () => {
+                const occupied = new Set(Game.ECS.getEntitiesWith(['position']).map(e => {
+                    const q = Game.ECS.getComponent(e, 'position'); return q.x + ',' + q.y;
+                }));
+                return Game.Util.findTile(Game.world.grid, (t, x, y) => t.walkable && t.kind === 'floor' && !occupied.has(x + ',' + y));
+            };
+            const addMonster = () => {
+                const eid = Game.ECS.createEntity();
+                Game.ECS.addComponent(eid, 'position', freeSpot());
+                Game.ECS.addComponent(eid, 'health', {hp: 5, maxHp: 5});
+                Game.ECS.addComponent(eid, 'ai', {behavior: 'chase', active: false});
+                return eid;
+            };
+            const killed = addMonster(), mover = addMonster();
+            const before = monsters();
+            Game.ECS.destroyEntity(killed);
+            const spot = freeSpot();
+            const moved = Game.ECS.getComponent(mover, 'position');
+            moved.x = spot.x; moved.y = spot.y;
+            const firstGrid = Game.world.grid;
+
             Game.Areas.nextLevel();
             const reachedLowerFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -2;
 
@@ -273,6 +297,12 @@ function testDungeonBacktrackingAndPersistence() {
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 1 &&
                 markerTile.color[1] === 2 && markerTile.color[2] === 3;
+            // The floor comes back as it was left: its own grid, the killed
+            // monster still gone, the moved one where it was moved to.
+            const after = monsters();
+            const sameGrid = Game.world.grid === firstGrid && Game.world.places[Game.Areas.placeKey()].grid === firstGrid;
+            const monstersKept = after.length === Math.max(0, before.length - 1) && (!moved ||
+                after.some(e => { const q = Game.ECS.getComponent(e, 'position'); return q.x === spot.x && q.y === spot.y; }));
 
             Game.Areas.previousLevel();
 
@@ -280,6 +310,9 @@ function testDungeonBacktrackingAndPersistence() {
                 reachedLowerFloor,
                 returnedToFirstFloor,
                 markerPersisted,
+                sameGrid,
+                monstersKept,
+                hadMonsters: before.length,
                 finalArea: Game.Areas.where(),
                 finalFloor: Game.state.floor
             };
@@ -289,6 +322,8 @@ function testDungeonBacktrackingAndPersistence() {
     assert(result.reachedLowerFloor, 'nextLevel should descend to floor -2');
     assert(result.returnedToFirstFloor, 'previousLevel from floor -2 should return to floor -1');
     assert(result.markerPersisted, 'returning to a dungeon floor should restore the existing layout');
+    assert(result.sameGrid, 'a dungeon floor should come back as its own grid, not a copy');
+    assert(result.monstersKept, 'the monsters on a dungeon floor should come back as they were left (' + result.hadMonsters + ' before)');
     assert(result.finalArea === 'overworld' && result.finalFloor === 0, 'previousLevel from floor -1 should exit to the overworld');
 }
 
@@ -522,7 +557,7 @@ function testOverworldSectionTravelAndPersistence() {
             const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2);
             Game.Areas.loadOverworldSection({x: 1, y: 0});
             Game.world.grid[midY][0] = Game.Tile.grass();
-            Game.Areas.saveCurrentOverworldSection();
+            Game.Areas.savePlace();
             Game.Areas.loadOverworldSection({x: 0, y: 0});
             Game.world.grid[midY][Game.config.SCREEN_WIDTH - 1] = Game.Tile.grass();
 
@@ -568,7 +603,7 @@ function testOverworldSectionTravelAndPersistence() {
             Game.world.grid[5][5] = Game.Tile.bridge();
             const kinds = grid => grid.map(row => row.map(t => t.kind).join(',')).join('|');
             const before = kinds(Game.world.grid);
-            Game.Areas.saveCurrentOverworldSection();
+            Game.Areas.savePlace();
             Game.Areas.loadOverworldSection({x: 0, y: 0});
             Game.Areas.loadOverworldSection({x: 1, y: 0});
             const loadedAsLeft = kinds(Game.world.grid) === before;
@@ -594,7 +629,7 @@ function testScreenSeams() {
     const result = run(`
         (function() {
             const saved = {
-                seed: Game.world.overworldSeed, sections: Game.world.overworldSections, edges: Game.world.overworldEdges,
+                seed: Game.world.overworldSeed, places: Game.world.places, edges: Game.world.overworldEdges,
                 grid: Game.world.grid, section: Game.world.overworldSection, area: Game.Areas.where(),
                 dungeons: Game.world.dungeons, rooms: Game.world.rooms
             };
@@ -602,7 +637,7 @@ function testScreenSeams() {
             const around = [];
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) around.push({x: -2 + dx, y: -1 + dy}); // land near the start (far out is ocean)
             const visit = (order) => {
-                Game.world.overworldSections = {};
+                Game.world.places = {};
                 Game.world.overworldEdges = {};
                 Game.world.dungeons = {};
                 const grids = {};
@@ -637,7 +672,7 @@ function testScreenSeams() {
                     }
                 }
             }
-            Game.world.overworldSeed = saved.seed; Game.world.overworldSections = saved.sections; Game.world.overworldEdges = saved.edges;
+            Game.world.overworldSeed = saved.seed; Game.world.places = saved.places; Game.world.overworldEdges = saved.edges;
             Game.world.grid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
             Game.world.dungeons = saved.dungeons; Game.world.rooms = saved.rooms;
             return {mismatches, pairs, matchedBlocked, sameEitherOrder,
@@ -658,14 +693,12 @@ function testForestChunks() {
         (function() {
             if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
             Game.world.chunkPath = [];
-            Game.world.chunkSections = {};
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             const W = Game.config.SCREEN_WIDTH;
             const H = Game.config.SCREEN_HEIGHT;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const origin = Game.world.overworldSections['0,0'];
 
             // A tree with open grass to its west, in the middle of the section.
             const tx = 12, ty = 8;
@@ -680,7 +713,7 @@ function testForestChunks() {
             const grid1 = Game.world.grid;
             const size1 = {w: grid1[0].length, h: grid1.length};
             const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
-            const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].kind === 'tree';
+            const overworldUntouched = Game.world.places['ow:0,0'].grid[ty][tx].kind === 'tree';
             grid1[2][2] = Game.Tile.specialFloor([1, 2, 3]);
 
             // Go one level deeper through a tree inside the chunk.

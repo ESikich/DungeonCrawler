@@ -41,7 +41,7 @@ Game.WeatherView = (function() {
     function cloudView() {
         const w = Game.config.SCREEN_WIDTH, h = Game.config.SCREEN_HEIGHT;
         if (!cloudCamera || cloudCameraSeed !== Game.world.overworldSeed) {
-            const section = Game.world.overworldSection || {x: 0, y: 0};
+            const section = Game.world.overworldSection;
             cloudCamera = {x: section.x * w, y: section.y * h};
             cloudCameraSeed = Game.world.overworldSeed;
             cloudLastTransition = Game.world.overworldTransition;

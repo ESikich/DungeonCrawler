@@ -11,6 +11,15 @@
  *  Game.OverworldGen and Game.DungeonGen, which return grids that are put
  *  live here.
  *
+ *  Places (Game.world.places) are every screen the player has been on, by
+ *  key: 'ow:x,y' an overworld screen, 'ow:x,y/...' a forest or shore chunk
+ *  inside one, 'dungeon:<id>:<floor>' a dungeon floor. A place is {grid,
+ *  entities, rooms, stairsPos} (an overworld screen also has its section).
+ *  The live grid, rooms and stairs are the place's own, not copies, so what
+ *  changes on screen is kept as it happens; only the things there (monsters,
+ *  items on the ground) move in and out of the ECS: savePlace keeps them
+ *  when the player leaves, showPlace puts them back on their return.
+ *
  *  Game.state.area is 'outdoors' (an overworld screen, or a forest or
  *  shore chunk inside one) or 'dungeon'. Only this file reads it: ask
  *  where() or outdoors() instead.
@@ -20,6 +29,32 @@
     const {inBounds, gridWidth, gridHeight, findTile, clamp} = Game.Util;
     const {Tile, Room} = Game;
     const {add: addMessage} = Game.MessageSystem;
+
+    const overworldKey = section => 'ow:' + Game.OverworldGen.overworldSectionKey(section);
+
+    // The things in the live place (every entity but the player), as their
+    // components: the objects themselves, kept while the place isn't live.
+    function takeEntities() {
+        const types = Game.ECS.getComponentTypes();
+        const saved = [];
+        for (const eid of Game.ECS.getAllEntities()) {
+            if (eid === Game.world.playerEid) continue;
+            const components = {};
+            for (const type of types) {
+                const component = Game.ECS.getComponent(eid, type);
+                if (component) components[type] = component;
+            }
+            saved.push(components);
+        }
+        return saved;
+    }
+
+    function putEntities(saved) {
+        for (const components of saved || []) {
+            const eid = Game.ECS.createEntity();
+            for (const type in components) Game.ECS.addComponent(eid, type, components[type]);
+        }
+    }
 
     Game.Areas = {
         /**
@@ -89,10 +124,8 @@
             Game.world.stairsPos = { x: null, y: null };
             Game.OverworldGen.rememberDungeonEntrance(section, entrance);
             Game.world.dungeonEntrancePos = entrance;
-            Game.world.overworldReturnPos = { x: entrance.x, y: entrance.y + 1 };
-            Game.world.overworldGrid = start.grid;
             Game.world.overworldSection = section;
-            Game.world.overworldSections[Game.OverworldGen.overworldSectionKey(section)] = start.grid;
+            Game.world.places[overworldKey(section)] = {grid: start.grid, section};
             return start.spawn;
         },
 
@@ -126,67 +159,57 @@
             if (t.kind === 'dungeonExit') this.previousLevel({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
         },
 
-        cloneValue(value) {
-            if (value instanceof Set) return new Set(Array.from(value));
-            if (Array.isArray(value)) return value.map(item => this.cloneValue(item));
-            if (value && typeof value === 'object') {
-                const clone = {};
-                for (const key in value) clone[key] = this.cloneValue(value[key]);
-                return clone;
+        // --- Places (see the top of the file) ---
+
+        /** Key of the place the player is in. */
+        placeKey() {
+            if (this.where() === 'dungeon') return this.dungeonLevelKey(Game.state.floor);
+            const path = Game.world.chunkPath;
+            if (path.length > 0) return path[path.length - 1].key;
+            return overworldKey(Game.world.overworldSection);
+        },
+
+        /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */
+        overworldPlace(section) {
+            const key = overworldKey(section);
+            if (!Game.world.places[key]) {
+                const grid = Game.OverworldGen.generateOverworldSection(section).grid;
+                Game.OverworldGen.matchOverworldSeams(grid, section);
+                Game.world.places[key] = {grid, section: {x: section.x, y: section.y}};
             }
-            return value;
+            return Game.world.places[key];
         },
 
-        cloneGrid(grid) {
-            const clone = grid.map(row => row.map(tile => this.cloneValue(tile)));
-            // Where the grid is in the world (overworld section or forest chunk).
-            if (grid.place) clone.place = grid.place;
-            return clone;
+        /** Every overworld screen made so far (visited, or generated beside one), as places: [{section, grid}]. */
+        overworldScreens() {
+            return Object.values(Game.world.places).filter(place => place.section);
         },
 
-        cloneRooms(rooms) {
-            return rooms.map(room => {
-                const restored = new Room(room.x, room.y, room.width, room.height, room.type);
-                restored.connected = !!room.connected;
-                restored.features = this.cloneValue(room.features || []);
-                return restored;
-            });
-        },
-
-        snapshotNonPlayerEntities() {
-            const snapshots = [];
-            const componentTypes = Game.ECS.getComponentTypes();
-
-            Game.ECS.getAllEntities().forEach(eid => {
-                if (eid === Game.world.playerEid) return;
-
-                const components = {};
-                for (let i = 0; i < componentTypes.length; i++) {
-                    const type = componentTypes[i];
-                    const component = Game.ECS.getComponent(eid, type);
-                    if (component) components[type] = this.cloneValue(component);
-                }
-                snapshots.push({components});
-            });
-
-            return snapshots;
-        },
-
-        restoreNonPlayerEntities(snapshots) {
-            if (!snapshots) return;
-
-            for (let i = 0; i < snapshots.length; i++) {
-                const eid = Game.ECS.createEntity();
-                const components = snapshots[i].components || {};
-                for (const type in components) {
-                    Game.ECS.addComponent(eid, type, this.cloneValue(components[type]));
-                }
+        /** Keep the place the player is in as it is now: its grid, and the things there. */
+        savePlace() {
+            const key = this.placeKey();
+            const place = Game.world.places[key] || (Game.world.places[key] = {});
+            place.grid = Game.world.grid;
+            place.entities = takeEntities();
+            if (this.where() === 'dungeon') {
+                place.rooms = Game.world.rooms;
+                place.stairsPos = Game.world.stairsPos;
             }
+        },
+
+        /** Make place `key` the live one: its grid (and rooms and stairs, underground) and the things there. */
+        showPlace(key) {
+            const place = Game.world.places[key];
+            this.clearNonPlayerEntities();
+            Game.world.grid = place.grid;
+            if (place.rooms) Game.world.rooms = place.rooms;
+            if (place.stairsPos) Game.world.stairsPos = place.stairsPos;
+            putEntities(place.entities);
         },
 
         dungeonLevelKey(floor) {
-            const dungeonId = Game.world.activeDungeonId || Game.OverworldGen.dungeonIdForSection(Game.world.overworldSection || {x: 0, y: 0});
-            return dungeonId + ':' + floor;
+            const dungeonId = Game.world.activeDungeonId || Game.OverworldGen.dungeonIdForSection(Game.world.overworldSection);
+            return 'dungeon:' + dungeonId + ':' + floor;
         },
 
         getPlayerLevel() {
@@ -195,9 +218,9 @@
         },
 
         syncCurrentSectionDungeonEntrance() {
-            const section = Game.world.overworldSection || {x: 0, y: 0};
+            const section = Game.world.overworldSection;
             const id = Game.OverworldGen.dungeonIdForSection(section);
-            const dungeon = Game.world.dungeons && Game.world.dungeons[id];
+            const dungeon = Game.world.dungeons[id];
 
             if (dungeon && dungeon.entrance) {
                 Game.world.dungeonEntrancePos = {x: dungeon.entrance.x, y: dungeon.entrance.y};
@@ -215,7 +238,7 @@
         },
 
         activateCurrentDungeon() {
-            const section = Game.world.overworldSection || {x: 0, y: 0};
+            const section = Game.world.overworldSection;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const tile = p && inBounds(p.x, p.y) ? Game.world.grid[p.y][p.x] : null;
             const entrance = tile && tile.kind === 'dungeonEntrance'
@@ -232,7 +255,7 @@
 
         getActiveDungeon() {
             const id = Game.world.activeDungeonId;
-            return id && Game.world.dungeons ? Game.world.dungeons[id] : null;
+            return id ? Game.world.dungeons[id] : null;
         },
 
         getActiveDungeonMaxDepth() {
@@ -281,56 +304,6 @@
             if (p) Game.world.stairsPos = Game.DungeonGen.placeStairsFarthestFrom(Game.world, p.x, p.y);
         },
 
-        saveCurrentDungeonLevel() {
-            if (this.where() !== 'dungeon' || Game.state.floor >= 0) return;
-
-            Game.world.dungeonLevels[this.dungeonLevelKey(Game.state.floor)] = {
-                grid: this.cloneGrid(Game.world.grid),
-                rooms: this.cloneRooms(Game.world.rooms),
-                stairsPos: this.cloneValue(Game.world.stairsPos),
-                entities: this.snapshotNonPlayerEntities()
-            };
-        },
-
-        // Key of the outdoor screen the player is on: an overworld section
-        // or a forest chunk inside one.
-        outdoorPlaceKey() {
-            const path = Game.world.chunkPath;
-            if (Array.isArray(path) && path.length > 0) return path[path.length - 1].key;
-            return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
-        },
-
-        // Items lying on the ground belong to their screen: save them with
-        // it, and swap them out when the player moves to another one.
-        saveOutdoorEntities() {
-            if (!this.outdoors()) return;
-            if (!Game.world.outdoorEntities) Game.world.outdoorEntities = {};
-            Game.world.outdoorEntities[this.outdoorPlaceKey()] = this.snapshotNonPlayerEntities();
-        },
-
-        loadOutdoorEntities() {
-            this.clearNonPlayerEntities();
-            const saved = Game.world.outdoorEntities && Game.world.outdoorEntities[this.outdoorPlaceKey()];
-            this.restoreNonPlayerEntities(saved);
-        },
-
-        saveCurrentOverworldSection() {
-            if (!this.outdoors()) return;
-            if (Game.Chunks.isActive()) {
-                Game.Chunks.saveCurrent();
-                return;
-            }
-
-            const section = Game.world.overworldSection || {x: 0, y: 0};
-            const key = Game.OverworldGen.overworldSectionKey(section);
-            Game.world.overworldSections[key] = this.cloneGrid(Game.world.grid);
-            this.saveOutdoorEntities();
-
-            if (section.x === 0 && section.y === 0) {
-                Game.world.overworldGrid = Game.world.overworldSections[key];
-            }
-        },
-
         clearNonPlayerEntities() {
             const rem = [];
             Game.ECS.getAllEntities().forEach(function(eid) {
@@ -340,49 +313,29 @@
         },
 
         restoreDungeonLevel(floor) {
-            const cached = Game.world.dungeonLevels[this.dungeonLevelKey(floor)];
-            if (!cached) return false;
-
-            this.clearNonPlayerEntities();
-            Game.world.grid = this.cloneGrid(cached.grid);
-            Game.world.rooms = this.cloneRooms(cached.rooms);
-            Game.world.stairsPos = this.cloneValue(cached.stairsPos);
-            this.restoreNonPlayerEntities(cached.entities);
+            const key = this.dungeonLevelKey(floor);
+            if (!Game.world.places[key]) return false;
+            this.showPlace(key);
             this.syncDownStairsForCurrentDepth();
             return true;
         },
 
         loadOverworldSection(section) {
-            const key = Game.OverworldGen.overworldSectionKey(section);
-            const cached = Game.world.overworldSections[key];
-            let grid;
-
-            // A saved screen is loaded as it was left: generation's clean-up
-            // passes ran when it was made (seam matching only swaps trees, rocks
-            // and grass), and again wherever the game has changed it since.
-            if (cached) {
-                grid = this.cloneGrid(cached);
-            } else {
-                grid = Game.OverworldGen.generateOverworldSection(section).grid;
-                Game.OverworldGen.matchOverworldSeams(grid, section);
-                Game.world.overworldSections[key] = this.cloneGrid(grid);
-            }
-
+            this.overworldPlace(section);
             Game.state.area = 'outdoors';
             Game.state.floor = 0;
-            Game.world.grid = grid;
+            Game.world.overworldSection = {x: section.x, y: section.y};
             Game.world.rooms = [new Room(1, 1, Game.config.SCREEN_WIDTH - 2, Game.config.SCREEN_HEIGHT - 2, 'overworld')];
             Game.world.stairsPos = { x: null, y: null };
-            Game.world.overworldSection = {x: section.x, y: section.y};
+            this.showPlace(overworldKey(section));
             this.syncCurrentSectionDungeonEntrance();
-            this.loadOutdoorEntities();
         },
 
         changeOverworldSection(toX, toY) {
-            const oldGrid = this.cloneGrid(Game.world.grid);
-            this.saveCurrentOverworldSection();
+            const oldGrid = Game.world.grid;
+            this.savePlace();
 
-            const section = Game.world.overworldSection || {x: 0, y: 0};
+            const section = Game.world.overworldSection;
             const nextSection = {x: section.x, y: section.y};
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             let direction = {x: 0, y: 0};
@@ -426,12 +379,11 @@
                 Game.OverworldGen.pruneInvalidBridges(Game.world.grid);
                 Game.OverworldGen.pruneWideBridgeComponents(Game.world.grid);
                 Game.OverworldGen.cleanupTinyWater(Game.world.grid);
-                this.saveCurrentOverworldSection();
             }
 
             Game.world.overworldTransition = {
                 fromGrid: oldGrid,
-                toGrid: this.cloneGrid(Game.world.grid),
+                toGrid: Game.world.grid,
                 direction: direction,
                 startTime: Date.now(),
                 duration: 430
@@ -497,8 +449,7 @@
         },
 
         goToDungeonFloor(targetFloor, arrivalMode, message, keepPosition) {
-            this.saveCurrentDungeonLevel();
-            this.saveCurrentOverworldSection();
+            this.savePlace();
             this.clearNonPlayerEntities();
             Game.state.floor = targetFloor;
             Game.state.area = 'dungeon';
@@ -536,7 +487,7 @@
                 playerId: Game.world.playerEid
             });
 
-            this.saveCurrentDungeonLevel();
+            this.savePlace();
             this.clearNonPlayerEntities();
             Game.state.floor = 0;
             Game.state.area = 'outdoors';
@@ -546,11 +497,7 @@
             const activeDungeon = this.getActiveDungeon();
             const returnSection = activeDungeon && activeDungeon.section ? activeDungeon.section : {x: 0, y: 0};
 
-            if (!Game.world.overworldGrid || Game.world.overworldGrid.length === 0) {
-                this.newOverworld();
-            } else {
-                this.loadOverworldSection(returnSection);
-            }
+            this.loadOverworldSection(returnSection);
 
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const entrance = activeDungeon && activeDungeon.entrance ? activeDungeon.entrance : (Game.world.dungeonEntrancePos || {x: 12, y: 4});
@@ -563,7 +510,6 @@
             };
             if (Game.world.grid[ret.y][ret.x] && !Game.world.grid[ret.y][ret.x].walkable) {
                 Game.world.grid[ret.y][ret.x] = Tile.grass();
-                this.saveCurrentOverworldSection();
             }
             p.x = ret.x;
             p.y = ret.y;

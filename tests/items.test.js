@@ -247,10 +247,10 @@ function testBedroll() {
             const onWalkable = pos && Game.world.grid[pos.y][pos.x].walkable;
 
             // It stays on the first screen when the player travels away and back.
-            W.saveCurrentOverworldSection();
+            W.savePlace();
             W.loadOverworldSection({x: 1, y: 0});
             const awayCount = bedrolls().length;
-            W.saveCurrentOverworldSection();
+            W.savePlace();
             W.loadOverworldSection({x: 0, y: 0});
             const backCount = bedrolls().length;
 
@@ -391,9 +391,9 @@ function testBedroll() {
             Game.state.area = 'outdoors';
 
             // Picked up, it's gone from the screen for good.
-            W.saveCurrentOverworldSection();
+            W.savePlace();
             W.loadOverworldSection({x: 1, y: 0});
-            W.saveCurrentOverworldSection();
+            W.savePlace();
             W.loadOverworldSection({x: 0, y: 0});
             const leftBehind = bedrolls().length;
 

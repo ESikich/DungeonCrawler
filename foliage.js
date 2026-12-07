@@ -348,10 +348,10 @@ Game.Foliage = (function() {
     }
 
     // --- grids: where a grid's trees are in the world ---
-    // Every outdoor grid carries `place` (set when it is generated, copied by
-    // cloneGrid): {kind: 'overworld', x, y} for a section, or {kind: 'forest',
-    // key, section, rootX, rootY} for a forest chunk. So any copy of a grid,
-    // such as the two sides of a screen slide, shows the same trees.
+    // Every outdoor grid carries `place` (set when it is generated):
+    // {kind: 'overworld', x, y} for a section, or {kind: 'forest', key,
+    // section, rootX, rootY} for a forest chunk. So any copy of a grid shows
+    // the same trees.
     // Trees are cached per place, shared by all copies.
     const placeTrees = new Map();
     const PLACE_CACHE_MAX = 64;

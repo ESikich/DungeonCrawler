@@ -137,7 +137,6 @@ function simulate(opts) {
             for (let i = 0; i < opts.perWorld; i++) {
                 p.x = home.x - 6 + i; p.y = row;
                 Game.world.grid[p.y][p.x] = Game.Tile.grass();
-                Game.Areas.saveCurrentOverworldSection();
                 Game.Areas.enterShore(1, 0, kind === 'lake' ? Game.Tile.water() : Game.Tile.ocean());
                 Game.world.overworldTransition = null;
                 const g = Game.world.grid;

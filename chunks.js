@@ -25,13 +25,13 @@ Game.Chunks = (function() {
     const TRANSITION_MS = 430;
 
     function path() {
-        if (!Array.isArray(Game.world.chunkPath)) Game.world.chunkPath = [];
         return Game.world.chunkPath;
     }
 
-    function sections() {
-        if (!Game.world.chunkSections) Game.world.chunkSections = {};
-        return Game.world.chunkSections;
+    // The saved grid of chunk `key` (a place: see Game.Areas), or undefined.
+    function chunkGrid(key) {
+        const place = Game.world.places[key];
+        return place && place.grid;
     }
 
     function depth() {
@@ -39,7 +39,7 @@ Game.Chunks = (function() {
     }
 
     function overworldKey() {
-        return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
+        return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection);
     }
 
     // Key of the grid a chunk at `index` in the path was entered from.
@@ -48,10 +48,8 @@ Game.Chunks = (function() {
     }
 
     function parentGridAt(index) {
-        if (index === 0) {
-            return Game.world.overworldSections[Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0})];
-        }
-        return sections()[path()[index - 1].key];
+        if (index === 0) return Game.Areas.overworldPlace(Game.world.overworldSection).grid;
+        return chunkGrid(path()[index - 1].key);
     }
 
     function sizeForDepth(level) {
@@ -95,13 +93,7 @@ Game.Chunks = (function() {
         while (y < 0) { sy -= 1; y += h; }
         while (y >= h) { sy += 1; y -= h; }
 
-        const key = Game.OverworldGen.overworldSectionKey({x: sx, y: sy});
-        if (!Game.world.overworldSections[key]) {
-            const grid = Game.OverworldGen.generateOverworldSection({x: sx, y: sy}).grid;
-            Game.OverworldGen.matchOverworldSeams(grid, {x: sx, y: sy});
-            Game.world.overworldSections[key] = grid;
-        }
-        return Game.world.overworldSections[key][y][x];
+        return Game.Areas.overworldPlace({x: sx, y: sy}).grid[y][x];
     }
 
     function sampleTile(tile) {
@@ -117,7 +109,7 @@ Game.Chunks = (function() {
             return sampleTile(grid[y][x]);
         }
         if (index > 0) return Tile.tree();
-        return sampleTile(peekOverworldTile(Game.world.overworldSection || {x: 0, y: 0}, x, y));
+        return sampleTile(peekOverworldTile(Game.world.overworldSection, x, y));
     }
 
     function tileCategory(tile) {
@@ -248,9 +240,9 @@ Game.Chunks = (function() {
             });
         });
 
-        // Where this chunk is (cloneGrid carries it): its trees' species carry
+        // Where this chunk is: its trees' species carry
         // on from around the overworld tree the path started at (Game.Foliage).
-        const section = Game.world.overworldSection || {x: 0, y: 0};
+        const section = Game.world.overworldSection;
         const root = path()[0] || {treeX: treeX, treeY: treeY};
         grid.place = {kind: 'forest', key: key, section: {x: section.x, y: section.y}, rootX: root.treeX, rootY: root.treeY};
         return grid;
@@ -322,7 +314,7 @@ Game.Chunks = (function() {
             if (!grid[c.y][c.x].walkable) grid[c.y][c.x] = Tile.grass();
         }
 
-        const section = Game.world.overworldSection || {x: 0, y: 0};
+        const section = Game.world.overworldSection;
         const root = path()[0] || {treeX: spotX, treeY: spotY};
         grid.place = {kind: 'forest', shore: true, key: key, section: {x: section.x, y: section.y}, rootX: root.treeX, rootY: root.treeY};
         return grid;
@@ -361,7 +353,7 @@ Game.Chunks = (function() {
     function startTransition(fromGrid, dx, dy) {
         Game.world.overworldTransition = {
             fromGrid: fromGrid,
-            toGrid: Game.Areas.cloneGrid(Game.world.grid),
+            toGrid: Game.world.grid,
             direction: {x: dx, y: dy},
             startTime: Date.now(),
             duration: TRANSITION_MS
@@ -391,15 +383,6 @@ Game.Chunks = (function() {
 
         sizeForDepth,
 
-        saveCurrent() {
-            if (depth() === 0) {
-                Game.Areas.saveCurrentOverworldSection();
-                return;
-            }
-            sections()[path()[depth() - 1].key] = Game.Areas.cloneGrid(Game.world.grid);
-            Game.Areas.saveOutdoorEntities();
-        },
-
         /**
          * Enter the forest inside the tree at (treeX, treeY) of the live grid,
          * moving in direction (dx, dy). Returns true if the player moved.
@@ -412,16 +395,15 @@ Game.Chunks = (function() {
 
             const p = playerPos();
             if (!p) return false;
-            const fromGrid = fromGridOverride || Game.Areas.cloneGrid(Game.world.grid);
-            this.saveCurrent();
+            const fromGrid = fromGridOverride || Game.world.grid;
+            Game.Areas.savePlace();
 
             const index = depth();
             const key = parentKeyAt(index) + '/' + treeX + ',' + treeY;
             path().push({key: key, treeX: treeX, treeY: treeY});
 
-            const cached = sections()[key];
-            Game.world.grid = cached ? Game.Areas.cloneGrid(cached) : generate(index, key, treeX, treeY);
-            Game.Areas.loadOutdoorEntities();
+            if (!chunkGrid(key)) Game.world.places[key] = {grid: generate(index, key, treeX, treeY)};
+            Game.Areas.showPlace(key);
 
             const parent = parentGridAt(index);
             const width = gridWidth(Game.world.grid);
@@ -437,7 +419,6 @@ Game.Chunks = (function() {
             if (!Game.world.grid[p.y][p.x].walkable) {
                 Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
-            sections()[key] = Game.Areas.cloneGrid(Game.world.grid);
 
             startTransition(fromGrid, dx, dy);
             Game.Vision.update(Game.world.playerEid);
@@ -454,18 +435,15 @@ Game.Chunks = (function() {
         enterShore(wdx, wdy, waterTile) {
             const p = playerPos();
             if (!p || depth() >= MAX_DEPTH) return false;
-            const fromGrid = Game.Areas.cloneGrid(Game.world.grid);
-            this.saveCurrent();
+            const fromGrid = Game.world.grid;
+            Game.Areas.savePlace();
 
             const index = depth();
             const key = parentKeyAt(index) + '/shore:' + p.x + ',' + p.y + ':' + wdx + ',' + wdy;
             path().push({key: key, treeX: p.x, treeY: p.y, kind: 'shore'});
 
-            const cached = sections()[key];
-            Game.world.grid = cached ? Game.Areas.cloneGrid(cached)
-                : generateShore(index, key, p.x, p.y, wdx, wdy, waterTile);
-            sections()[key] = Game.Areas.cloneGrid(Game.world.grid);
-            Game.Areas.loadOutdoorEntities();
+            if (!chunkGrid(key)) Game.world.places[key] = {grid: generateShore(index, key, p.x, p.y, wdx, wdy, waterTile)};
+            Game.Areas.showPlace(key);
 
             const arrive = shoreArrival(Game.world.grid, wdx, wdy);
             p.x = arrive.x;
@@ -488,12 +466,11 @@ Game.Chunks = (function() {
             const snapshot = {
                 path: path().map(function(frame) { return Object.assign({}, frame); }),
                 section: Object.assign({}, Game.world.overworldSection),
-                grid: Game.world.grid,
                 x: p.x,
                 y: p.y
             };
-            const fromGrid = Game.Areas.cloneGrid(Game.world.grid);
-            this.saveCurrent();
+            const fromGrid = Game.world.grid;
+            Game.Areas.savePlace();
 
             // Step out beside the tree we came from; if that is off the parent
             // chunk too, keep stepping outward through the levels.
@@ -503,10 +480,10 @@ Game.Chunks = (function() {
             let ty = stepOutOf(frame, dx, dy).y;
             let nextSection = null;
             while (true) {
-                const parent = depth() > 0 ? sections()[path()[depth() - 1].key] : parentGridAt(0);
+                const parent = depth() > 0 ? chunkGrid(path()[depth() - 1].key) : parentGridAt(0);
                 if (tx >= 0 && ty >= 0 && tx < gridWidth(parent) && ty < gridHeight(parent)) break;
                 if (depth() === 0) {
-                    const section = Game.world.overworldSection || {x: 0, y: 0};
+                    const section = Game.world.overworldSection;
                     nextSection = {x: section.x, y: section.y};
                     if (tx < 0) { nextSection.x -= 1; tx = Game.config.SCREEN_WIDTH - 1; }
                     else if (tx >= Game.config.SCREEN_WIDTH) { nextSection.x += 1; tx = 0; }
@@ -522,10 +499,9 @@ Game.Chunks = (function() {
             }
 
             if (depth() > 0) {
-                Game.world.grid = Game.Areas.cloneGrid(sections()[path()[depth() - 1].key]);
-                Game.Areas.loadOutdoorEntities();
+                Game.Areas.showPlace(path()[depth() - 1].key);
             } else {
-                Game.Areas.loadOverworldSection(nextSection || Game.world.overworldSection || {x: 0, y: 0});
+                Game.Areas.loadOverworldSection(nextSection || Game.world.overworldSection);
             }
 
             const tile = Game.world.grid[ty][tx];
@@ -537,10 +513,9 @@ Game.Chunks = (function() {
             if (!tile.walkable) {
                 Game.world.chunkPath = snapshot.path;
                 Game.world.overworldSection = snapshot.section;
-                Game.world.grid = snapshot.grid;
                 p.x = snapshot.x;
                 p.y = snapshot.y;
-                Game.Areas.loadOutdoorEntities();
+                Game.Areas.showPlace(Game.Areas.placeKey());
                 addMessage('That way is blocked.');
                 return false;
             }

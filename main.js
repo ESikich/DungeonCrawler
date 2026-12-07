@@ -165,7 +165,6 @@ Game.Controller = (function() {
             const spawn = Game.Areas.newOverworld();
             Game.world.playerEid = createPlayer(spawn.x, spawn.y);
             Game.Camp.placeStartBedroll(spawn);
-            Game.Areas.saveCurrentOverworldSection();
 
             const vision = ecs.getComponent(Game.world.playerEid, 'vision');
             vision.radius = 8;

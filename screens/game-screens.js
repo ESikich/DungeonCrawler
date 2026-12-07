@@ -171,11 +171,8 @@
     const MAP_CHUNKS = 6;   // most screens across and down at once
 
     function visitedMapBounds() {
-        const sections = Game.world.overworldSections || {};
         let bounds = null;
-        for (const key in sections) {
-            const s = parseSectionKey(key);
-            if (!s) continue;
+        for (const {section: s} of Game.Areas.overworldScreens()) {
             if (!bounds) {
                 bounds = {minX: s.x, maxX: s.x, minY: s.y, maxY: s.y};
             } else {
@@ -202,7 +199,6 @@
                 addMessage('You can only check the map in the overworld.');
                 return false;
             }
-            Game.Areas.saveCurrentOverworldSection();
             this.view = mapViewFor(Game.world.overworldSection, visitedMapBounds());
             this.transition = null;
         },
@@ -333,12 +329,6 @@
     });
 
     // --- Drawing ---
-
-    function parseSectionKey(key) {
-        const parts = key.split(',').map(Number);
-        if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
-        return {x: parts[0], y: parts[1]};
-    }
 
     function renderStartScreen() {
         ctx.font = '48px monospace';
@@ -486,14 +476,7 @@
         ctx.fillStyle = 'rgba(0,0,0,0.82)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        const entries = [];
-        const sections = world.overworldSections || {};
-        for (const key in sections) {
-            const section = parseSectionKey(key);
-            const grid = sections[key];
-            if (!section || !grid || grid.length === 0) continue;
-            entries.push({key: key, section: section, grid: grid});
-        }
+        const entries = Game.Areas.overworldScreens();
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
@@ -520,7 +503,7 @@
         }
 
         const maxVisibleChunks = 6;
-        const current = world.overworldSection || {x: 0, y: 0};
+        const current = world.overworldSection;
         const view = screen.view || {x: minX, y: minY};
         let displayView = {x: view.x, y: view.y};
         const transition = screen.transition;

@@ -71,25 +71,20 @@ const Game = {
     /** The world of a new run (a new seed each time). */
     freshWorld() {
         return {
-            grid: [],          // the screen the player is on: overworld, forest, shore or dungeon floor
-            overworldGrid: [],
-            overworldSections: {},
+            grid: [],          // the screen the player is on: overworld, forest, shore or dungeon floor (its place's own grid)
+            places: {},             // every screen been on, by key: grid, things there... (see Game.Areas)
             overworldEdges: {},     // each screen's natural border, for matching seams
             overworldSection: { x: 0, y: 0 },
             overworldTransition: null,
             overworldSeed: Math.floor(Math.random() * 1000000000),
-            chunkSections: {},
-            chunkPath: [],
-            outdoorEntities: {},    // items on the ground, by outdoor screen (see Game.Areas.outdoorPlaceKey)
-            dungeonLevels: {},
+            chunkPath: [],          // the forest or shore chunks the player is inside, outermost first
             dungeons: {},
             activeDungeonId: null,
             rooms: [],
             playerEid: null,
             messages: [],
             stairsPos: { x: null, y: null },
-            dungeonEntrancePos: { x: null, y: null },
-            overworldReturnPos: { x: null, y: null }
+            dungeonEntrancePos: { x: null, y: null }
         };
     },
 
