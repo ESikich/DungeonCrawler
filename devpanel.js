@@ -213,7 +213,7 @@
         button('Snap', () => W().reset(), 'Show the current weather at once (skip easing)'),
         button('Lightning!', () => {
             const L = Game.Lightning;
-            L.begin(L.lastSeconds === null ? 0 : L.lastSeconds, true, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            L.begin(L.lastSeconds === null ? 0 : L.lastSeconds, true, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
         }, 'A close strike now')
     ]));
 

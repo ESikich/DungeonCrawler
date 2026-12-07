@@ -47,8 +47,8 @@ Game.Forest = (function() {
 
     function sizeForDepth(level) {
         const scale = Math.pow(2, Math.max(0, level - 1));
-        let width = Math.max(3, Math.ceil(Game.config.DUNGEON_WIDTH / scale));
-        let height = Math.max(3, Math.ceil(Game.config.DUNGEON_HEIGHT / scale));
+        let width = Math.max(3, Math.ceil(Game.config.SCREEN_WIDTH / scale));
+        let height = Math.max(3, Math.ceil(Game.config.SCREEN_HEIGHT / scale));
         if (width % 2 === 0) width += 1;
         if (height % 2 === 0) height += 1;
         return {width, height};
@@ -79,8 +79,8 @@ Game.Forest = (function() {
     function peekOverworldTile(section, x, y) {
         let sx = section.x;
         let sy = section.y;
-        const w = Game.config.DUNGEON_WIDTH;
-        const h = Game.config.DUNGEON_HEIGHT;
+        const w = Game.config.SCREEN_WIDTH;
+        const h = Game.config.SCREEN_HEIGHT;
         while (x < 0) { sx -= 1; x += w; }
         while (x >= w) { sx += 1; x -= w; }
         while (y < 0) { sy -= 1; y += h; }
@@ -500,12 +500,12 @@ Game.Forest = (function() {
                 if (depth() === 0) {
                     const section = Game.world.overworldSection || {x: 0, y: 0};
                     nextSection = {x: section.x, y: section.y};
-                    if (tx < 0) { nextSection.x -= 1; tx = Game.config.DUNGEON_WIDTH - 1; }
-                    else if (tx >= Game.config.DUNGEON_WIDTH) { nextSection.x += 1; tx = 0; }
-                    else if (ty < 0) { nextSection.y -= 1; ty = Game.config.DUNGEON_HEIGHT - 1; }
+                    if (tx < 0) { nextSection.x -= 1; tx = Game.config.SCREEN_WIDTH - 1; }
+                    else if (tx >= Game.config.SCREEN_WIDTH) { nextSection.x += 1; tx = 0; }
+                    else if (ty < 0) { nextSection.y -= 1; ty = Game.config.SCREEN_HEIGHT - 1; }
                     else { nextSection.y += 1; ty = 0; }
-                    tx = clamp(tx, 0, Game.config.DUNGEON_WIDTH - 1);
-                    ty = clamp(ty, 0, Game.config.DUNGEON_HEIGHT - 1);
+                    tx = clamp(tx, 0, Game.config.SCREEN_WIDTH - 1);
+                    ty = clamp(ty, 0, Game.config.SCREEN_HEIGHT - 1);
                     break;
                 }
                 frame = path().pop();

@@ -175,8 +175,8 @@ Game.Renderer = (function() {
             
             // Create offscreen lighting canvas
             lightCanvas = document.createElement('canvas');
-            lightCanvas.width = Game.config.DUNGEON_PIXEL_WIDTH;
-            lightCanvas.height = Game.config.DUNGEON_PIXEL_HEIGHT;
+            lightCanvas.width = Game.config.SCREEN_PIXEL_WIDTH;
+            lightCanvas.height = Game.config.SCREEN_PIXEL_HEIGHT;
             lightCtx = lightCanvas.getContext('2d');
 
             loadTileImage('tree', 'assets/sprites/terrain/tree.png');
@@ -277,7 +277,7 @@ Game.Renderer = (function() {
             const cols = gridWidth(grid);
             if (origin.x > 0 || origin.y > 0) {
                 ctx.fillStyle = 'rgb(12,12,18)';
-                ctx.fillRect(offsetX, offsetY, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+                ctx.fillRect(offsetX, offsetY, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
             }
             const left = offsetX + origin.x;
             const top = offsetY + origin.y;
@@ -409,8 +409,8 @@ Game.Renderer = (function() {
 
             const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
             const eased = slideEase(transition);
-            const width = Game.config.DUNGEON_PIXEL_WIDTH;
-            const height = Game.config.DUNGEON_PIXEL_HEIGHT;
+            const width = Game.config.SCREEN_PIXEL_WIDTH;
+            const height = Game.config.SCREEN_PIXEL_HEIGHT;
             const dx = transition.direction.x;
             const dy = transition.direction.y;
             // Whole pixels: at a fractional offset every tile edge is
@@ -570,16 +570,16 @@ Game.Renderer = (function() {
         },
         
         setupLightCanvas() {
-            if (lightCanvas.width !== Game.config.DUNGEON_PIXEL_WIDTH || 
-                lightCanvas.height !== Game.config.DUNGEON_PIXEL_HEIGHT) {
-                lightCanvas.width = Game.config.DUNGEON_PIXEL_WIDTH;
-                lightCanvas.height = Game.config.DUNGEON_PIXEL_HEIGHT;
+            if (lightCanvas.width !== Game.config.SCREEN_PIXEL_WIDTH || 
+                lightCanvas.height !== Game.config.SCREEN_PIXEL_HEIGHT) {
+                lightCanvas.width = Game.config.SCREEN_PIXEL_WIDTH;
+                lightCanvas.height = Game.config.SCREEN_PIXEL_HEIGHT;
             }
             
             lightCtx.clearRect(0, 0, lightCanvas.width, lightCanvas.height);
             lightCtx.globalCompositeOperation = 'source-over';
             lightCtx.fillStyle = 'rgba(0,0,0,1)';
-            lightCtx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            lightCtx.fillRect(0, 0, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
         },
         
         renderMemoryLayer(vision) {
@@ -637,7 +637,7 @@ Game.Renderer = (function() {
             lightCtx.clip();
             lightCtx.globalCompositeOperation = 'destination-out';
             lightCtx.fillStyle = gradient;
-            lightCtx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            lightCtx.fillRect(0, 0, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
             lightCtx.restore();
             lightCtx.globalCompositeOperation = 'source-over';
         },

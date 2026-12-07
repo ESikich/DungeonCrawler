@@ -58,8 +58,8 @@ function testStartIsNeverStranded() {
             // A sealed-off start (like an island in a lake) must be caught.
             Game.Controller.initGame();
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+            for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+                for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                     const onStrip = x === p.x && y >= 4 && y <= p.y;
                     if (!onStrip) Game.world.grid[y][x] = Tile.water();
                 }
@@ -229,8 +229,8 @@ function testDungeonBacktrackingAndPersistence() {
             Game.Areas.enterDungeon();
 
             let marker = null;
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1 && !marker; y++) {
-                for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1 && !marker; y++) {
+                for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                     const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
@@ -446,8 +446,8 @@ function testAdditionalDungeonEntrancePersistence() {
             const dungeonId = Game.world.activeDungeonId;
 
             let marker = null;
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1 && !marker; y++) {
-                for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1 && !marker; y++) {
+                for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                     const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
@@ -494,19 +494,19 @@ function testOverworldSectionTravelAndPersistence() {
             }
             // Walking into a tree at a section edge enters the forest, so make
             // sure the crossing points are open ground for this test.
-            const midY = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
+            const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2);
             Game.Areas.loadOverworldSection({x: 1, y: 0});
             Game.world.grid[midY][0] = Tile.grass();
             Game.Areas.saveCurrentOverworldSection();
             Game.Areas.loadOverworldSection({x: 0, y: 0});
-            Game.world.grid[midY][Game.config.DUNGEON_WIDTH - 1] = Tile.grass();
+            Game.world.grid[midY][Game.config.SCREEN_WIDTH - 1] = Tile.grass();
 
             Game.world.grid[1][1] = Tile.specialFloor([4, 5, 6]);
 
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            p.x = Game.config.DUNGEON_WIDTH - 1;
-            p.y = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
-            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.DUNGEON_WIDTH, p.y);
+            p.x = Game.config.SCREEN_WIDTH - 1;
+            p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
+            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
 
             const movedEast = Game.state.area === 'overworld' &&
                 Game.world.overworldSection.x === 1 &&
@@ -517,20 +517,20 @@ function testOverworldSectionTravelAndPersistence() {
             Game.world.grid[2][2] = Tile.specialFloor([7, 8, 9]);
 
             p.x = 0;
-            p.y = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
+            p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
 
             const returnedWest = Game.world.overworldSection.x === 0 &&
                 Game.world.overworldSection.y === 0 &&
-                p.x === Game.config.DUNGEON_WIDTH - 1;
+                p.x === Game.config.SCREEN_WIDTH - 1;
             Game.world.overworldTransition = null;
             const marker = Game.world.grid[1][1];
             const originPersisted = marker && marker.color[0] === 4 &&
                 marker.color[1] === 5 && marker.color[2] === 6;
 
-            p.x = Game.config.DUNGEON_WIDTH - 1;
-            p.y = Math.floor(Game.config.DUNGEON_HEIGHT / 2);
-            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.DUNGEON_WIDTH, p.y);
+            p.x = Game.config.SCREEN_WIDTH - 1;
+            p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
+            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
             const eastMarker = Game.world.grid[2][2];
             const eastPersisted = eastMarker && eastMarker.color[0] === 7 &&
                 eastMarker.color[1] === 8 && eastMarker.color[2] === 9;
@@ -581,7 +581,7 @@ function testScreenSeams() {
                     const flat = (g) => g.map(r => r.map(t => t.special || '.').join('')).join('/');
                     if (flat(a[key]) !== flat(b[key])) sameEitherOrder = false;
                 }
-                const W = Game.config.DUNGEON_WIDTH, H = Game.config.DUNGEON_HEIGHT;
+                const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
                 for (const s of around) {
                     const g = a[s.x + ',' + s.y];
                     const right = a[(s.x + 1) + ',' + s.y], below = a[s.x + ',' + (s.y + 1)];
@@ -622,8 +622,8 @@ function testForestChunks() {
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
-            const W = Game.config.DUNGEON_WIDTH;
-            const H = Game.config.DUNGEON_HEIGHT;
+            const W = Game.config.SCREEN_WIDTH;
+            const H = Game.config.SCREEN_HEIGHT;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const origin = Game.world.overworldSections['0,0'];
 
@@ -734,8 +734,8 @@ function testOverworldWaterAndBridgeShapes() {
                 return inBounds(x, y) && Game.world.grid[y][x].special === 'bridge';
             }
 
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+            for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+                for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                     const special = Game.world.grid[y][x].special;
                     if (special === 'water') {
                         let adjacentWater = 0;

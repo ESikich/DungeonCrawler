@@ -7,10 +7,14 @@ const Game = {
     // --- Constants ---
     config: {
         TILE_SIZE: 32,
-        DUNGEON_WIDTH: 25,
-        DUNGEON_HEIGHT: 17,
-        get DUNGEON_PIXEL_WIDTH() { return this.DUNGEON_WIDTH * this.TILE_SIZE; },
-        get DUNGEON_PIXEL_HEIGHT() { return this.DUNGEON_HEIGHT * this.TILE_SIZE; },
+        // One screen, in tiles: the play area, an overworld section and a
+        // dungeon floor. Forest and shore chunks can be smaller (centred in
+        // the play area), so code walking a grid should go by the grid's
+        // own size (gridWidth, gridHeight, findTile), not these.
+        SCREEN_WIDTH: 25,
+        SCREEN_HEIGHT: 17,
+        get SCREEN_PIXEL_WIDTH() { return this.SCREEN_WIDTH * this.TILE_SIZE; },
+        get SCREEN_PIXEL_HEIGHT() { return this.SCREEN_HEIGHT * this.TILE_SIZE; },
         MEMORY_REVEAL: 0.7
     },
 

@@ -21,7 +21,7 @@ Game.Areas = {
         Game.state.area = 'overworld';
         Game.state.floor = 0;
         Game.world.grid = start.grid;
-        Game.world.rooms = [new Room(1, 1, Game.config.DUNGEON_WIDTH - 2, Game.config.DUNGEON_HEIGHT - 2, 'overworld')];
+        Game.world.rooms = [new Room(1, 1, Game.config.SCREEN_WIDTH - 2, Game.config.SCREEN_HEIGHT - 2, 'overworld')];
         Game.world.stairsPos = { x: null, y: null };
         Game.OverworldGen.rememberDungeonEntrance(section, entrance);
         Game.world.dungeonEntrancePos = entrance;
@@ -140,14 +140,10 @@ Game.Areas = {
             return dungeon;
         }
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                const tile = Game.world.grid[y][x];
-                if (tile && tile.special === 'dungeonEntrance') {
-                    Game.world.dungeonEntrancePos = {x: x, y: y};
-                    return Game.OverworldGen.rememberDungeonEntrance(section, Game.world.dungeonEntrancePos);
-                }
-            }
+        const found = findTile(Game.world.grid, tile => tile.special === 'dungeonEntrance');
+        if (found) {
+            Game.world.dungeonEntrancePos = found;
+            return Game.OverworldGen.rememberDungeonEntrance(section, found);
         }
 
         Game.world.dungeonEntrancePos = { x: null, y: null };
@@ -190,21 +186,15 @@ Game.Areas = {
     },
 
     findDownStairs() {
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].special === 'downStairs') {
-                    return {x: x, y: y};
-                }
-            }
-        }
-        return null;
+        return findTile(Game.world.grid, tile => tile.special === 'downStairs');
     },
 
     removeDownStairs() {
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (Game.world.grid[y][x].special === 'downStairs') {
-                    Game.world.grid[y][x] = Tile.floor();
+        const grid = Game.world.grid;
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < gridWidth(grid); x++) {
+                if (grid[y][x].special === 'downStairs') {
+                    grid[y][x] = Tile.floor();
                 }
             }
         }
@@ -317,7 +307,7 @@ Game.Areas = {
         Game.state.area = 'overworld';
         Game.state.floor = 0;
         Game.world.grid = grid;
-        Game.world.rooms = [new Room(1, 1, Game.config.DUNGEON_WIDTH - 2, Game.config.DUNGEON_HEIGHT - 2, 'overworld')];
+        Game.world.rooms = [new Room(1, 1, Game.config.SCREEN_WIDTH - 2, Game.config.SCREEN_HEIGHT - 2, 'overworld')];
         Game.world.stairsPos = { x: null, y: null };
         Game.world.overworldSection = {x: section.x, y: section.y};
         this.syncCurrentSectionDungeonEntrance();
@@ -336,9 +326,9 @@ Game.Areas = {
         if (toX < 0) {
             nextSection.x -= 1;
             direction = {x: -1, y: 0};
-            p.x = Game.config.DUNGEON_WIDTH - 1;
+            p.x = Game.config.SCREEN_WIDTH - 1;
             p.y = toY;
-        } else if (toX >= Game.config.DUNGEON_WIDTH) {
+        } else if (toX >= Game.config.SCREEN_WIDTH) {
             nextSection.x += 1;
             direction = {x: 1, y: 0};
             p.x = 0;
@@ -347,16 +337,16 @@ Game.Areas = {
             nextSection.y -= 1;
             direction = {x: 0, y: -1};
             p.x = toX;
-            p.y = Game.config.DUNGEON_HEIGHT - 1;
-        } else if (toY >= Game.config.DUNGEON_HEIGHT) {
+            p.y = Game.config.SCREEN_HEIGHT - 1;
+        } else if (toY >= Game.config.SCREEN_HEIGHT) {
             nextSection.y += 1;
             direction = {x: 0, y: 1};
             p.x = toX;
             p.y = 0;
         }
 
-        p.x = Math.min(Math.max(p.x, 0), Game.config.DUNGEON_WIDTH - 1);
-        p.y = Math.min(Math.max(p.y, 0), Game.config.DUNGEON_HEIGHT - 1);
+        p.x = Math.min(Math.max(p.x, 0), Game.config.SCREEN_WIDTH - 1);
+        p.y = Math.min(Math.max(p.y, 0), Game.config.SCREEN_HEIGHT - 1);
 
         this.loadOverworldSection(nextSection);
 
@@ -402,8 +392,8 @@ Game.Areas = {
 
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         if (keepPosition) {
-            p.x = Math.min(Math.max(p.x, 0), Game.config.DUNGEON_WIDTH - 1);
-            p.y = Math.min(Math.max(p.y, 0), Game.config.DUNGEON_HEIGHT - 1);
+            p.x = clamp(p.x, 0, gridWidth(level.grid) - 1);
+            p.y = clamp(p.y, 0, gridHeight(level.grid) - 1);
             level.grid[p.y][p.x] = Tile.floor();
             Game.DungeonGen.connectPlayerToDungeon(level, p.x, p.y);
         } else {
@@ -430,14 +420,10 @@ Game.Areas = {
             return;
         }
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                if (arrivalMode === 'upStairs' && Game.world.grid[y][x].special === 'dungeonExit') {
-                    p.x = x;
-                    p.y = y;
-                    return;
-                }
-            }
+        const exit = arrivalMode === 'upStairs' ? findTile(Game.world.grid, tile => tile.special === 'dungeonExit') : null;
+        if (exit) {
+            p.x = exit.x;
+            p.y = exit.y;
         }
     },
 
@@ -503,8 +489,8 @@ Game.Areas = {
             ? exitDirection
             : {x: 0, y: 1};
         const ret = {
-            x: Math.min(Math.max(entrance.x + dir.x, 0), Game.config.DUNGEON_WIDTH - 1),
-            y: Math.min(Math.max(entrance.y + dir.y, 0), Game.config.DUNGEON_HEIGHT - 1)
+            x: clamp(entrance.x + dir.x, 0, gridWidth(Game.world.grid) - 1),
+            y: clamp(entrance.y + dir.y, 0, gridHeight(Game.world.grid) - 1)
         };
         if (Game.world.grid[ret.y][ret.x] && !Game.world.grid[ret.y][ret.x].walkable) {
             Game.world.grid[ret.y][ret.x] = Tile.grass();

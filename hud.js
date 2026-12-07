@@ -37,7 +37,7 @@ Game.HUD = (function() {
     };
 
     function getHudHeight(canvasHeight) {
-        const dungeonHeight = Game.config && Game.config.DUNGEON_PIXEL_HEIGHT ? Game.config.DUNGEON_PIXEL_HEIGHT : 0;
+        const dungeonHeight = Game.config && Game.config.SCREEN_PIXEL_HEIGHT ? Game.config.SCREEN_PIXEL_HEIGHT : 0;
         const availableHeight = dungeonHeight > 0 ? canvasHeight - dungeonHeight : 0;
         return Math.max(CONFIG.height, availableHeight);
     }

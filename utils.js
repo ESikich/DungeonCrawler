@@ -27,19 +27,30 @@ function inBounds(x, y) {
     if (grid && grid.length > 0 && grid[0] && grid[0].length > 0) {
         return x >= 0 && y >= 0 && y < grid.length && x < grid[0].length;
     }
-    return x >= 0 && x < Game.config.DUNGEON_WIDTH &&
-           y >= 0 && y < Game.config.DUNGEON_HEIGHT;
+    return x >= 0 && x < Game.config.SCREEN_WIDTH &&
+           y >= 0 && y < Game.config.SCREEN_HEIGHT;
 }
 
 /**
  * Width/height of a grid, falling back to the standard dungeon size.
  */
 function gridWidth(grid) {
-    return grid && grid.length > 0 && grid[0] ? grid[0].length : Game.config.DUNGEON_WIDTH;
+    return grid && grid.length > 0 && grid[0] ? grid[0].length : Game.config.SCREEN_WIDTH;
 }
 
 function gridHeight(grid) {
-    return grid && grid.length > 0 ? grid.length : Game.config.DUNGEON_HEIGHT;
+    return grid && grid.length > 0 ? grid.length : Game.config.SCREEN_HEIGHT;
+}
+
+/** The first tile of `grid` (row by row) for which test(tile, x, y) is true, as {x, y}, or null. */
+function findTile(grid, test) {
+    const rows = gridHeight(grid), cols = gridWidth(grid);
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            if (grid[y][x] && test(grid[y][x], x, y)) return {x, y};
+        }
+    }
+    return null;
 }
 
 /**
@@ -48,8 +59,8 @@ function gridHeight(grid) {
  */
 function gridOrigin(grid) {
     return {
-        x: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_WIDTH - gridWidth(grid) * Game.config.TILE_SIZE) / 2)),
-        y: Math.max(0, Math.floor((Game.config.DUNGEON_PIXEL_HEIGHT - gridHeight(grid) * Game.config.TILE_SIZE) / 2))
+        x: Math.max(0, Math.floor((Game.config.SCREEN_PIXEL_WIDTH - gridWidth(grid) * Game.config.TILE_SIZE) / 2)),
+        y: Math.max(0, Math.floor((Game.config.SCREEN_PIXEL_HEIGHT - gridHeight(grid) * Game.config.TILE_SIZE) / 2))
     };
 }
 

@@ -382,9 +382,10 @@ Game.Items = (function() {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!vision) return false;
 
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
-                    if (Game.world.grid[y][x].walkable) {
+            const grid = Game.world.grid;
+            for (let y = 0; y < gridHeight(grid); y++) {
+                for (let x = 0; x < gridWidth(grid); x++) {
+                    if (grid[y][x].walkable) {
                         vision.seen.add(x + ',' + y);
                     }
                 }

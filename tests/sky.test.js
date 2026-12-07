@@ -1013,7 +1013,7 @@ function testFallFoliage() {
                 return out;
             };
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const W = Game.config.DUNGEON_WIDTH;
+            const W = Game.config.SCREEN_WIDTH;
             // Cross where the right edge is open land: its seam partner is open too.
             let crossY = -1;
             for (let y = 1; y < Game.world.grid.length - 1 && crossY < 0; y++) {

@@ -37,7 +37,7 @@ Game.WeatherView = (function() {
 
     /** Top-left of the visible play area in world tiles, for the cloud map. */
     function cloudView() {
-        const w = Game.config.DUNGEON_WIDTH, h = Game.config.DUNGEON_HEIGHT;
+        const w = Game.config.SCREEN_WIDTH, h = Game.config.SCREEN_HEIGHT;
         if (!cloudCamera || cloudCameraSeed !== Game.world.overworldSeed) {
             const section = Game.world.overworldSection || {x: 0, y: 0};
             cloudCamera = {x: section.x * w, y: section.y * h};
@@ -71,8 +71,8 @@ Game.WeatherView = (function() {
         if (!lit && !rainCellsOn) return false;
 
         const T = Game.config.TILE_SIZE;
-        const cols = Math.ceil(Game.config.DUNGEON_PIXEL_WIDTH / CLOUD_CELL) + 1;
-        const rows = Math.ceil(Game.config.DUNGEON_PIXEL_HEIGHT / CLOUD_CELL) + 1;
+        const cols = Math.ceil(Game.config.SCREEN_PIXEL_WIDTH / CLOUD_CELL) + 1;
+        const rows = Math.ceil(Game.config.SCREEN_PIXEL_HEIGHT / CLOUD_CELL) + 1;
         if (!cloudCanvas) {
             cloudCanvas = document.createElement('canvas');
             cloudCtx = cloudCanvas.getContext('2d');
@@ -145,7 +145,7 @@ Game.WeatherView = (function() {
             ctx.globalCompositeOperation = 'saturation';
             ctx.globalAlpha = grey;
             ctx.fillStyle = 'rgb(128,128,128)';
-            ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+            ctx.fillRect(0, 0, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
             ctx.restore();
         }
     }
@@ -156,7 +156,7 @@ Game.WeatherView = (function() {
         if (Game.state.area !== 'overworld' || !Game.Weather) return;
         const fog = Game.Weather.sky().fog;
         if (fog <= 0.01) return;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
         const t = animationSeconds();
         ctx.save();
         ctx.fillStyle = `rgba(214, 218, 222, ${0.55 * fog})`;
@@ -188,7 +188,7 @@ Game.WeatherView = (function() {
     // and a close strike draws its bolt with a glow.
     function renderLightning(ctx, seconds) {
         if (!Game.Lightning || Game.state.area !== 'overworld') return;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH, H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
         const storm = Game.Weather.sky().storm;
         const strike = Game.Lightning.update(seconds, storm, W, H);
         if (strike && strike.close && Game.VisualEffects && Game.VisualEffects.DungeonShake) {
@@ -236,7 +236,7 @@ Game.WeatherView = (function() {
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
         ctx.fillStyle = `rgb(${light.join(',')})`;
-        ctx.fillRect(0, 0, Game.config.DUNGEON_PIXEL_WIDTH, Game.config.DUNGEON_PIXEL_HEIGHT);
+        ctx.fillRect(0, 0, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
         ctx.restore();
     }
 
@@ -250,8 +250,8 @@ Game.WeatherView = (function() {
         }
         const seconds = animationSeconds();
         const T = Game.config.TILE_SIZE;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH;
-        const H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const W = Game.config.SCREEN_PIXEL_WIDTH;
+        const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const grid = world.grid;
         const origin = gridOrigin(grid);
         const sliding = !!world.overworldTransition;

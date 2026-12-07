@@ -252,7 +252,7 @@ Game.Perf = (function() {
         const step = () => {
             if (Game.world.overworldTransition) return;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            Game.Areas.changeOverworldSection(dir > 0 ? Game.config.DUNGEON_WIDTH : -1, p.y);
+            Game.Areas.changeOverworldSection(dir > 0 ? Game.config.SCREEN_WIDTH : -1, p.y);
             dir = -dir;
         };
         step();

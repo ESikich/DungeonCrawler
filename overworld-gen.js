@@ -59,14 +59,14 @@ Game.OverworldGen = (function() {
 
     function findOverworldDungeonEntrance(section) {
         const preferred = {
-            x: overworldRange(section, 906, 3, Game.config.DUNGEON_WIDTH - 4),
-            y: overworldRange(section, 907, 3, Game.config.DUNGEON_HEIGHT - 4)
+            x: overworldRange(section, 906, 3, Game.config.SCREEN_WIDTH - 4),
+            y: overworldRange(section, 907, 3, Game.config.SCREEN_HEIGHT - 4)
         };
         let best = null;
         let bestDistance = Infinity;
 
-        for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 const tile = grid[y][x];
                 if (!tile || !tile.walkable || tile.special === 'bridge') continue;
 
@@ -78,14 +78,14 @@ Game.OverworldGen = (function() {
             }
         }
 
-        return best || {x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: Math.floor(Game.config.DUNGEON_HEIGHT / 2)};
+        return best || {x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: Math.floor(Game.config.SCREEN_HEIGHT / 2)};
     }
 
     function placeDungeonEntranceForSection(section) {
         if (!sectionHasDungeon(section)) return null;
 
         const entrance = section.x === 0 && section.y === 0
-            ? { x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: 4 }
+            ? { x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: 4 }
             : findOverworldDungeonEntrance(section);
         applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
         return entrance;
@@ -106,11 +106,11 @@ Game.OverworldGen = (function() {
     }
 
     function overworldWorldX(section, x) {
-        return section.x * Game.config.DUNGEON_WIDTH + x;
+        return section.x * Game.config.SCREEN_WIDTH + x;
     }
 
     function overworldWorldY(section, y) {
-        return section.y * Game.config.DUNGEON_HEIGHT + y;
+        return section.y * Game.config.SCREEN_HEIGHT + y;
     }
 
     function overworldWorldNoise(worldX, worldY, salt) {
@@ -143,8 +143,8 @@ Game.OverworldGen = (function() {
     }
 
     function paintRegionalOverworldTerrain(section) {
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const tile = grid[y][x];
                 if (!tile || tile.special === 'water' || tile.special === 'ocean' || tile.special === 'bridge') continue;
 
@@ -171,15 +171,15 @@ Game.OverworldGen = (function() {
 
     function regionalWaterCellSize() {
         return {
-            width: Game.config.DUNGEON_WIDTH * 8,
-            height: Game.config.DUNGEON_HEIGHT * 8
+            width: Game.config.SCREEN_WIDTH * 8,
+            height: Game.config.SCREEN_HEIGHT * 8
         };
     }
 
     function regionalRiverCellSize() {
         return {
-            width: Game.config.DUNGEON_WIDTH * 4,
-            height: Game.config.DUNGEON_HEIGHT * 4
+            width: Game.config.SCREEN_WIDTH * 4,
+            height: Game.config.SCREEN_HEIGHT * 4
         };
     }
 
@@ -233,8 +233,8 @@ Game.OverworldGen = (function() {
 
     function regionalWaterFeaturesNearSection(section) {
         const size = regionalWaterCellSize();
-        const centerX = overworldWorldX(section, Math.floor(Game.config.DUNGEON_WIDTH / 2));
-        const centerY = overworldWorldY(section, Math.floor(Game.config.DUNGEON_HEIGHT / 2));
+        const centerX = overworldWorldX(section, Math.floor(Game.config.SCREEN_WIDTH / 2));
+        const centerY = overworldWorldY(section, Math.floor(Game.config.SCREEN_HEIGHT / 2));
         const baseRegionX = Math.floor(centerX / size.width);
         const baseRegionY = Math.floor(centerY / size.height);
         const features = [];
@@ -321,8 +321,8 @@ Game.OverworldGen = (function() {
 
     function regionalRiverFeaturesNearSection(section) {
         const size = regionalRiverCellSize();
-        const centerX = overworldWorldX(section, Math.floor(Game.config.DUNGEON_WIDTH / 2));
-        const centerY = overworldWorldY(section, Math.floor(Game.config.DUNGEON_HEIGHT / 2));
+        const centerX = overworldWorldX(section, Math.floor(Game.config.SCREEN_WIDTH / 2));
+        const centerY = overworldWorldY(section, Math.floor(Game.config.SCREEN_HEIGHT / 2));
         const baseRegionX = Math.floor(centerX / size.width);
         const baseRegionY = Math.floor(centerY / size.height);
         const features = [];
@@ -389,8 +389,8 @@ Game.OverworldGen = (function() {
         const basins = regionalWaterFeaturesNearSection(section);
         const rivers = regionalRiverFeaturesNearSection(section);
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const worldX = overworldWorldX(section, x);
                 const worldY = overworldWorldY(section, y);
                 let paintedWater = false;
@@ -480,7 +480,7 @@ Game.OverworldGen = (function() {
         let x = x1;
         let y = y1;
         let steps = 0;
-        const maxSteps = Game.config.DUNGEON_WIDTH * Game.config.DUNGEON_HEIGHT;
+        const maxSteps = Game.config.SCREEN_WIDTH * Game.config.SCREEN_HEIGHT;
 
         carveOverworldPathTile(x, y);
         while ((x !== x2 || y !== y2) && steps < maxSteps) {
@@ -496,9 +496,9 @@ Game.OverworldGen = (function() {
                 else if (x !== x2) x += dx;
                 else if (y !== y2) y += dy;
             } else if (n > 0.84) {
-                if (horizontalBias && y > 1 && y < Game.config.DUNGEON_HEIGHT - 2) {
+                if (horizontalBias && y > 1 && y < Game.config.SCREEN_HEIGHT - 2) {
                     y += overworldNoise(section, x, y, salt + steps * 29) > 0.5 ? 1 : -1;
-                } else if (!horizontalBias && x > 1 && x < Game.config.DUNGEON_WIDTH - 2) {
+                } else if (!horizontalBias && x > 1 && x < Game.config.SCREEN_WIDTH - 2) {
                     x += overworldNoise(section, x, y, salt + steps * 31) > 0.5 ? 1 : -1;
                 } else if (horizontalBias && x !== x2) {
                     x += dx;
@@ -515,8 +515,8 @@ Game.OverworldGen = (function() {
                 y += dy;
             }
 
-            x = Math.min(Math.max(x, 0), Game.config.DUNGEON_WIDTH - 1);
-            y = Math.min(Math.max(y, 0), Game.config.DUNGEON_HEIGHT - 1);
+            x = Math.min(Math.max(x, 0), Game.config.SCREEN_WIDTH - 1);
+            y = Math.min(Math.max(y, 0), Game.config.SCREEN_HEIGHT - 1);
             carveOverworldPathTile(x, y);
         }
     }
@@ -531,21 +531,21 @@ Game.OverworldGen = (function() {
     function overworldEdgePoint(section, side) {
         switch (side) {
             case 'west':
-                return {x: 0, y: overworldBoundaryValue(section.x, 301, 3, Game.config.DUNGEON_HEIGHT - 4)};
+                return {x: 0, y: overworldBoundaryValue(section.x, 301, 3, Game.config.SCREEN_HEIGHT - 4)};
             case 'east':
-                return {x: Game.config.DUNGEON_WIDTH - 1, y: overworldBoundaryValue(section.x + 1, 301, 3, Game.config.DUNGEON_HEIGHT - 4)};
+                return {x: Game.config.SCREEN_WIDTH - 1, y: overworldBoundaryValue(section.x + 1, 301, 3, Game.config.SCREEN_HEIGHT - 4)};
             case 'north':
-                return {x: overworldBoundaryValue(section.y, 503, 4, Game.config.DUNGEON_WIDTH - 5), y: 0};
+                return {x: overworldBoundaryValue(section.y, 503, 4, Game.config.SCREEN_WIDTH - 5), y: 0};
             case 'south':
-                return {x: overworldBoundaryValue(section.y + 1, 503, 4, Game.config.DUNGEON_WIDTH - 5), y: Game.config.DUNGEON_HEIGHT - 1};
+                return {x: overworldBoundaryValue(section.y + 1, 503, 4, Game.config.SCREEN_WIDTH - 5), y: Game.config.SCREEN_HEIGHT - 1};
         }
-        return {x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: Math.floor(Game.config.DUNGEON_HEIGHT / 2)};
+        return {x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: Math.floor(Game.config.SCREEN_HEIGHT / 2)};
     }
 
     function carveOverworldTrails(section) {
         const hub = {
-            x: overworldRange(section, 211, 7, Game.config.DUNGEON_WIDTH - 8),
-            y: overworldRange(section, 212, 5, Game.config.DUNGEON_HEIGHT - 6)
+            x: overworldRange(section, 211, 7, Game.config.SCREEN_WIDTH - 8),
+            y: overworldRange(section, 212, 5, Game.config.SCREEN_HEIGHT - 6)
         };
         const west = overworldEdgePoint(section, 'west');
         const east = overworldEdgePoint(section, 'east');
@@ -585,8 +585,8 @@ Game.OverworldGen = (function() {
     function cleanupTinyWater() {
         const toGrass = [];
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 if (grid[y][x].special !== 'water') continue;
 
                 let adjacentWater = 0;
@@ -632,8 +632,8 @@ Game.OverworldGen = (function() {
 
             if (current.x === 0 ||
                 current.y === 0 ||
-                current.x === Game.config.DUNGEON_WIDTH - 1 ||
-                current.y === Game.config.DUNGEON_HEIGHT - 1) {
+                current.x === Game.config.SCREEN_WIDTH - 1 ||
+                current.y === Game.config.SCREEN_HEIGHT - 1) {
                 return true;
             }
 
@@ -663,7 +663,7 @@ Game.OverworldGen = (function() {
 
     function addHorizontalBridgeAcrossRun(startX, endX, y) {
         if (endX - startX + 1 < 2) return false;
-        if (startX < 1 || endX > Game.config.DUNGEON_WIDTH - 2) return false;
+        if (startX < 1 || endX > Game.config.SCREEN_WIDTH - 2) return false;
         if (!horizontalWaterRunTouchesChunkEdge(startX, endX, y)) return false;
         if (!isBridgeApproach(startX - 1, y) || !isBridgeApproach(endX + 1, y)) return false;
 
@@ -692,7 +692,7 @@ Game.OverworldGen = (function() {
 
     function addVerticalBridgeAcrossRun(x, startY, endY) {
         if (endY - startY + 1 < 2) return false;
-        if (startY < 1 || endY > Game.config.DUNGEON_HEIGHT - 2) return false;
+        if (startY < 1 || endY > Game.config.SCREEN_HEIGHT - 2) return false;
         if (!verticalWaterRunTouchesChunkEdge(x, startY, endY)) return false;
         if (!isBridgeApproach(x, startY - 1) || !isBridgeApproach(x, endY + 1)) return false;
 
@@ -738,9 +738,9 @@ Game.OverworldGen = (function() {
     }
 
     function addNaturalBridgeCandidates() {
-        for (let y = 2; y < Game.config.DUNGEON_HEIGHT - 2; y++) {
+        for (let y = 2; y < Game.config.SCREEN_HEIGHT - 2; y++) {
             let runStart = null;
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = x;
@@ -760,9 +760,9 @@ Game.OverworldGen = (function() {
             }
         }
 
-        for (let x = 2; x < Game.config.DUNGEON_WIDTH - 2; x++) {
+        for (let x = 2; x < Game.config.SCREEN_WIDTH - 2; x++) {
             let runStart = null;
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
                 const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = y;
@@ -786,9 +786,9 @@ Game.OverworldGen = (function() {
     }
 
     function addFallbackBridge() {
-        for (let y = 2; y < Game.config.DUNGEON_HEIGHT - 2; y++) {
+        for (let y = 2; y < Game.config.SCREEN_HEIGHT - 2; y++) {
             let runStart = null;
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = x;
@@ -801,9 +801,9 @@ Game.OverworldGen = (function() {
             }
         }
 
-        for (let x = 2; x < Game.config.DUNGEON_WIDTH - 2; x++) {
+        for (let x = 2; x < Game.config.SCREEN_WIDTH - 2; x++) {
             let runStart = null;
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
                 const special = grid[y][x].special;
                 if (special === 'water') {
                     if (runStart === null) runStart = y;
@@ -858,8 +858,8 @@ Game.OverworldGen = (function() {
     function pruneInvalidBridges() {
         const toWater = [];
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 if (grid[y][x].special === 'bridge' && !bridgeTileHasValidSpan(x, y)) {
                     toWater.push({x, y});
                 }
@@ -875,8 +875,8 @@ Game.OverworldGen = (function() {
         const visited = new Set();
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const key = x + ',' + y;
                 if (visited.has(key) || grid[y][x].special !== 'bridge') continue;
 
@@ -1055,8 +1055,8 @@ Game.OverworldGen = (function() {
     }
 
     function paintOcean(section) {
-        const width = Game.config.DUNGEON_WIDTH;
-        const height = Game.config.DUNGEON_HEIGHT;
+        const width = Game.config.SCREEN_WIDTH;
+        const height = Game.config.SCREEN_HEIGHT;
 
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
@@ -1196,9 +1196,9 @@ Game.OverworldGen = (function() {
     }
 
     function paintSection(section) {
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             grid[y] = [];
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 const grassNoise = overworldField(overworldWorldX(section, x), overworldWorldY(section, y), 9);
                 if (grassNoise < 0.22) {
                     grid[y][x] = Tile.darkGrass();
@@ -1215,8 +1215,8 @@ Game.OverworldGen = (function() {
         paintRegionalOverworldTerrain(section);
 
         if (overworldRandom(section, 71) > 0.55) {
-            const lakeX = overworldRange(section, 72, 4, Game.config.DUNGEON_WIDTH - 5);
-            const lakeY = overworldRange(section, 73, 3, Game.config.DUNGEON_HEIGHT - 4);
+            const lakeX = overworldRange(section, 72, 4, Game.config.SCREEN_WIDTH - 5);
+            const lakeY = overworldRange(section, 73, 3, Game.config.SCREEN_HEIGHT - 4);
             growOverworldPatch(
                 section,
                 [
@@ -1234,8 +1234,8 @@ Game.OverworldGen = (function() {
 
         const forestCount = overworldRange(section, 100, 1, 3);
         for (let i = 0; i < forestCount; i++) {
-            const seedX = overworldRange(section, 101 + i * 10, 3, Game.config.DUNGEON_WIDTH - 4);
-            const seedY = overworldRange(section, 102 + i * 10, 2, Game.config.DUNGEON_HEIGHT - 3);
+            const seedX = overworldRange(section, 101 + i * 10, 3, Game.config.SCREEN_WIDTH - 4);
+            const seedY = overworldRange(section, 102 + i * 10, 2, Game.config.SCREEN_HEIGHT - 3);
             growOverworldPatch(
                 section,
                 [
@@ -1251,8 +1251,8 @@ Game.OverworldGen = (function() {
 
         const ridgeCount = overworldRange(section, 160, 0, 2);
         for (let i = 0; i < ridgeCount; i++) {
-            const startX = overworldRange(section, 161 + i * 10, 2, Game.config.DUNGEON_WIDTH - 8);
-            const startY = overworldRange(section, 162 + i * 10, 2, Game.config.DUNGEON_HEIGHT - 7);
+            const startX = overworldRange(section, 161 + i * 10, 2, Game.config.SCREEN_WIDTH - 8);
+            const startY = overworldRange(section, 162 + i * 10, 2, Game.config.SCREEN_HEIGHT - 7);
             growOverworldPatch(
                 section,
                 [{x: startX, y: startY}, {x: startX + 1, y: startY}],
@@ -1311,8 +1311,8 @@ Game.OverworldGen = (function() {
     // Last resort: lay a straight path (bridge over water, grass otherwise) from
     // the spawn to the nearest section edge.
     function carveStartEscapePath(spawn) {
-        const width = Game.config.DUNGEON_WIDTH;
-        const height = Game.config.DUNGEON_HEIGHT;
+        const width = Game.config.SCREEN_WIDTH;
+        const height = Game.config.SCREEN_HEIGHT;
         const options = [
             {dx: -1, dy: 0, distance: spawn.x},
             {dx: 1, dy: 0, distance: width - 1 - spawn.x},
@@ -1360,8 +1360,8 @@ Game.OverworldGen = (function() {
     function buildStartSection() {
         const section = { x: 0, y: 0 };
         const built = buildSection(section);
-        const entrance = { x: Math.floor(Game.config.DUNGEON_WIDTH / 2), y: 4 };
-        const spawn = { x: entrance.x, y: Game.config.DUNGEON_HEIGHT - 4 };
+        const entrance = { x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: 4 };
+        const spawn = { x: entrance.x, y: Game.config.SCREEN_HEIGHT - 4 };
 
         withGrid(built.grid, () => {
             for (let y = entrance.y + 1; y <= spawn.y; y++) {

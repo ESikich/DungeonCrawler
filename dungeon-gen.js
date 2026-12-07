@@ -118,9 +118,9 @@ Game.DungeonGen = (function() {
     // --- Core Generation Functions ---
     function initializeGrid() {
         grid = [];
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             grid[y] = [];
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 grid[y][x] = Tile.wall();
             }
         }
@@ -155,8 +155,8 @@ Game.DungeonGen = (function() {
         const minSize = 4, maxSize = 12;
         const w = randInt(minSize, maxSize);
         const h = randInt(minSize, maxSize);
-        const x = randInt(1, Game.config.DUNGEON_WIDTH - w - 2);
-        const y = randInt(1, Game.config.DUNGEON_HEIGHT - h - 2);
+        const x = randInt(1, Game.config.SCREEN_WIDTH - w - 2);
+        const y = randInt(1, Game.config.SCREEN_HEIGHT - h - 2);
 
         const roomType = Math.random() < 0.1 ? 'special' : 'normal';
         return new Room(x, y, w, h, roomType);
@@ -186,8 +186,8 @@ Game.DungeonGen = (function() {
         const armW = randInt(3, 6);
         const armH = randInt(3, 6);
 
-        const x = randInt(2, Game.config.DUNGEON_WIDTH - baseW - 3);
-        const y = randInt(2, Game.config.DUNGEON_HEIGHT - baseH - 3);
+        const x = randInt(2, Game.config.SCREEN_WIDTH - baseW - 3);
+        const y = randInt(2, Game.config.SCREEN_HEIGHT - baseH - 3);
 
         const room = new Room(x, y, baseW, baseH, 'L-shaped');
         room.addFeature({type: 'arm', x: x + baseW, y: y, w: armW, h: armH});
@@ -201,8 +201,8 @@ Game.DungeonGen = (function() {
         const stemW = randInt(3, 5);
         const stemH = randInt(4, 7);
 
-        const x = randInt(2, Game.config.DUNGEON_WIDTH - baseW - 3);
-        const y = randInt(2, Game.config.DUNGEON_HEIGHT - baseH - stemH - 3);
+        const x = randInt(2, Game.config.SCREEN_WIDTH - baseW - 3);
+        const y = randInt(2, Game.config.SCREEN_HEIGHT - baseH - stemH - 3);
 
         const room = new Room(x, y, baseW, baseH, 'T-shaped');
         const stemX = x + Math.floor((baseW - stemW) / 2);
@@ -216,8 +216,8 @@ Game.DungeonGen = (function() {
         const centerH = randInt(4, 6);
         const armLength = randInt(3, 5);
 
-        const centerX = randInt(armLength + 1, Game.config.DUNGEON_WIDTH - centerW - armLength - 2);
-        const centerY = randInt(armLength + 1, Game.config.DUNGEON_HEIGHT - centerH - armLength - 2);
+        const centerX = randInt(armLength + 1, Game.config.SCREEN_WIDTH - centerW - armLength - 2);
+        const centerY = randInt(armLength + 1, Game.config.SCREEN_HEIGHT - centerH - armLength - 2);
 
         const room = new Room(centerX, centerY, centerW, centerH, 'plus');
 
@@ -233,8 +233,8 @@ Game.DungeonGen = (function() {
     function generateCircularRoom() {
         const radius = randInt(3, 6);
         const diameter = radius * 2 + 1;
-        const centerX = randInt(radius + 1, Game.config.DUNGEON_WIDTH - radius - 2);
-        const centerY = randInt(radius + 1, Game.config.DUNGEON_HEIGHT - radius - 2);
+        const centerX = randInt(radius + 1, Game.config.SCREEN_WIDTH - radius - 2);
+        const centerY = randInt(radius + 1, Game.config.SCREEN_HEIGHT - radius - 2);
 
         const room = new Room(centerX - radius, centerY - radius, diameter, diameter, 'circular');
         room.addFeature({type: 'circle', centerX: centerX, centerY: centerY, radius: radius});
@@ -244,8 +244,8 @@ Game.DungeonGen = (function() {
 
     function generateCellularCaves() {
         // Initialize with random noise
-        for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 if (Math.random() < 0.45) {
                     grid[y][x] = Tile.floor();
                 }
@@ -256,12 +256,12 @@ Game.DungeonGen = (function() {
         for (let iteration = 0; iteration < 5; iteration++) {
             const newGrid = [];
 
-            for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
+            for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
                 newGrid[y] = [];
-                for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+                for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                     const wallCount = countNeighboringWalls(x, y);
 
-                    if (x === 0 || y === 0 || x === Game.config.DUNGEON_WIDTH - 1 || y === Game.config.DUNGEON_HEIGHT - 1) {
+                    if (x === 0 || y === 0 || x === Game.config.SCREEN_WIDTH - 1 || y === Game.config.SCREEN_HEIGHT - 1) {
                         newGrid[y][x] = Tile.wall();
                     } else if (wallCount >= 5) {
                         newGrid[y][x] = Tile.wall();
@@ -286,8 +286,8 @@ Game.DungeonGen = (function() {
             for (let attempt = 0; attempt < attempts; attempt++) {
                 const w = randInt(4, 8);
                 const h = randInt(4, 8);
-                const x = randInt(2, Game.config.DUNGEON_WIDTH - w - 3);
-                const y = randInt(2, Game.config.DUNGEON_HEIGHT - h - 3);
+                const x = randInt(2, Game.config.SCREEN_WIDTH - w - 3);
+                const y = randInt(2, Game.config.SCREEN_HEIGHT - h - 3);
 
                 const room = new Room(x, y, w, h, 'maze-room');
 
@@ -306,8 +306,8 @@ Game.DungeonGen = (function() {
         const corridorWidth = 1;
 
         // Create horizontal corridors
-        for (let y = 3; y < Game.config.DUNGEON_HEIGHT - 3; y += 4) {
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+        for (let y = 3; y < Game.config.SCREEN_HEIGHT - 3; y += 4) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 if (Math.random() < 0.7) {
                     grid[y][x] = Tile.floor();
                 }
@@ -315,8 +315,8 @@ Game.DungeonGen = (function() {
         }
 
         // Create vertical corridors
-        for (let x = 3; x < Game.config.DUNGEON_WIDTH - 3; x += 4) {
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
+        for (let x = 3; x < Game.config.SCREEN_WIDTH - 3; x += 4) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
                 if (Math.random() < 0.7) {
                     grid[y][x] = Tile.floor();
                 }
@@ -544,8 +544,8 @@ Game.DungeonGen = (function() {
         const waterCount = randInt(1, 3);
 
         for (let i = 0; i < waterCount; i++) {
-            const x = randInt(2, Game.config.DUNGEON_WIDTH - 3);
-            const y = randInt(2, Game.config.DUNGEON_HEIGHT - 3);
+            const x = randInt(2, Game.config.SCREEN_WIDTH - 3);
+            const y = randInt(2, Game.config.SCREEN_HEIGHT - 3);
 
             if (grid[y][x].walkable) {
                 grid[y][x] = Tile.water();
@@ -557,8 +557,8 @@ Game.DungeonGen = (function() {
         const lavaCount = randInt(1, 2);
 
         for (let i = 0; i < lavaCount; i++) {
-            const x = randInt(2, Game.config.DUNGEON_WIDTH - 3);
-            const y = randInt(2, Game.config.DUNGEON_HEIGHT - 3);
+            const x = randInt(2, Game.config.SCREEN_WIDTH - 3);
+            const y = randInt(2, Game.config.SCREEN_HEIGHT - 3);
 
             if (grid[y][x].walkable) {
                 grid[y][x] = Tile.lava();
@@ -641,8 +641,8 @@ Game.DungeonGen = (function() {
         const rooms = [];
         const visited = new Set();
 
-        for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 if (!visited.has(`${x},${y}`) && grid[y][x].walkable) {
                     const area = floodFillArea(x, y, visited);
                     if (area.tiles.length >= 16) {
@@ -703,8 +703,8 @@ Game.DungeonGen = (function() {
             let nearestCorridor = null;
             let nearestDistance = Infinity;
 
-            for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-                for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+                for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                     if (grid[y][x].walkable && !isInAnyRoom(x, y, rooms)) {
                         const distance = Math.abs(x - centerX) + Math.abs(y - centerY);
                         if (distance < nearestDistance) {
@@ -752,8 +752,8 @@ Game.DungeonGen = (function() {
 
     function createFallbackRoom() {
         const fw = 8, fh = 6;
-        const frx = Math.max(1, Math.floor(Game.config.DUNGEON_WIDTH / 2 - fw / 2));
-        const fry = Math.max(1, Math.floor(Game.config.DUNGEON_HEIGHT / 2 - fh / 2));
+        const frx = Math.max(1, Math.floor(Game.config.SCREEN_WIDTH / 2 - fw / 2));
+        const fry = Math.max(1, Math.floor(Game.config.SCREEN_HEIGHT / 2 - fh / 2));
         const fallbackRoom = new Room(frx, fry, fw, fh, 'fallback');
         carveRoom(fallbackRoom);
         return [fallbackRoom];
@@ -797,8 +797,8 @@ Game.DungeonGen = (function() {
 
     function countFloorTiles() {
         let count = 0;
-        for (let y = 0; y < Game.config.DUNGEON_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.DUNGEON_WIDTH; x++) {
+        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
+            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                 if (isWalkable(x, y)) count++;
             }
         }
@@ -807,8 +807,8 @@ Game.DungeonGen = (function() {
 
     function addConnectingCorridors(reachable) {
         // Find unreachable floor areas and connect them
-        for (let y = 1; y < Game.config.DUNGEON_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.DUNGEON_WIDTH - 1; x++) {
+        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
                 if (isWalkable(x, y) && !reachable.has(`${x},${y}`)) {
                     // Find nearest reachable tile and connect
                     const nearest = findNearestReachableTile(x, y, reachable);
@@ -995,8 +995,8 @@ Game.DungeonGen = (function() {
     function farthestReachableFrom(sx, sy) {
         const q = [];
         let head = 0;
-        const dist = Array.from({length: Game.config.DUNGEON_HEIGHT}, 
-                               () => Array(Game.config.DUNGEON_WIDTH).fill(-1));
+        const dist = Array.from({length: Game.config.SCREEN_HEIGHT}, 
+                               () => Array(Game.config.SCREEN_WIDTH).fill(-1));
 
         if (!isWalkable(sx, sy)) return {x: sx, y: sy, d: 0};
 

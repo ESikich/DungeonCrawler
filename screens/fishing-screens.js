@@ -338,7 +338,7 @@
         ctx.textBaseline = 'middle';
         const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
         const boxH = 10 + lines.length * 20;
-        const bx = 10, by = Game.config.DUNGEON_PIXEL_HEIGHT - boxH - 10;
+        const bx = 10, by = Game.config.SCREEN_PIXEL_HEIGHT - boxH - 10;
         ctx.fillStyle = 'rgba(10,25,45,0.88)';
         ctx.fillRect(bx, by, w, boxH);
         ctx.strokeStyle = '#7bf';
@@ -539,7 +539,7 @@
 
         // The panel.
         const W = 520, H = 92;
-        const x0 = Math.round((canvas.width - W) / 2), y0 = Game.config.DUNGEON_PIXEL_HEIGHT - H - 12;
+        const x0 = Math.round((canvas.width - W) / 2), y0 = Game.config.SCREEN_PIXEL_HEIGHT - H - 12;
         ctx.fillStyle = 'rgba(10,25,45,0.9)';
         ctx.fillRect(x0, y0, W, H);
         ctx.strokeStyle = f.phase === 'bite' ? '#ffe066' : '#7bf';

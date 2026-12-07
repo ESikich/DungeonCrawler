@@ -356,7 +356,7 @@ Game.Foliage = (function() {
     const PLACE_CACHE_MAX = 64;
 
     function placeInfo(place) {
-        const W = Game.config.DUNGEON_WIDTH, H = Game.config.DUNGEON_HEIGHT;
+        const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
         const key = place.kind === 'forest' ? 'f:' + place.key : 'o:' + place.x + ',' + place.y;
         let info = placeTrees.get(key);
         if (info && info.seed === seed()) return info;

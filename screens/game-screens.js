@@ -389,7 +389,7 @@
         const w = ctx.measureText(text).width + (hasIcon ? 44 : 20);
         const h = 30;
         const x = 10;
-        const y = Game.config.DUNGEON_PIXEL_HEIGHT - h - 10;
+        const y = Game.config.SCREEN_PIXEL_HEIGHT - h - 10;
         ctx.fillStyle = 'rgba(10,40,20,0.85)';
         ctx.fillRect(x, y, w, h);
         ctx.strokeStyle = '#7f7';
@@ -564,8 +564,8 @@
         });
         const chunkCols = viewMaxX - viewMinX + 1;
         const chunkRows = viewMaxY - viewMinY + 1;
-        const tileW = Game.config.DUNGEON_WIDTH;
-        const tileH = Game.config.DUNGEON_HEIGHT;
+        const tileW = Game.config.SCREEN_WIDTH;
+        const tileH = Game.config.SCREEN_HEIGHT;
         const gap = 4;
         const maxMapWidth = canvas.width - 80;
         const maxMapHeight = Math.max(120, canvas.height - 160);

@@ -462,8 +462,8 @@ Game.Shadows = (function() {
         if (!light.up || light.strength <= 0.01) return;
 
         const T = Game.config.TILE_SIZE;
-        const W = Game.config.DUNGEON_PIXEL_WIDTH;
-        const H = Game.config.DUNGEON_PIXEL_HEIGHT;
+        const W = Game.config.SCREEN_PIXEL_WIDTH;
+        const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const rows = gridHeight(grid);
         const cols = gridWidth(grid);
         if (!restCurrent(grid, originX, originY, W, H, T, rows, cols)) {
