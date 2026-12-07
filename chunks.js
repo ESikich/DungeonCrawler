@@ -1,28 +1,34 @@
 /** =========================
- *  Forest Chunks - walk into a tree to explore the woods inside it.
- *  Each level deeper is a smaller clearing; walking off an edge steps
- *  back out beside the tree you entered (or into a neighbouring tree).
+ *  Chunks: places zoomed in from a tile of the screen above, kept on one
+ *  path (Game.world.chunkPath) so the player can go in and back out.
  *
- *  Shore chunks work the same way: use the fishing pole beside water to
- *  zoom into the shore at your feet (land behind you, a beach, the water
- *  ahead). They sit on the same path as forest chunks (frame kind
- *  'shore'); walking off any edge steps back onto the spot you came from.
+ *  Forest chunks: walk into a tree to explore the woods inside it. Each
+ *  level deeper is a smaller clearing; walking off an edge steps back out
+ *  beside the tree you entered (or into a neighbouring tree).
+ *
+ *  Shore chunks: use the fishing pole beside water to zoom into the shore
+ *  at your feet (land behind you, a beach, the water ahead). They sit on
+ *  the same path as forest chunks (frame kind 'shore'); walking off any
+ *  edge steps back onto the spot you came from.
+ *
+ *  Only Game.Areas uses this: the rest of the game asks it where the
+ *  player is and goes through it into forests and shores.
  *  ========================= */
 
-Game.Forest = (function() {
+Game.Chunks = (function() {
     'use strict';
 
-    const MAX_DEPTH = 3;   // time slows by each level's width (Game.Clock.forestTimeScale)
+    const MAX_DEPTH = 3;   // time slows by each level's width (Game.Areas.timeScale)
     const TRANSITION_MS = 430;
 
     function path() {
-        if (!Array.isArray(Game.world.forestPath)) Game.world.forestPath = [];
-        return Game.world.forestPath;
+        if (!Array.isArray(Game.world.chunkPath)) Game.world.chunkPath = [];
+        return Game.world.chunkPath;
     }
 
     function sections() {
-        if (!Game.world.forestSections) Game.world.forestSections = {};
-        return Game.world.forestSections;
+        if (!Game.world.chunkSections) Game.world.chunkSections = {};
+        return Game.world.chunkSections;
     }
 
     function depth() {
@@ -526,7 +532,7 @@ Game.Forest = (function() {
             }
 
             if (!tile.walkable) {
-                Game.world.forestPath = snapshot.path;
+                Game.world.chunkPath = snapshot.path;
                 Game.world.overworldSection = snapshot.section;
                 Game.world.grid = snapshot.grid;
                 p.x = snapshot.x;

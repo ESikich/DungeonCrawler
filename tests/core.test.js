@@ -165,7 +165,7 @@ function testModulesKeepTheirNames() {
 function testRulesDontOpenScreens() {
     // The game's rules report what happened (events, return values); the
     // screens decide what to show. So the rules run without any screens.
-    const rules = ['systems.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'forest.js',
+    const rules = ['systems.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
         'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js'];
     const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
@@ -174,11 +174,11 @@ function testRulesDontOpenScreens() {
 function testOnlyAreasKnowsWhereThePlayerIs() {
     // Where the player is goes through Game.Areas (where, outdoors, depth,
     // timeScale, enterForest, enterShore): only areas.js uses the forest
-    // and shore chunks (Game.Forest) or reads Game.state.area.
-    const allowed = new Set(['areas.js', 'forest.js', 'globals.js']);
+    // and shore chunks (Game.Chunks) or reads Game.state.area.
+    const allowed = new Set(['areas.js', 'chunks.js', 'globals.js']);
     const offenders = browserScripts.filter(file => !allowed.has(file) &&
         /Game\.Forest|state\.area/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
-    assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Forest or Game.state.area: ' + offenders.join(', '));
+    assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Chunks or Game.state.area: ' + offenders.join(', '));
 }
 
 function testIndexScriptOrderMatchesManifest() {

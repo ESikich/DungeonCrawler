@@ -73,8 +73,8 @@ const Game = {
             overworldSection: { x: 0, y: 0 },
             overworldTransition: null,
             overworldSeed: Math.floor(Math.random() * 1000000000),
-            forestSections: {},
-            forestPath: [],
+            chunkSections: {},
+            chunkPath: [],
             outdoorEntities: {},    // items on the ground, by outdoor screen (see Game.Areas.outdoorPlaceKey)
             dungeonLevels: {},
             dungeons: {},

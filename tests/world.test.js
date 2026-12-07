@@ -617,8 +617,8 @@ function testForestChunks() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
-            Game.world.forestPath = [];
-            Game.world.forestSections = {};
+            Game.world.chunkPath = [];
+            Game.world.chunkSections = {};
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
@@ -635,7 +635,7 @@ function testForestChunks() {
             Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
 
-            const depth1 = Game.Forest.depth();
+            const depth1 = Game.Chunks.depth();
             const where1 = Game.Areas.where() + ':' + Game.Areas.depth();
             const grid1 = Game.world.grid;
             const size1 = {w: grid1[0].length, h: grid1.length};
@@ -647,20 +647,20 @@ function testForestChunks() {
             Game.world.grid[p.y][1] = Tile.tree();
             Game.Systems.Movement.handleMove(Game.world.playerEid, 1, p.y);
             Game.world.overworldTransition = null;
-            const depth2 = Game.Forest.depth();
+            const depth2 = Game.Chunks.depth();
             const where2 = Game.Areas.where() + ':' + Game.Areas.depth();
             const size2 = {w: Game.world.grid[0].length, h: Game.world.grid.length};
 
             // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
-            const backToDepth1 = Game.Forest.depth() === 1 && p.x === 0;
+            const backToDepth1 = Game.Chunks.depth() === 1 && p.x === 0;
             const markerKept = Game.world.grid[2][2].color[0] === 1;
 
             // Walk west again: leaves the chunk and lands beside the original tree.
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
-            const emerged = Game.Forest.depth() === 0 &&
+            const emerged = Game.Chunks.depth() === 0 &&
                 Game.world.overworldSection.x === 0 && Game.world.overworldSection.y === 0 &&
                 p.x === tx - 1 && p.y === ty;
             const whereOut = Game.Areas.where() + ':' + Game.Areas.depth();
@@ -668,22 +668,22 @@ function testForestChunks() {
             // Re-entering the same tree restores the same chunk.
             Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
-            const persisted = Game.Forest.depth() === 1 && Game.world.grid[2][2].color[0] === 1;
+            const persisted = Game.Chunks.depth() === 1 && Game.world.grid[2][2].color[0] === 1;
             Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
 
             // Depth limit.
-            Game.world.forestPath = [{key: 'a', treeX: 1, treeY: 1}, {key: 'b', treeX: 1, treeY: 1},
+            Game.world.chunkPath = [{key: 'a', treeX: 1, treeY: 1}, {key: 'b', treeX: 1, treeY: 1},
                 {key: 'c', treeX: 1, treeY: 1}, {key: 'd', treeX: 1, treeY: 1}];
-            const blockedAtMax = Game.Forest.enter(1, 1, 1, 0) === false;
-            Game.world.forestPath = [];
+            const blockedAtMax = Game.Chunks.enter(1, 1, 1, 0) === false;
+            Game.world.chunkPath = [];
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             return {
                 where1, where2, whereOut,
                 depth1, size1, enteredWestEdge, overworldUntouched, depth2, size2,
                 backToDepth1, markerKept, emerged, persisted, blockedAtMax,
-                sizes: [1, 2, 3, 4].map(d => Game.Forest.sizeForDepth(d)),
+                sizes: [1, 2, 3, 4].map(d => Game.Chunks.sizeForDepth(d)),
                 W, H
             };
         })();

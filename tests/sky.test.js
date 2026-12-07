@@ -89,8 +89,8 @@ function testDayNightClock() {
             Game.state.area = 'outdoors'; C.advance(); const outdoorTurn = Game.state.timeMinutes - 12 * 60 - dungeonTurn;
 
             // In a level-1 forest, crossing the chunk (its width in steps) takes one overworld step.
-            const savedPath = Game.world.forestPath;
-            Game.world.forestPath = [{key: 'smoke', treeX: 0, treeY: 0}];
+            const savedPath = Game.world.chunkPath;
+            Game.world.chunkPath = [{key: 'smoke', treeX: 0, treeY: 0}];
             at(0, 12 * 60); C._stepCarry = 0;
             const width1 = Game.Areas.chunkSize(1).width;
             for (let i = 0; i < width1 - 1; i++) C.advance();
@@ -102,10 +102,10 @@ function testDayNightClock() {
             at(0, 12 * 60); C._realtimeCarry = 0;
             C.tick(width1 - 1); const forestTickAlmost = Game.state.timeMinutes - 12 * 60;
             C.tick(1); const forestTick = Game.state.timeMinutes - 12 * 60;
-            Game.world.forestPath = [{key: 'a'}, {key: 'b'}];
+            Game.world.chunkPath = [{key: 'a'}, {key: 'b'}];
             const forest2Step = C.minutesPerTurn();
             const forest2Scale = Game.Areas.timeScale();
-            Game.world.forestPath = savedPath; C._stepCarry = 0;
+            Game.world.chunkPath = savedPath; C._stepCarry = 0;
             Game.state.area = savedArea;
 
             // The real calendar: daylight saving ends Nov 3, 2019; solstices.
@@ -996,7 +996,7 @@ function testFallFoliage() {
 
             // Trees know which grid they belong to.
             if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
-            Game.world.forestPath = [];
+            Game.world.chunkPath = [];
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});
             const grid = Game.world.grid;
@@ -1039,7 +1039,7 @@ function testFallFoliage() {
                 fslide.fromGrid.place && fslide.fromGrid.place.kind === 'overworld' &&
                 JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.grid));
             Game.world.overworldTransition = null;
-            Game.world.forestPath = [];
+            Game.world.chunkPath = [];
             Game.Areas.loadOverworldSection({x: 0, y: 0});
 
             // A source with rate 0 (a bare tree) drops no leaves.

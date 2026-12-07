@@ -1347,8 +1347,8 @@ Game.OverworldGen = (function() {
             Game.world.overworldSections = {};
             Game.world.overworldEdges = {};
             Game.world.dungeons = {};
-            Game.world.forestSections = {};
-            Game.world.forestPath = [];
+            Game.world.chunkSections = {};
+            Game.world.chunkPath = [];
             Game.world.outdoorEntities = {};
         }
         return start;

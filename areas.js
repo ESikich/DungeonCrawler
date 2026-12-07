@@ -7,7 +7,7 @@
  *  what stepping onto a tile does (arriveAt). The rest of the game asks
  *  here where the player is (where, outdoors, depth, timeScale) and goes
  *  through here into forests and shores; the chunks themselves are
- *  Game.Forest, which only this file uses. The map generators are
+ *  Game.Chunks, which only this file uses. The map generators are
  *  Game.OverworldGen and Game.DungeonGen, which return grids that are put
  *  live here.
  *
@@ -23,8 +23,8 @@ Game.Areas = {
      */
     where() {
         if (Game.state.area === 'dungeon') return 'dungeon';
-        if (!Game.Forest.isActive()) return 'overworld';
-        return Game.Forest.atShore() ? 'shore' : 'forest';
+        if (!Game.Chunks.isActive()) return 'overworld';
+        return Game.Chunks.atShore() ? 'shore' : 'forest';
     },
 
     /** Whether the player is outdoors (overworld, forest or shore): under the sky and the weather. */
@@ -34,12 +34,12 @@ Game.Areas = {
 
     /** How many chunks deep the player is: 0 on an overworld screen or underground, 1 or more in a forest or at a shore. */
     depth() {
-        return this.outdoors() ? Game.Forest.depth() : 0;
+        return this.outdoors() ? Game.Chunks.depth() : 0;
     },
 
     /** The size of a forest chunk `level` chunks deep, {width, height}. */
     chunkSize(level) {
-        return Game.Forest.sizeForDepth(level);
+        return Game.Chunks.sizeForDepth(level);
     },
 
     /**
@@ -58,7 +58,7 @@ Game.Areas = {
      * direction (dx, dy). Returns true if the player went in.
      */
     enterForest(treeX, treeY, dx, dy) {
-        return Game.Forest.enter(treeX, treeY, dx, dy);
+        return Game.Chunks.enter(treeX, treeY, dx, dy);
     },
 
     /**
@@ -66,7 +66,7 @@ Game.Areas = {
      * (lake or ocean) in direction (wdx, wdy). Returns true if the player went.
      */
     enterShore(wdx, wdy, waterTile) {
-        return Game.Forest.enterShore(wdx, wdy, waterTile);
+        return Game.Chunks.enterShore(wdx, wdy, waterTile);
     },
 
     /**
@@ -98,15 +98,15 @@ Game.Areas = {
      */
     leaveOutdoors(toX, toY, stepX, stepY) {
         if (!inBounds(toX, toY)) {
-            if (Game.Forest.isActive()) {
-                Game.Forest.exit(stepX, stepY);
+            if (Game.Chunks.isActive()) {
+                Game.Chunks.exit(stepX, stepY);
             } else {
                 this.changeOverworldSection(toX, toY);
             }
             return true;
         }
         if (Game.world.grid[toY][toX].kind === 'tree') {
-            Game.Forest.enter(toX, toY, stepX, stepY);
+            Game.Chunks.enter(toX, toY, stepX, stepY);
             return true;
         }
         return false;
@@ -290,7 +290,7 @@ Game.Areas = {
     // Key of the outdoor screen the player is on: an overworld section
     // or a forest chunk inside one.
     outdoorPlaceKey() {
-        const path = Game.world.forestPath;
+        const path = Game.world.chunkPath;
         if (Array.isArray(path) && path.length > 0) return path[path.length - 1].key;
         return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection || {x: 0, y: 0});
     },
@@ -311,8 +311,8 @@ Game.Areas = {
 
     saveCurrentOverworldSection() {
         if (!this.outdoors()) return;
-        if (Game.Forest.isActive()) {
-            Game.Forest.saveCurrent();
+        if (Game.Chunks.isActive()) {
+            Game.Chunks.saveCurrent();
             return;
         }
 
@@ -411,7 +411,7 @@ Game.Areas = {
 
         if (Game.world.grid[p.y][p.x].kind === 'tree') {
             // Arriving straight into a tree: walk into its forest instead.
-            if (Game.Forest.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
+            if (Game.Chunks.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
         }
 
         if (!Game.world.grid[p.y][p.x].walkable) {
