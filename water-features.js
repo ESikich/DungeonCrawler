@@ -30,6 +30,8 @@
 
 Game.WaterFeatures = (function() {
     'use strict';
+    const {clamp} = Game.Util;
+    const {Tile} = Game;
 
     // Layer order, bottom to top.
     const LAYERS = ['rock', 'weeds', 'lilyPad', 'reeds'];

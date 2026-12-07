@@ -9,6 +9,9 @@
 
 (function() {
     'use strict';
+    const {inBounds, clamp} = Game.Util;
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
 
     const Keys = Game.Keys;
     const Screens = Game.Screens;

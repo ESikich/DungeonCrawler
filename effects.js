@@ -12,6 +12,7 @@
 
 Game.Effects = (function() {
     'use strict';
+    const {add: addMessage} = Game.MessageSystem;
 
     // Each type: name and tag (the long and short labels, given the
     // effect), mods (what it adds to stats, maxHp or vision), starts and
@@ -162,6 +163,20 @@ Game.Effects = (function() {
             if (TYPES[type].start) TYPES[type].start(eid, effect);
             if (TYPES[type].starts) addMessage(TYPES[type].starts(effect));
             return effect;
+        },
+
+        /**
+         * The damage `eid` takes from a blow of `damage`, after its effects:
+         * a guard (damageReduction) takes off its share, leaving at least 1;
+         * a ward turns the blow aside entirely (says so) and gives null.
+         */
+        takeHit(eid, damage) {
+            if (this.has(eid, 'warding')) {
+                addMessage('The ward turns the attack aside.');
+                return null;
+            }
+            const guard = this.get(eid, 'damageReduction');
+            return guard ? Math.max(1, Math.floor(damage * (1 - guard.reduction))) : damage;
         },
 
         /** The effect of `type` on `eid`, or null. */

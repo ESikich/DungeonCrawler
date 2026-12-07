@@ -26,6 +26,8 @@
 
 Game.Tackle = (function() {
     'use strict';
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
 
     const BAIT = {
         worm: {name: 'Worms', one: 'worm'},

@@ -6,6 +6,8 @@
 
 Game.DungeonGen = (function() {
     'use strict';
+    const {randInt} = Game.Util;
+    const {Tile, Room} = Game;
 
     // The level being worked on, for the duration of one exported call (see
     // withLevel).

@@ -4,6 +4,9 @@ const path = require('path');
 const {browserScripts} = require('../scripts/manifest');
 const {run, assert, rootDir} = require('./harness');
 
+const HELPERS = ['randInt', 'animationSeconds', 'inBounds', 'gridWidth', 'gridHeight', 'findTile',
+    'gridOrigin', 'slideEase', 'parseColor', 'clamp'];
+
 function testEventBusResetScopes() {
     const result = run(`
         let appCount = 0;
@@ -129,7 +132,7 @@ function testScreenStack() {
             const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 0, 0);
             hp.hp = 1;
             const st = Game.ECS.getComponent(foe, 'stats'); if (st) { st.accuracy = 999; st.strength = 999; }
-            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Systems.Combat.handleAttack(foe, Game.world.playerEid);
+            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Combat.attack(foe, Game.world.playerEid);
             out.died = hp.hp <= 0;
             out.gameOver = S.list().join(',');
             out.gameOverHeld = (key('i'), S.name());
@@ -157,15 +160,40 @@ function testModulesKeepTheirNames() {
         'createItem', 'createItemFromData', 'spawnItemsAvoiding', 'dropLoot', 'pickupItemsAt',
         'useInventoryItem', 'dropInventoryItem', 'campSiteAt', 'campHint', 'wakeUp',
         'MonsterBehaviors', 'MonsterRegistry', 'MonsterHelpers', 'registerMonster',
-        'monsterDataFor', 'createMonsterFromData', 'spawnMonstersModular', 'processMonsterAI'];
+        'monsterDataFor', 'createMonsterFromData', 'spawnMonstersModular', 'processMonsterAI',
+        // The shared helpers are Game.Util, Game.Tile, Game.Room and Game.MessageSystem.
+        ...HELPERS, 'Tile', 'Room', 'addMessage', 'updateMessages', 'refill'];
     const leaked = run(`${JSON.stringify(names)}.filter(name => typeof globalThis[name] !== 'undefined' || (() => { try { return eval(name) !== undefined; } catch (e) { return false; } })())`);
     assert(leaked.length === 0, 'module helpers should not be globals: ' + leaked.join(', '));
+}
+
+function testHelpersComeFromTheirModules() {
+    // A script that uses a shared helper takes it at the top of its scope
+    // (const {clamp} = Game.Util, const {Tile} = Game, const {add: addMessage}
+    // = Game.MessageSystem). The browser-only scripts never run in these
+    // tests, so this is checked in the source.
+    const code = text => text.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
+        .map(l => l.replace(/\/\/.*$/, '')).join('\n');
+    const missing = [];
+    for (const file of browserScripts) {
+        if (file === 'utils.js' || file === 'tiles.js') continue;
+        const text = code(fs.readFileSync(path.join(rootDir, file), 'utf8'));
+        const declared = new Set();
+        for (const m of text.matchAll(/const \{([^}]*)\} = Game(?:\.Util|\.MessageSystem)?;/g)) {
+            for (const part of m[1].split(',')) declared.add(part.split(':').pop().trim());
+        }
+        for (const name of [...HELPERS, 'Tile', 'Room', 'addMessage']) {
+            const used = new RegExp('(^|[^.\\w$\'"])' + name + '\\b(?!\\s*:)').test(text);
+            if (used && !declared.has(name)) missing.push(file + ': ' + name);
+        }
+    }
+    assert(missing.length === 0, 'scripts should take the helpers they use from Game.Util, Game or Game.MessageSystem: ' + missing.join(', '));
 }
 
 function testRulesDontOpenScreens() {
     // The game's rules report what happened (events, return values); the
     // screens decide what to show. So the rules run without any screens.
-    const rules = ['systems.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
+    const rules = ['vision.js', 'combat.js', 'turn.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
         'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js'];
     const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
@@ -197,6 +225,7 @@ module.exports = {
     testSkyUpdatesWithoutRenderer,
     testScreenStack,
     testModulesKeepTheirNames,
+    testHelpersComeFromTheirModules,
     testRulesDontOpenScreens,
     testOnlyAreasKnowsWhereThePlayerIs,
     testIndexScriptOrderMatchesManifest

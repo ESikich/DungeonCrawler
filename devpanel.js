@@ -15,6 +15,7 @@
  * weather system's cycle.
  */
 (function() {
+    const {gridWidth, gridHeight} = Game.Util;
     if (typeof document === 'undefined' || !document.body) return;
 
     const W = () => Game.Weather;

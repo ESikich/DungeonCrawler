@@ -61,7 +61,7 @@ function testStartIsNeverStranded() {
             for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
                 for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
                     const onStrip = x === p.x && y >= 4 && y <= p.y;
-                    if (!onStrip) Game.world.grid[y][x] = Tile.water();
+                    if (!onStrip) Game.world.grid[y][x] = Game.Tile.water();
                 }
             }
             const islandDetected = !Game.OverworldGen.startAreaIsPlayable(Game.world.grid, p);
@@ -101,7 +101,7 @@ function testStairsReachable() {
                 for (const dir of [[1,0], [-1,0], [0,1], [0,-1]]) {
                     const nx = current.x + dir[0];
                     const ny = current.y + dir[1];
-                    if (inBounds(nx, ny) && Game.world.grid[ny][nx].walkable) {
+                    if (Game.Util.inBounds(nx, ny) && Game.world.grid[ny][nx].walkable) {
                         queue.push({x: nx, y: ny});
                     }
                 }
@@ -116,7 +116,7 @@ function testStairsReachable() {
 function testTurnProcessing() {
     const result = run(`
         const before = Game.state.turnCount;
-        Game.Systems.TurnProcessor.process();
+        Game.Turn.process();
         ({
             before,
             after: Game.state.turnCount,
@@ -139,13 +139,13 @@ function testTurnProcessing() {
             Game.ECS.addComponent(counter, 'position', {x: -10, y: -10});
             Game.ECS.addComponent(counter, 'health', {hp: 1, maxHp: 1});
             Game.ECS.addComponent(counter, 'ai', {behavior: 'countTurns'});
-            Game.Systems.TurnProcessor.reset();
+            Game.Turn.reset();
             Game.Effects.add(eid, 'speed', 100);
-            for (let i = 0; i < 20; i++) Game.Systems.TurnProcessor.process();
+            for (let i = 0; i < 20; i++) Game.Turn.process();
             Game.Effects.removeWhere(eid, e => e.type === 'speed');
             Game.ECS.destroyEntity(counter);
             delete Game.Monsters.behaviors.countTurns;
-            Game.Systems.TurnProcessor.reset();
+            Game.Turn.reset();
             return {monsterTurns, cleared: !Game.Effects.has(eid, 'speed')};
         })();
     `);
@@ -259,7 +259,7 @@ function testDungeonBacktrackingAndPersistence() {
                     const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
-                        Game.world.grid[y][x] = Tile.specialFloor([1, 2, 3]);
+                        Game.world.grid[y][x] = Game.Tile.specialFloor([1, 2, 3]);
                         break;
                     }
                 }
@@ -366,15 +366,15 @@ function testDungeonStairsRespectMaxDepth() {
             Game.Areas.enterDungeon();
 
             const stairs = {x: p.x + 1, y: p.y};
-            Game.world.grid[stairs.y][stairs.x] = Tile.stairs();
+            Game.world.grid[stairs.y][stairs.x] = Game.Tile.stairs();
             const beforeFloor = Game.state.floor;
             p.x = Math.max(0, stairs.x - 1);
             p.y = stairs.y;
             if (!Game.world.grid[p.y][p.x].walkable) {
-                Game.world.grid[p.y][p.x] = Tile.floor();
+                Game.world.grid[p.y][p.x] = Game.Tile.floor();
             }
 
-            Game.Systems.Movement.handleMove(Game.world.playerEid, stairs.x, stairs.y);
+            Game.Turn.move(Game.world.playerEid, stairs.x, stairs.y);
             const afterFloor = Game.state.floor;
             const stillActiveDungeon = Game.Areas.where() === 'dungeon' &&
                 Game.world.activeDungeonId === section.x + ',' + section.y;
@@ -476,7 +476,7 @@ function testAdditionalDungeonEntrancePersistence() {
                     const tile = Game.world.grid[y][x];
                     if (tile.walkable && tile.glyph !== '<' && tile.glyph !== '>') {
                         marker = {x, y};
-                        Game.world.grid[y][x] = Tile.specialFloor([9, 8, 7]);
+                        Game.world.grid[y][x] = Game.Tile.specialFloor([9, 8, 7]);
                         break;
                     }
                 }
@@ -521,17 +521,17 @@ function testOverworldSectionTravelAndPersistence() {
             // sure the crossing points are open ground for this test.
             const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2);
             Game.Areas.loadOverworldSection({x: 1, y: 0});
-            Game.world.grid[midY][0] = Tile.grass();
+            Game.world.grid[midY][0] = Game.Tile.grass();
             Game.Areas.saveCurrentOverworldSection();
             Game.Areas.loadOverworldSection({x: 0, y: 0});
-            Game.world.grid[midY][Game.config.SCREEN_WIDTH - 1] = Tile.grass();
+            Game.world.grid[midY][Game.config.SCREEN_WIDTH - 1] = Game.Tile.grass();
 
-            Game.world.grid[1][1] = Tile.specialFloor([4, 5, 6]);
+            Game.world.grid[1][1] = Game.Tile.specialFloor([4, 5, 6]);
 
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.config.SCREEN_WIDTH - 1;
             p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
-            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
+            Game.Turn.move(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
 
             const movedEast = Game.Areas.where() === 'overworld' &&
                 Game.world.overworldSection.x === 1 &&
@@ -539,11 +539,11 @@ function testOverworldSectionTravelAndPersistence() {
                 p.x === 0;
             Game.world.overworldTransition = null;
 
-            Game.world.grid[2][2] = Tile.specialFloor([7, 8, 9]);
+            Game.world.grid[2][2] = Game.Tile.specialFloor([7, 8, 9]);
 
             p.x = 0;
             p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
-            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.Turn.move(Game.world.playerEid, -1, p.y);
 
             const returnedWest = Game.world.overworldSection.x === 0 &&
                 Game.world.overworldSection.y === 0 &&
@@ -555,7 +555,7 @@ function testOverworldSectionTravelAndPersistence() {
 
             p.x = Game.config.SCREEN_WIDTH - 1;
             p.y = Math.floor(Game.config.SCREEN_HEIGHT / 2);
-            Game.Systems.Movement.handleMove(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
+            Game.Turn.move(Game.world.playerEid, Game.config.SCREEN_WIDTH, p.y);
             const eastMarker = Game.world.grid[2][2];
             const eastPersisted = eastMarker && eastMarker.color[0] === 7 &&
                 eastMarker.color[1] === 8 && eastMarker.color[2] === 9;
@@ -564,8 +564,8 @@ function testOverworldSectionTravelAndPersistence() {
             // A saved screen comes back exactly as it was left: generation's
             // clean-up passes (which would drop a bridge over dry land) don't
             // run again on load.
-            for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) Game.world.grid[y][x] = Tile.grass();
-            Game.world.grid[5][5] = Tile.bridge();
+            for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) Game.world.grid[y][x] = Game.Tile.grass();
+            Game.world.grid[5][5] = Game.Tile.bridge();
             const kinds = grid => grid.map(row => row.map(t => t.kind).join(',')).join('|');
             const before = kinds(Game.world.grid);
             Game.Areas.saveCurrentOverworldSection();
@@ -669,10 +669,10 @@ function testForestChunks() {
 
             // A tree with open grass to its west, in the middle of the section.
             const tx = 12, ty = 8;
-            Game.world.grid[ty][tx] = Tile.tree();
-            Game.world.grid[ty][tx - 1] = Tile.grass();
+            Game.world.grid[ty][tx] = Game.Tile.tree();
+            Game.world.grid[ty][tx - 1] = Game.Tile.grass();
             p.x = tx - 1; p.y = ty;
-            Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
+            Game.Turn.move(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
 
             const depth1 = Game.Chunks.depth();
@@ -681,24 +681,24 @@ function testForestChunks() {
             const size1 = {w: grid1[0].length, h: grid1.length};
             const enteredWestEdge = p.x === 0 && grid1[p.y][p.x].walkable;
             const overworldUntouched = Game.world.overworldSections['0,0'][ty][tx].kind === 'tree';
-            grid1[2][2] = Tile.specialFloor([1, 2, 3]);
+            grid1[2][2] = Game.Tile.specialFloor([1, 2, 3]);
 
             // Go one level deeper through a tree inside the chunk.
-            Game.world.grid[p.y][1] = Tile.tree();
-            Game.Systems.Movement.handleMove(Game.world.playerEid, 1, p.y);
+            Game.world.grid[p.y][1] = Game.Tile.tree();
+            Game.Turn.move(Game.world.playerEid, 1, p.y);
             Game.world.overworldTransition = null;
             const depth2 = Game.Chunks.depth();
             const where2 = Game.Areas.where() + ':' + Game.Areas.depth();
             const size2 = {w: Game.world.grid[0].length, h: Game.world.grid.length};
 
             // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
-            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.Turn.move(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
             const backToDepth1 = Game.Chunks.depth() === 1 && p.x === 0;
             const markerKept = Game.world.grid[2][2].color[0] === 1;
 
             // Walk west again: leaves the chunk and lands beside the original tree.
-            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.Turn.move(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
             const emerged = Game.Chunks.depth() === 0 &&
                 Game.world.overworldSection.x === 0 && Game.world.overworldSection.y === 0 &&
@@ -706,10 +706,10 @@ function testForestChunks() {
             const whereOut = Game.Areas.where() + ':' + Game.Areas.depth();
 
             // Re-entering the same tree restores the same chunk.
-            Game.Systems.Movement.handleMove(Game.world.playerEid, tx, ty);
+            Game.Turn.move(Game.world.playerEid, tx, ty);
             Game.world.overworldTransition = null;
             const persisted = Game.Chunks.depth() === 1 && Game.world.grid[2][2].color[0] === 1;
-            Game.Systems.Movement.handleMove(Game.world.playerEid, -1, p.y);
+            Game.Turn.move(Game.world.playerEid, -1, p.y);
             Game.world.overworldTransition = null;
 
             // Depth limit.
@@ -758,17 +758,17 @@ function testOverworldWaterAndBridgeShapes() {
             const visitedBridge = new Set();
 
             function isWaterLike(x, y) {
-                if (!inBounds(x, y)) return false;
-                return Tile.isWater(Game.world.grid[y][x]);
+                if (!Game.Util.inBounds(x, y)) return false;
+                return Game.Tile.isWater(Game.world.grid[y][x]);
             }
 
             function isLandLike(x, y) {
-                return inBounds(x, y) && !isWaterLike(x, y) &&
+                return Game.Util.inBounds(x, y) && !isWaterLike(x, y) &&
                     Game.world.grid[y][x].kind !== 'bridge';
             }
 
             function isBridgeApproach(x, y) {
-                return inBounds(x, y) &&
+                return Game.Util.inBounds(x, y) &&
                     Game.world.grid[y][x].walkable &&
                     !isWaterLike(x, y) &&
                     Game.world.grid[y][x].kind !== 'bridge' &&
@@ -776,7 +776,7 @@ function testOverworldWaterAndBridgeShapes() {
             }
 
             function isBridge(x, y) {
-                return inBounds(x, y) && Game.world.grid[y][x].kind === 'bridge';
+                return Game.Util.inBounds(x, y) && Game.world.grid[y][x].kind === 'bridge';
             }
 
             for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {

@@ -56,7 +56,7 @@ function testDayNightClock() {
             at(0, 8 * 60);
             const startText = C.text(), startDate = C.dateText(), startPhase = C.phase();
             const turnBefore = Game.state.turnCount;
-            Game.Systems.TurnProcessor.process();
+            Game.Turn.process();
             const afterTurn = Game.state.timeMinutes;
             const turnAdvanced = Game.state.turnCount === turnBefore + 1;
 
@@ -789,7 +789,7 @@ function testFallingLeaves() {
             const grid = [];
             for (let y = 0; y < 17; y++) {
                 grid[y] = [];
-                for (let x = 0; x < 25; x++) grid[y][x] = (x + y) % 2 ? Tile.tree() : Tile.grass();
+                for (let x = 0; x < 25; x++) grid[y][x] = (x + y) % 2 ? Game.Tile.tree() : Game.Tile.grass();
             }
 
             // Leaves shaken loose in one second of calm air vs. a full gust.
@@ -857,8 +857,8 @@ function testFireflies() {
                 forest[y] = []; field[y] = [];
                 for (let x = 0; x < 25; x++) {
                     // Streams every 8 columns keep the whole forest near water; the field is dry.
-                    forest[y][x] = x % 8 === 4 ? Tile.water() : (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
-                    field[y][x] = (x + y) % 3 === 0 ? Tile.tree() : Tile.grass();
+                    forest[y][x] = x % 8 === 4 ? Game.Tile.water() : (x + y) % 3 === 0 ? Game.Tile.tree() : Game.Tile.grass();
+                    field[y][x] = (x + y) % 3 === 0 ? Game.Tile.tree() : Game.Tile.grass();
                 }
             }
             const simulate = (grid, minutes, secondsLong) => {
@@ -917,16 +917,16 @@ function testFireflies() {
             // Each tree counts the water tiles within 4 tiles. A one-tile pond
             // with trees 1-5 tiles away: the four in range count 1 each.
             const pond = [];
-            for (let y = 0; y < 17; y++) { pond[y] = []; for (let x = 0; x < 25; x++) pond[y][x] = Tile.grass(); }
-            pond[8][2] = Tile.water();
-            for (const d of [1, 2, 3, 4, 5]) pond[8][2 + d] = Tile.tree();
+            for (let y = 0; y < 17; y++) { pond[y] = []; for (let x = 0; x < 25; x++) pond[y][x] = Game.Tile.grass(); }
+            pond[8][2] = Game.Tile.water();
+            for (const d of [1, 2, 3, 4, 5]) pond[8][2 + d] = Game.Tile.tree();
             F.reset();
             const pondTrees = F.treesIn(pond);
             const pondWeights = pondTrees.map(t => t.weight);
             // A lake down the left edge, trees in every column right of it:
             // trees nearer the shore see more water and are picked more often.
             const lake = [];
-            for (let y = 0; y < 17; y++) { lake[y] = []; for (let x = 0; x < 25; x++) lake[y][x] = x < 3 ? Tile.water() : Tile.tree(); }
+            for (let y = 0; y < 17; y++) { lake[y] = []; for (let x = 0; x < 25; x++) lake[y][x] = x < 3 ? Game.Tile.water() : Game.Tile.tree(); }
             F.reset();
             const lakeTrees = F.treesIn(lake);
             const lakeWeights = [3, 4, 5, 6, 7].map(x => (lakeTrees.find(t => t.x === x && t.y === 8) || {weight: 0}).weight);
@@ -1021,7 +1021,7 @@ function testFallFoliage() {
             }
             const before = genesOf(Game.world.grid);
             p.x = W - 1; p.y = crossY;
-            Game.Systems.Movement.handleMove(Game.world.playerEid, W, crossY);
+            Game.Turn.move(Game.world.playerEid, W, crossY);
             const slide = Game.world.overworldTransition;
             const slideOk = !!slide && slide.fromGrid.place && slide.toGrid.place &&
                 JSON.stringify(genesOf(slide.fromGrid)) === JSON.stringify(before) &&
@@ -1031,9 +1031,9 @@ function testFallFoliage() {
 
             // Into a forest chunk: the slide's far side is the chunk, with its own place.
             const g2 = Game.world.grid;
-            g2[8][12] = Tile.tree(); g2[8][11] = Tile.grass();
+            g2[8][12] = Game.Tile.tree(); g2[8][11] = Game.Tile.grass();
             p.x = 11; p.y = 8;
-            Game.Systems.Movement.handleMove(Game.world.playerEid, 12, 8);
+            Game.Turn.move(Game.world.playerEid, 12, 8);
             const fslide = Game.world.overworldTransition;
             const forestOk = !!fslide && fslide.toGrid.place && fslide.toGrid.place.kind === 'forest' &&
                 fslide.fromGrid.place && fslide.fromGrid.place.kind === 'overworld' &&

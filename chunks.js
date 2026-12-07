@@ -17,6 +17,9 @@
 
 Game.Chunks = (function() {
     'use strict';
+    const {gridWidth, gridHeight, clamp} = Game.Util;
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
 
     const MAX_DEPTH = 3;   // time slows by each level's width (Game.Areas.timeScale)
     const TRANSITION_MS = 430;
@@ -437,7 +440,7 @@ Game.Chunks = (function() {
             sections()[key] = Game.Areas.cloneGrid(Game.world.grid);
 
             startTransition(fromGrid, dx, dy);
-            Game.Systems.Vision.update(Game.world.playerEid);
+            Game.Vision.update(Game.world.playerEid);
             Game.Events.emit('world.enterForest', {depth: depth(), key: key});
             addMessage(depth() === 1 ? 'You push into the trees...' : 'You push deeper into the forest...');
             return true;
@@ -469,7 +472,7 @@ Game.Chunks = (function() {
             p.y = arrive.y;
 
             startTransition(fromGrid, wdx, wdy);
-            Game.Systems.Vision.update(Game.world.playerEid);
+            Game.Vision.update(Game.world.playerEid);
             Game.Events.emit('world.enterShore', {depth: depth(), key: key});
             addMessage("You head down to the water's edge.");
             return true;
@@ -545,7 +548,7 @@ Game.Chunks = (function() {
             p.x = tx;
             p.y = ty;
             startTransition(fromGrid, dx, dy);
-            Game.Systems.Vision.update(Game.world.playerEid);
+            Game.Vision.update(Game.world.playerEid);
             Game.Events.emit('world.exitForest', {depth: depth()});
             addMessage(leftShore ? 'You head back up from the shore.'
                 : depth() === 0 ? 'You emerge from the forest.' : 'The trees thin out a little.');

@@ -10,6 +10,8 @@
 
 Game.Renderer = (function() {
     'use strict';
+    const {animationSeconds, gridWidth, gridHeight, gridOrigin, slideEase, parseColor, clamp} = Game.Util;
+    const {Tile} = Game;
     
     // Private rendering state
     let canvas = null;
@@ -210,7 +212,7 @@ Game.Renderer = (function() {
         // The world: terrain, entities, light, weather and sky (the 'game'
         // screen draws the HUD over it).
         renderWorld(world, playerEid) {
-            const shakeOffset = Game.VisualEffects ? Game.VisualEffects.DungeonShake.getOffset() : {x: 0, y: 0};
+            const shakeOffset = Game.VisualEffects.DungeonShake.getOffset();
 
             const P = Game.Perf;
             const off = P.skip;
@@ -224,7 +226,7 @@ Game.Renderer = (function() {
                 this.renderDungeon(world, playerEid);   // times its own parts
                 t = P.begin();
                 this.renderEntities(playerEid, gridOrigin(world.grid));
-                if (Game.VisualEffects) Game.VisualEffects.Explosions.render(ctx, gridOrigin(world.grid));
+                Game.VisualEffects.Explosions.render(ctx, gridOrigin(world.grid));
                 t = P.lap('render.entities', t);
                 if (!off.lighting) this.renderLighting(playerEid);
                 t = P.lap('render.lighting', t);
@@ -495,7 +497,7 @@ Game.Renderer = (function() {
             const screenY = pos.y * Game.config.TILE_SIZE + offset.y;
             const pulsedColor = desc.glyph === '@'
                 ? desc.color
-                : (Game.VisualEffects?.ColorPulse?.getColor(eid, desc.color) || desc.color);
+                : (Game.VisualEffects.ColorPulse.getColor(eid, desc.color) || desc.color);
             const color = parseColor(pulsedColor);
 
             if (desc.glyph === '@') {
@@ -514,40 +516,11 @@ Game.Renderer = (function() {
             
             // Health bar for damaged non-player entities
             if (hp && hp.hp < hp.maxHp && desc.glyph !== '@') {
-                if (Game.VisualEffects?.HealthBars?.renderEntityHealthBar) {
-                    Game.VisualEffects.HealthBars.renderEntityHealthBar(ctx, screenX, screenY, hp, {
-                        animated: true,
-                        offsetY: -6
-                    });
-                } else {
-                    this.renderEntityHealthBar(screenX, screenY, hp);
-                }
+                Game.VisualEffects.HealthBars.renderEntityHealthBar(ctx, screenX, screenY, hp, {
+                    animated: true,
+                    offsetY: -6
+                });
             }
-        },
-        
-        renderEntityHealthBar(x, y, hp) {
-            const barWidth = Game.config.TILE_SIZE - 4;
-            const barHeight = 4;
-            const barX = x + 2;
-            const barY = y - 2;
-            
-            // Background
-            ctx.fillStyle = 'rgba(100,0,0,0.8)';
-            ctx.fillRect(barX, barY, barWidth, barHeight);
-            
-            // Fill
-            const fillPercent = hp.hp / hp.maxHp;
-            const fillWidth = barWidth * fillPercent;
-            
-            if (fillPercent > 0.6) {
-                ctx.fillStyle = 'rgba(0,255,0,0.8)';
-            } else if (fillPercent > 0.3) {
-                ctx.fillStyle = 'rgba(255,255,0,0.8)';
-            } else {
-                ctx.fillStyle = 'rgba(255,0,0,0.8)';
-            }
-            
-            ctx.fillRect(barX, barY, fillWidth, barHeight);
         },
         
         // Lighting system with improved LOS edge visibility

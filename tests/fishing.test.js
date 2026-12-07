@@ -11,18 +11,18 @@ function testFishingPoleDelivery() {
             // A clean camp: grass all round, a pond to the east with a sand shore.
             for (let y = p.y - 7; y <= p.y + 7; y++) {
                 for (let x = p.x - 7; x <= p.x + 7; x++) {
-                    if (inBounds(x, y)) grid[y][x] = Tile.grass();
+                    if (Game.Util.inBounds(x, y)) grid[y][x] = Game.Tile.grass();
                 }
             }
             Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
             for (let y = p.y - 3; y <= p.y + 3; y++) {
-                if (inBounds(p.x + 1, y)) grid[y][p.x + 1] = Tile.water();
-                if (inBounds(p.x + 2, y)) grid[y][p.x + 2] = Tile.water();
+                if (Game.Util.inBounds(p.x + 1, y)) grid[y][p.x + 1] = Game.Tile.water();
+                if (Game.Util.inBounds(p.x + 2, y)) grid[y][p.x + 2] = Game.Tile.water();
             }
-            grid[p.y - 1][p.x] = Tile.tree();
+            grid[p.y - 1][p.x] = Game.Tile.tree();
             const sandAt = {x: p.x, y: p.y + 3};
-            grid[sandAt.y][sandAt.x] = Tile.sand();
-            Game.Systems.Vision.update(eid);
+            grid[sandAt.y][sandAt.x] = Game.Tile.sand();
+            Game.Vision.update(eid);
             const inv = Game.ECS.getComponent(eid, 'inventory');
             Game.Items.createFromData(Game.Items.dataFor('bedroll'), p.x, p.y);
             Game.Items.pickupAt(p.x, p.y);
@@ -86,7 +86,7 @@ function testShoreChunks() {
                 const grid = Game.world.grid;
                 for (let y = home.y - 2; y <= home.y + 2; y++) {
                     for (let x = home.x - 2; x <= home.x + 2; x++) {
-                        if (inBounds(x, y)) grid[y][x] = Tile.grass();
+                        if (Game.Util.inBounds(x, y)) grid[y][x] = Game.Tile.grass();
                     }
                 }
                 if (make) make(grid);
@@ -107,7 +107,7 @@ function testShoreChunks() {
                 clearAround(grid => {
                     for (let k = -1; k <= 1; k++) {
                         for (let d = 1; d <= 2; d++) {
-                            grid[home.y + dy * d + (dx !== 0 ? k : 0)][home.x + dx * d + (dy !== 0 ? k : 0)] = Tile.water();
+                            grid[home.y + dy * d + (dx !== 0 ? k : 0)][home.x + dx * d + (dy !== 0 ? k : 0)] = Game.Tile.water();
                         }
                     }
                 });
@@ -118,7 +118,7 @@ function testShoreChunks() {
                 const here = g[p.y][p.x];
                 const ahead = g[p.y + dy] && g[p.y + dy][p.x + dx];
                 const behind = g[p.y - dy] && g[p.y - dy][p.x - dx];
-                const isWater = Tile.isWater;
+                const isWater = Game.Tile.isWater;
                 // The far edge (beyond the water) is water all along.
                 const W = g[0].length, H = g.length;
                 let farWater = true;
@@ -131,7 +131,7 @@ function testShoreChunks() {
                     waterAhead: isWater(ahead), landBehind: !!behind && !isWater(behind) && behind.walkable, farWater,
                     arriveX: p.x, arriveY: p.y};
                 // Walk off the land edge: back on the spot fished from.
-                Game.Systems.Movement.handleMove(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
+                Game.Turn.move(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
                 Game.world.overworldTransition = null;
                 r.backHome = Game.Areas.depth() === 0 && p.x === home.x && p.y === home.y;
                 // Coming back finds the same shore, arriving at the same spot.
@@ -139,14 +139,14 @@ function testShoreChunks() {
                 Game.Items.useInventoryItem(index);
                 Game.world.overworldTransition = null;
                 r.sameArrival = (Game.Areas.where() === 'shore') && p.x === arrived.x && p.y === arrived.y;
-                Game.Systems.Movement.handleMove(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
+                Game.Turn.move(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
                 Game.world.overworldTransition = null;
                 return r;
             });
 
             // At the shore, the pole casts (no turn); a return visit finds the same shore.
             home.x -= 1;   // a fresh spot (shores are kept per spot and direction)
-            clearAround(grid => { grid[home.y][home.x + 1] = Tile.ocean(); });
+            clearAround(grid => { grid[home.y][home.x + 1] = Game.Tile.ocean(); });
             Game.Areas.saveCurrentOverworldSection();
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
@@ -157,7 +157,7 @@ function testShoreChunks() {
             Game.Screens.find('cast').cancel();
             const stillShore = (Game.Areas.where() === 'shore');
             // Walking off a side edge also leads back home.
-            Game.Systems.Movement.handleMove(eid, p.x, -1);
+            Game.Turn.move(eid, p.x, -1);
             Game.world.overworldTransition = null;
             const sideHome = Game.Areas.depth() === 0 && p.x === home.x && p.y === home.y;
             Game.Items.useInventoryItem(index);
@@ -190,7 +190,7 @@ function testWaterFeatures() {
             const eid = Game.world.playerEid;
             const p = Game.ECS.getComponent(eid, 'position');
             const home = {x: p.x, y: p.y};
-            const isWater = Tile.isWater;
+            const isWater = Game.Tile.isWater;
             // Visit many shores (different spots), lake and ocean, and tally what grows where.
             function survey(make, spots, row) {
                 const tally = {reeds: 0, lilyPad: 0, weeds: 0, rock: 0, onLand: 0, reedsOffEdge: 0,
@@ -202,7 +202,7 @@ function testWaterFeatures() {
                 let first = null, again = null;
                 for (let i = 0; i < spots; i++) {
                     p.x = home.x - 6 + i; p.y = row;
-                    Game.world.grid[p.y][p.x] = Tile.grass();   // somewhere the player could stand
+                    Game.world.grid[p.y][p.x] = Game.Tile.grass();   // somewhere the player could stand
                     Game.Areas.saveCurrentOverworldSection();
                     const w = make();
                     Game.Areas.enterShore(1, 0, w);
@@ -250,22 +250,22 @@ function testWaterFeatures() {
                         if (has('rock') && t.walkable) tally.walkableRock++;
                     }));
                     if (i === 0) first = JSON.stringify(g.map(row => row.map(t => (t.features || []).join('+'))));
-                    Game.Systems.Movement.handleMove(eid, -1, p.y);
+                    Game.Turn.move(eid, -1, p.y);
                     Game.world.overworldTransition = null;
                     if (i === 0) {
                         p.x = home.x - 6; p.y = row;
                         Game.Areas.enterShore(1, 0, make());
                         Game.world.overworldTransition = null;
                         again = JSON.stringify(Game.world.grid.map(row => row.map(t => (t.features || []).join('+'))));
-                        Game.Systems.Movement.handleMove(eid, -1, p.y);
+                        Game.Turn.move(eid, -1, p.y);
                         Game.world.overworldTransition = null;
                     }
                 }
                 tally.sameAgain = first === again;
                 return tally;
             }
-            const lake = survey(() => Tile.water(), 10, home.y);
-            const ocean = survey(() => Tile.ocean(), 10, home.y - 1);   // other spots: shores are kept per spot
+            const lake = survey(() => Game.Tile.water(), 10, home.y);
+            const ocean = survey(() => Game.Tile.ocean(), 10, home.y - 1);   // other spots: shores are kept per spot
             p.x = home.x; p.y = home.y;
             return {lake, ocean};
         })();
@@ -362,8 +362,8 @@ function testFishing() {
             // --- Casting at a real shore ---
             Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
             const g0 = Game.world.grid;
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
             Game.Areas.saveCurrentOverworldSection();
             inv.items.length = 0;
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('fishingPole'))));
@@ -639,21 +639,21 @@ function testShoreTime() {
             const out = {};
             const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
             const g0 = Game.world.grid;
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
             Game.Areas.saveCurrentOverworldSection();
             const overworldTurn = Game.Clock.minutesPerTurn();
-            Game.Areas.enterShore(1, 0, Tile.water());
+            Game.Areas.enterShore(1, 0, Game.Tile.water());
             Game.world.overworldTransition = null;
             out.atShore = Game.Areas.where() === 'shore';
             // A step's time: by the ground it lands on.
             const pos = Game.ECS.getComponent(eid, 'position');
             const g = Game.world.grid;
             const on = (tile) => { g[pos.y][pos.x] = tile; return Game.Clock.minutesPerTurn(); };
-            out.steps = {sand: on(Tile.sand()), light: on(Tile.lightGrass()), grass: on(Tile.grass()),
-                dark: on(Tile.darkGrass()), wading: on(Tile.shallowWater())};
+            out.steps = {sand: on(Game.Tile.sand()), light: on(Game.Tile.lightGrass()), grass: on(Game.Tile.grass()),
+                dark: on(Game.Tile.darkGrass()), wading: on(Game.Tile.shallowWater())};
             // Two steps on sand make a minute.
-            g[pos.y][pos.x] = Tile.sand();
+            g[pos.y][pos.x] = Game.Tile.sand();
             const t0 = Game.Clock.totalMinutes();
             Game.Clock.advance(); Game.Clock.advance();
             out.sandTwo = Game.Clock.totalMinutes() - t0;
@@ -709,13 +709,13 @@ function testTackle() {
             out.iceJig = T.factor(T.RIG['jig-minnow'], F.BY_ID.walleye, env, dropOff, 34, true) > 0;
             // In play: a tackle box makes the rig count; bait goes on a bite; none left, no cast.
             const g = Game.world.grid;
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.grass();
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g[y][x] = Tile.water();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.water();
             Game.Areas.saveCurrentOverworldSection();
             out.noBoxRig = T.current();
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
             out.boxRig = T.current() && T.current().id;
-            Game.Areas.enterShore(1, 0, Tile.water());
+            Game.Areas.enterShore(1, 0, Game.Tile.water());
             Game.world.overworldTransition = null;
             const water = F.startTarget();
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
@@ -735,14 +735,14 @@ function testTackle() {
             out.snag = {snag: r3.snag, spinners: T.state().lures.spinner};
             // Gathering: worms in the grass near the shore (in September).
             const pos = Game.ECS.getComponent(eid, 'position');
-            Game.world.grid[pos.y][pos.x] = Tile.darkGrass();
+            Game.world.grid[pos.y][pos.x] = Game.Tile.darkGrass();
             const opts = T.gatherOptions();
             out.gatherOk = Object.fromEntries(opts.map(o => [o.id, o.ok]));
-            Game.world.grid[pos.y][pos.x] = Tile.grass();
+            Game.world.grid[pos.y][pos.x] = Game.Tile.grass();
             out.plainGrassWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
-            Game.world.grid[pos.y][pos.x] = Tile.sand();
+            Game.world.grid[pos.y][pos.x] = Game.Tile.sand();
             out.sandWorms = T.gatherOptions().find(o => o.id === 'worm').ok;
-            Game.world.grid[pos.y][pos.x] = Tile.darkGrass();
+            Game.world.grid[pos.y][pos.x] = Game.Tile.darkGrass();
             const worms = T.state().bait.worm;
             const t0 = Game.Clock.totalMinutes();
             const gathering = T.startGather('worm');
@@ -813,11 +813,11 @@ function testFishingRules() {
             const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
             const inv = Game.ECS.getComponent(eid, 'inventory');
             const g0 = Game.world.grid;
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.grass();
-            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (inBounds(x, y)) g0[y][x] = Tile.water();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
             Game.Areas.saveCurrentOverworldSection();
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
-            Game.Areas.enterShore(1, 0, Tile.water());
+            Game.Areas.enterShore(1, 0, Game.Tile.water());
             Game.world.overworldTransition = null;
             const water = F.startTarget();
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };

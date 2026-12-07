@@ -1,0 +1,126 @@
+/** =========================
+ *  Turn: moving (or attacking by walking into something), and one player
+ *  action and what follows it: the monsters' turn (Game.Monsters), their
+ *  blows (Game.Combat), vision (Game.Vision), effects and the clock.
+ *  ========================= */
+
+Game.Turn = (function() {
+    'use strict';
+
+    const {inBounds} = Game.Util;
+    const {add: addMessage} = Game.MessageSystem;
+
+    // The turn under way: whether the player attacked (the monsters don't
+    // strike back on that turn), whether they changed area (the monsters
+    // there get no free hit on arrival), and their actions so far with a
+    // speed boost.
+    let playerAttacked = false;
+    let changedArea = false;
+    let speedActions = 0;
+
+    /**
+     * Move `eid` to (toX, toY) now: off the edge of an outdoor screen, an
+     * attack on whatever blocks the way, or a step (the player picks up
+     * what's there and arrives: stairs, a dungeon entrance...).
+     */
+    function move(eid, toX, toY) {
+        const pos = Game.ECS.getComponent(eid, 'position');
+        if (!pos) return;
+        const isPlayer = eid === Game.world.playerEid;
+        if (isPlayer && Game.world.overworldTransition) return;
+
+        const stepX = Math.sign(toX - pos.x);
+        const stepY = Math.sign(toY - pos.y);
+
+        if (isPlayer && Game.Areas.outdoors() && Game.Areas.leaveOutdoors(toX, toY, stepX, stepY)) return;
+        if (!inBounds(toX, toY)) {
+            if (isPlayer) addMessage("Can't go that way!");
+            return;
+        }
+        if (!Game.world.grid[toY][toX].walkable) return;
+        const fromX = pos.x;
+        const fromY = pos.y;
+
+        const at = Game.ECS.getEntitiesAt(toX, toY);
+        for (let i = 0; i < at.length; i++) {
+            const tid = at[i];
+            if (tid === eid) continue;
+            const blocker = Game.ECS.getComponent(tid, 'blocker');
+            if (blocker && !blocker.passable) {
+                const th = Game.ECS.getComponent(tid, 'health');
+                if (th && th.hp > 0) {
+                    Game.Combat.attack(eid, tid);
+                    return;
+                }
+            }
+        }
+
+        pos.x = toX;
+        pos.y = toY;
+
+        if (isPlayer) {
+            Game.Items.pickupAt(toX, toY);
+            Game.Areas.arriveAt(toX, toY, fromX, fromY);
+        }
+    }
+
+    /** Carry out the moves posted to the ECS queue ({type: 'move', entityId, toX, toY}). */
+    function processMoves() {
+        const events = Game.ECS.drainEvents();
+        for (let i = 0; i < events.length; i++) {
+            if (events[i].type === 'move') move(events[i].entityId, events[i].toX, events[i].toY);
+        }
+    }
+
+    return {
+        move,
+
+        /** The player attacked this turn. */
+        noteAttack() {
+            playerAttacked = true;
+        },
+
+        /** The player moved to another area (a dungeon floor, or back outside) this turn. */
+        noteAreaChange() {
+            changedArea = true;
+        },
+
+        /** A new game: no turn under way. */
+        reset() {
+            playerAttacked = false;
+            changedArea = false;
+            speedActions = 0;
+        },
+
+        // One player action. With a speed boost the player acts twice
+        // per turn: the first action returns true (the monsters wait),
+        // the second runs the rest of the turn. Returns whether the
+        // player gets another action before the monsters move.
+        process() {
+            playerAttacked = false;
+            processMoves();
+
+            if (Game.Effects.has(Game.world.playerEid, 'speed')) {
+                speedActions++;
+                Game.Vision.updateAll();
+                if (speedActions < 2) return true;
+            }
+            speedActions = 0;
+
+            Game.Monsters.processAI();
+            processMoves();
+            Game.Vision.updateAll();
+
+            if (!playerAttacked && !changedArea) {
+                Game.Combat.enemyAttacks();
+            }
+
+            Game.Effects.tick(Game.world.playerEid);
+            changedArea = false;
+            Game.state.turnCount++;
+            Game.Clock.advance();
+            Game.Weather.afterTurn();
+            return false;
+        }
+    };
+})();

@@ -6,6 +6,8 @@
 
 Game.WeatherView = (function() {
     'use strict';
+    const {animationSeconds, gridOrigin, slideEase, clamp} = Game.Util;
+    const {Tile} = Game;
 
     // Cloud shadows are computed on a coarse grid (one sample per CLOUD_CELL
     // pixels) and stretched over the play area with smoothing, which keeps
@@ -191,7 +193,7 @@ Game.WeatherView = (function() {
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
         const storm = Game.Weather.sky().storm;
         const strike = Game.Lightning.update(seconds, storm, W, H);
-        if (strike && strike.close && Game.VisualEffects && Game.VisualEffects.DungeonShake) {
+        if (strike && strike.close) {
             Game.VisualEffects.DungeonShake.apply(3, 300);
         }
         const flash = Game.Lightning.flash(seconds);

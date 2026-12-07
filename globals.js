@@ -41,7 +41,7 @@ const Game = {
             sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
             fishingPoleGiven: false, // left on the shore during the first night's sleep
             stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
-            tackle: Game.Tackle ? Game.Tackle.fresh() : null, // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
+            tackle: Game.Tackle.fresh(), // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
             fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)
@@ -54,6 +54,11 @@ const Game = {
      * closure, stay good).
      */
     resetRun() {
+        // Empty each and fill it from fresh, keeping the object itself.
+        const refill = (target, fresh) => {
+            for (const key of Object.keys(target)) delete target[key];
+            Object.assign(target, fresh);
+        };
         refill(this.state, this.freshState());
         refill(this.world, this.freshWorld());
         refill(this.stats, this.freshStats());
@@ -186,15 +191,6 @@ const Game = {
     }
 };
 
-/** Empty target and fill it from fresh, keeping the object itself. */
-function refill(target, fresh) {
-    for (const key of Object.keys(target)) delete target[key];
-    Object.assign(target, fresh);
-}
-
-// Placeholders until the first game starts (Game.Controller.initGame resets
-// them once every module, such as Game.Tackle, has loaded).
-Game.state = Game.freshState();
-Game.world = Game.freshWorld();
-Game.stats = Game.freshStats();
-
+// The run's state, world and stats are null until every module has loaded
+// (freshState() asks some of them, such as Game.Tackle, for their part):
+// main.js lays out placeholders, and Game.Controller.initGame a real run.

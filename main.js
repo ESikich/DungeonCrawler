@@ -2,14 +2,21 @@
  *  Main Game Controller
  *  ========================= */
 
+// Placeholders until the first game starts (every module the run's state
+// asks for its part has loaded by now; Game.Controller.initGame resets them).
+Game.state = Game.freshState();
+Game.world = Game.freshWorld();
+Game.stats = Game.freshStats();
+
 // The controller: runs the frame loop, starts games, and the player's
 // turn actions (moving, waiting). What's on screen, and the keys, are
 // Game.Screens.
 Game.Controller = (function() {
     'use strict';
+    const {animationSeconds} = Game.Util;
+    const {add: addMessage} = Game.MessageSystem;
 
     const ecs = Game.ECS;
-    const systems = Game.Systems;
     const messageSystem = Game.MessageSystem;
     let renderer = null;
     let initialized = false;
@@ -134,12 +141,12 @@ Game.Controller = (function() {
             });
             
             // Process the turn (enemies may move less frequently if player has speed boost)
-            systems.TurnProcessor.process();
+            Game.Turn.process();
         },
         
         handleWait() {
             messageSystem.add('You wait.');
-            systems.TurnProcessor.process();
+            Game.Turn.process();
         },
         
         resetGame() {
@@ -151,7 +158,7 @@ Game.Controller = (function() {
         initGame() {
             ecs.reset();
             Game.resetRun();
-            systems.TurnProcessor.reset();
+            Game.Turn.reset();
             Game.Weather.reset();
             Game.Screens.reset('game');
 
@@ -163,7 +170,7 @@ Game.Controller = (function() {
             const vision = ecs.getComponent(Game.world.playerEid, 'vision');
             vision.radius = 8;
 
-            systems.Vision.update(Game.world.playerEid);
+            Game.Vision.update(Game.world.playerEid);
         },
     };
 })();

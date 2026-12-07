@@ -13,6 +13,8 @@
 
 Object.assign(Game.Fishing, (function() {
     'use strict';
+    const {inBounds, clamp} = Game.Util;
+    const {add: addMessage} = Game.MessageSystem;
 
     const {RANGE, MAX_WAIT, BY_ID, GUIDE, whenItBites, isWater, environment, habitatAt, rates,
         pressureHere, addPressure, rollSize, bignessOf, landChance} = Game.Fishing;

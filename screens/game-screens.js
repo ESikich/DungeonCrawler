@@ -5,6 +5,8 @@
 
 (function() {
     'use strict';
+    const {clamp} = Game.Util;
+    const {add: addMessage} = Game.MessageSystem;
 
     const Keys = Game.Keys;
     const Screens = Game.Screens;
@@ -142,7 +144,7 @@
             this.notice = null;
             if (Game.Items.useInventoryItem(this.sel)) {
                 Screens.close(this);
-                Game.Systems.TurnProcessor.process();
+                Game.Turn.process();
             } else {
                 // It couldn't be used: show why under the item (the message
                 // is in the HUD updates as well).
@@ -154,7 +156,7 @@
         drop() {
             if (Game.Items.dropInventoryItem(this.sel)) {
                 Screens.close(this);
-                Game.Systems.TurnProcessor.process();
+                Game.Turn.process();
             }
         },
 

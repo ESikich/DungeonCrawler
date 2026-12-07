@@ -7,6 +7,9 @@
 
 Game.Camp = (function() {
     'use strict';
+    const {inBounds} = Game.Util;
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
 
     // The bedroll does two things. At night, camped by water and a tree or
     // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter

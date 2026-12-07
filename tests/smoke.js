@@ -9,6 +9,7 @@ const {
     testSkyUpdatesWithoutRenderer,
     testScreenStack,
     testModulesKeepTheirNames,
+    testHelpersComeFromTheirModules,
     testRulesDontOpenScreens,
     testOnlyAreasKnowsWhereThePlayerIs,
     testIndexScriptOrderMatchesManifest,
@@ -67,6 +68,7 @@ testStateResetsToFresh();
 testSkyUpdatesWithoutRenderer();
 testScreenStack();
 testModulesKeepTheirNames();
+testHelpersComeFromTheirModules();
 testRulesDontOpenScreens();
 testOnlyAreasKnowsWhereThePlayerIs();
 initializeSession();

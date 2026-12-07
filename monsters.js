@@ -26,6 +26,7 @@
 
 Game.Monsters = (function() {
     'use strict';
+    const {randInt} = Game.Util;
 
     // Monster AI Behaviors - Add new behaviors here
     const MonsterBehaviors = {
@@ -33,7 +34,7 @@ Game.Monsters = (function() {
         chase: {
             needsActivation: true,
             process(eid, ai, pos, ppos, desc) {
-                if (Game.Systems.Vision.canSeePlayer(eid)) {
+                if (Game.Vision.canSeePlayer(eid)) {
                     ai.lastPlayerPos = {x: ppos.x, y: ppos.y};
                 }
 
@@ -467,7 +468,7 @@ Game.Monsters = (function() {
     }
 
     // One monster turn. (A speed boost is the turn processor's: the player
-    // gets two actions for each of these; see Game.Systems.TurnProcessor.)
+    // gets two actions for each of these; see Game.Turn.)
     function processMonsterAI() {
         const aiList = Game.ECS.getEntitiesWith(['ai', 'position', 'health']);
         const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
@@ -497,7 +498,7 @@ Game.Monsters = (function() {
 
             // Handle activation for behaviors that need it
             if (behavior.needsActivation && !ai.active) {
-                if (Game.Systems.Vision.canSeePlayer(eid)) {
+                if (Game.Vision.canSeePlayer(eid)) {
                     ai.active = true;
                     ai.lastPlayerPos = {x: ppos.x, y: ppos.y};
                 }

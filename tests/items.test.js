@@ -18,7 +18,7 @@ function testCombatDamageEvent() {
             Game.ECS.addComponent(targetId, 'descriptor', {name: 'Training Dummy', glyph: 'd', color: 'gray'});
             Game.ECS.addComponent(targetId, 'blocker', {passable: false});
 
-            Game.Systems.Combat.handleAttack(Game.world.playerEid, targetId);
+            Game.Combat.attack(Game.world.playerEid, targetId);
             unsubscribe();
 
             return {
@@ -220,7 +220,7 @@ function testStartBedrollReachable() {
                     if (x === b.x && y === b.y) { found = true; break; }
                     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                         const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
-                        if (!inBounds(nx, ny) || seen.has(k) || !grid[ny][nx].walkable) continue;
+                        if (!Game.Util.inBounds(nx, ny) || seen.has(k) || !grid[ny][nx].walkable) continue;
                         seen.add(k); queue.push([nx, ny]);
                     }
                 }
@@ -275,9 +275,9 @@ function testBedroll() {
             // Make camp beside the player only when the test wants it.
             const grid = Game.world.grid;
             const ring = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
-                .filter(([dx, dy]) => inBounds(p.x + dx, p.y + dy));
+                .filter(([dx, dy]) => Game.Util.inBounds(p.x + dx, p.y + dy));
             const setRing = (make) => ring.forEach(([dx, dy]) => { grid[p.y + dy][p.x + dx] = make(); });
-            setRing(Tile.grass);
+            setRing(Game.Tile.grass);
 
             Game.Weather.force = 0;   // clear skies
             Game.state.timeMinutes = 12 * 60;
@@ -295,7 +295,7 @@ function testBedroll() {
             // Storm shelter: in the day, in rain, a tree is enough (no water).
             Game.Weather.force = 0.6;
             const stormNoTree = Game.Items.useInventoryItem(index);
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.tree();
             const stormUse = Game.Items.useInventoryItem(index);
             const shelter = Game.state.sleep;
             Game.Clock.updateSleep(shelter.startMs + Game.Clock.SLEEP_SECONDS * 1000);
@@ -303,25 +303,25 @@ function testBedroll() {
             const storm = {noTree: stormNoTree, used: stormUse, kind: shelter && shelter.kind,
                 endedAtNight: Game.Clock.isNight(), sleeping: Game.Clock.isSleeping()};
             Game.Weather.force = 0.6; Game.state.timeMinutes = 12 * 60;
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.rock();
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.rock();
             storm.rockOnly = Game.Items.useInventoryItem(index);
             Game.state.sleep = null;
             Game.Weather.force = 0;
-            setRing(Tile.grass);
+            setRing(Game.Tile.grass);
 
             Game.state.timeMinutes = 23 * 60;
             const noCampUse = Game.Items.useInventoryItem(index);
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.tree();
             const treeOnlyUse = Game.Items.useInventoryItem(index);
-            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Game.Tile.water();
             const camp = Game.Camp.campSiteAt(p.x, p.y);
             const noSleepYet = !Game.state.sleep;
             // A rock does as well as a tree for a night camp.
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.rock();
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.rock();
             const rockCamp = Game.Items.useInventoryItem(index) && Game.state.sleep && Game.state.sleep.kind === 'night';
             Game.state.sleep = null;
             Game.state.timeMinutes = 23 * 60;
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.tree();
             const dayBefore = Game.Clock.day();
             const nightUse = Game.Items.useInventoryItem(index);
             // It fast-forwards over SLEEP_SECONDS of real time, not all at once.
@@ -339,9 +339,9 @@ function testBedroll() {
             // Health rises during a night's sleep at a steady rate: 8 hours heals
             // half the missing HP (rounded up), less heals less, more heals more.
             const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
-            setRing(Tile.grass);
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
-            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            setRing(Game.Tile.grass);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.tree();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Game.Tile.water();
             function sleepFrom(minutes, missing) {
                 Game.state.timeMinutes = minutes;
                 hp.hp = hp.maxHp - missing;
@@ -364,11 +364,11 @@ function testBedroll() {
                 twelve: Game.Camp.sleepHealing(41, 12 * 60), twenty: Game.Camp.sleepHealing(41, 20 * 60)};
 
             // The camping-spot badge: a camp site (water + tree), then a plain spot.
-            setRing(Tile.grass);
-            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Tile.tree();
-            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.water();
+            setRing(Game.Tile.grass);
+            grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.tree();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Game.Tile.water();
             const hint = {camp: Game.Camp.campHint(Game.world.playerEid)};
-            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Tile.grass();
+            grid[p.y + ring[1][1]][p.x + ring[1][0]] = Game.Tile.grass();
             hint.none = Game.Camp.campHint(Game.world.playerEid);
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0.6;
             hint.storm = Game.Camp.campHint(Game.world.playerEid);

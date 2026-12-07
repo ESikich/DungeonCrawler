@@ -7,6 +7,7 @@
 
 Game.Shadows = (function() {
     'use strict';
+    const {animationSeconds, gridWidth, gridHeight, clamp} = Game.Util;
 
     // Things that cast shadows outdoors, as simple 3D shapes in tile units
     // (one tile = a tree's height): spheres at (x, y) from the caster's base

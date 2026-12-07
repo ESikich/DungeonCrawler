@@ -24,6 +24,7 @@
  * summer returns.
  */
 Game.Foliage = (function() {
+    const {gridWidth, gridHeight, clamp} = Game.Util;
     const LATITUDE = 44.98;
 
     // Leaf ramps, dark -> light, 16 steps, exactly as in assets/source/foliage/foliageRamps.png

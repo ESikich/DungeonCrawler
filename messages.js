@@ -1,8 +1,8 @@
 /** =========================
- *  Message System - Complete Final Version
+ *  Messages: the lines shown over the play area, each for a while. A
+ *  module takes add as addMessage: const {add: addMessage} = Game.MessageSystem.
  *  ========================= */
 
-// Message System as Injectable Dependency
 Game.MessageSystem = {
     add(text) {
         // Long messages stay up longer, so there's time to read them.
@@ -28,13 +28,3 @@ Game.MessageSystem = {
         return Game.world.messages.slice(); // Return copy
     }
 };
-
-// Backward compatibility function
-function addMessage(text) {
-    Game.MessageSystem.add(text);
-}
-
-// Backward compatibility function
-function updateMessages() {
-    Game.MessageSystem.update();
-}

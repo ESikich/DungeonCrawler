@@ -31,6 +31,9 @@
 
 Game.Items = (function() {
     'use strict';
+    const {randInt, inBounds, gridWidth, gridHeight, clamp} = Game.Util;
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
 
     // What a temporary boost item (effect 'tempBoost') puts on the player:
     // the Game.Effects amounts for its boostType, from the item's own fields.
@@ -248,14 +251,14 @@ Game.Items = (function() {
                             addMessage('The bomb hits ' + (td ? td.name : 'enemy') + ' for ' + dmg + '!');
                             if (th.hp <= 0) { 
                                 addMessage((td ? td.name : 'enemy') + ' defeated!'); 
-                                Game.Systems.Combat.onKill(eid, playerEid); 
+                                Game.Combat.kill(eid, playerEid); 
                             }
                         }
                     }
                 }
             }
             if (hit > 0) { 
-                Game.Systems.TurnProcessor.noteAttack(); 
+                Game.Turn.noteAttack(); 
                 addMessage('The explosion hits ' + hit + ' enemies!');
             } else { 
                 addMessage('The bomb fizzles harmlessly.'); 
@@ -343,7 +346,7 @@ Game.Items = (function() {
             const target = candidates[randInt(0, candidates.length - 1)];
             ppos.x = target.x;
             ppos.y = target.y;
-            Game.Systems.Vision.update(playerEid);
+            Game.Vision.update(playerEid);
             addMessage('Space folds around you.');
             Game.stats.scrollsUsed++;
             return true;

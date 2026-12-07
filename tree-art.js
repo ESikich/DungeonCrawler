@@ -6,6 +6,7 @@
 
 Game.TreeArt = (function() {
     'use strict';
+    const {clamp} = Game.Util;
 
     // Game.FoliageArt (foliage-art.js, built from assets/source/foliage/treeFall.png by
     // scripts/build-foliage-art.js) holds 4 leaf stages (full, 2/3, 1/3, bare):

@@ -8,6 +8,8 @@
 
 Game.OverworldGen = (function() {
     'use strict';
+    const {gridWidth, gridHeight} = Game.Util;
+    const {Tile} = Game;
 
     // The grid being worked on, for the duration of one exported call (see
     // withGrid). Calls can nest: generating a neighbour to match seams

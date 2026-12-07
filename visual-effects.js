@@ -7,6 +7,7 @@
 
 Game.VisualEffects = (function() {
     'use strict';
+    const {parseColor} = Game.Util;
     
     // Private state
     let damageNumbers = [];

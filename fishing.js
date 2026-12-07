@@ -44,6 +44,8 @@
 
 Game.Fishing = (function() {
     'use strict';
+    const {clamp} = Game.Util;
+    const {Tile} = Game;
 
     const RANGE = 4;              // tiles, as the crow flies
     const MAX_WAIT = 30;          // game minutes a cast waits for a bite

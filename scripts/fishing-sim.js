@@ -136,22 +136,22 @@ function simulate(opts) {
         for (const [kind, row] of [['lake', home.y], ['ocean', home.y - 1]]) {
             for (let i = 0; i < opts.perWorld; i++) {
                 p.x = home.x - 6 + i; p.y = row;
-                Game.world.grid[p.y][p.x] = Tile.grass();
+                Game.world.grid[p.y][p.x] = Game.Tile.grass();
                 Game.Areas.saveCurrentOverworldSection();
-                Game.Areas.enterShore(1, 0, kind === 'lake' ? Tile.water() : Tile.ocean());
+                Game.Areas.enterShore(1, 0, kind === 'lake' ? Game.Tile.water() : Game.Tile.ocean());
                 Game.world.overworldTransition = null;
                 const g = Game.world.grid;
                 const me = Game.ECS.getComponent(eid, 'position');
                 const spots = [];
                 for (let y = me.y - F.RANGE; y <= me.y + F.RANGE; y++) {
                     for (let x = me.x - F.RANGE; x <= me.x + F.RANGE; x++) {
-                        if (!inBounds(x, y) || !F.inRange(me.x, me.y, x, y)) continue;
+                        if (!Game.Util.inBounds(x, y) || !F.inRange(me.x, me.y, x, y)) continue;
                         const h = F.habitatAt(g, x, y);
                         if (h) spots.push(Object.assign(h, {x, y}));
                     }
                 }
                 if (spots.length) shores.push({kind, spots});
-                Game.Systems.Movement.handleMove(eid, -1, me.y);
+                Game.Turn.move(eid, -1, me.y);
                 Game.world.overworldTransition = null;
             }
         }
