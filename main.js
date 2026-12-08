@@ -37,6 +37,18 @@ Game.Controller = (function() {
         return eid;
     }
 
+    // Lay out a new run's world and player (the run already reset).
+    function newRun() {
+        const spawn = Game.Areas.newOverworld();
+        Game.world.playerEid = createPlayer(spawn.x, spawn.y);
+        Game.Camp.placeStartBedroll(spawn);
+
+        const vision = ecs.getComponent(Game.world.playerEid, 'vision');
+        vision.radius = 8;
+
+        Game.Vision.update(Game.world.playerEid);
+    }
+
     return {
         /**
          * Set up the canvas and input. options: {canvasId, renderer, inputHandler}
@@ -93,7 +105,7 @@ Game.Controller = (function() {
             const dt = lastUpdate === null ? 0 : Math.min(0.25, (now - lastUpdate) / 1000);
             lastUpdate = now;
             Game.Screens.update(dt, now);
-            this.checkSunsetWarning();
+            if (Game.Screens.inPlay()) Game.Camp.checkSunsetWarning();
             this.updateSky();
             messageSystem.update();
             if (Game.VisualEffects) Game.VisualEffects.update();
@@ -110,19 +122,6 @@ Game.Controller = (function() {
             Game.Wind.drive(seconds, sky.windX, sky.windY, Math.hypot(sky.windX, sky.windY), sky.gusts);
         },
 
-        // Once a day, outdoors, shortly before dark: warn that night is coming.
-        checkSunsetWarning() {
-            if (!Game.Screens.inPlay() || !Game.Areas.outdoors()) return;
-            if (Game.Clock.isSleeping() || Game.state.sunsetWarnedDay === Game.Clock.day()) return;
-            if (!Game.Clock.isNearSunset()) return;
-            Game.state.sunsetWarnedDay = Game.Clock.day();
-            const inv = ecs.getComponent(Game.world.playerEid, 'inventory');
-            const hasBedroll = inv && inv.items.some(item => item.effect === 'sleep');
-            addMessage(hasBedroll
-                ? 'The sun is getting low! Find a camping spot soon.'
-                : 'The sun is getting low. Night is coming!');
-        },
-        
         // Render game
         render() {
             renderer.render();
@@ -149,28 +148,18 @@ Game.Controller = (function() {
             Game.Turn.process();
         },
         
+        // Restart: end the run (see Game.resetAll) and start a new one.
         resetGame() {
-            Game.resetAll();
-            this.initGame();
+            Game.resetAll('game');
+            newRun();
         },
-        
-        // Initialize new game
+
+        // Start a new game, from the start screen (or over the run under way).
         initGame() {
-            ecs.reset();
             Game.resetRun();
-            Game.Turn.reset();
-            Game.Weather.reset();
             Game.Screens.reset('game');
-
-            const spawn = Game.Areas.newOverworld();
-            Game.world.playerEid = createPlayer(spawn.x, spawn.y);
-            Game.Camp.placeStartBedroll(spawn);
-
-            const vision = ecs.getComponent(Game.world.playerEid, 'vision');
-            vision.radius = 8;
-
-            Game.Vision.update(Game.world.playerEid);
-        },
+            newRun();
+        }
     };
 })();
 

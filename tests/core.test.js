@@ -40,15 +40,25 @@ function testStateResetsToFresh() {
         Game.resetAll();
         const fresh = JSON.parse(JSON.stringify(Game.freshState()));
         const screensAfterReset = Game.Screens.list().join(',');
+        const entitiesAfterReset = Game.ECS.getEntityCount();
         Game.Controller.initGame();
+        Game.state.playerGold = 7;
+        Game.Controller.resetGame();
+        const afterRestart = JSON.parse(JSON.stringify(Game.state));
+        const restart = {screens: Game.Screens.list().join(','), entities: Game.ECS.getEntityCount(),
+            player: !!Game.ECS.getComponent(Game.world.playerEid, 'position')};
         ({afterInit, afterReset: JSON.parse(JSON.stringify(Game.state)), fresh, sameObject: held === Game.state,
-          screensAfterInit, screensAfterReset});
+          screensAfterInit, screensAfterReset, entitiesAfterReset, afterRestart, restart});
     `);
 
     assert(JSON.stringify(result.afterInit) === JSON.stringify(result.fresh), 'initGame() should leave the state exactly as freshState()');
     assert(JSON.stringify(result.afterReset) === JSON.stringify(result.fresh), 'resetAll() should leave the state exactly as freshState()');
     assert(result.screensAfterInit === 'game', 'initGame() should leave only the game screen open (got ' + result.screensAfterInit + ')');
     assert(result.screensAfterReset === 'start', 'resetAll() should go back to the start screen (got ' + result.screensAfterReset + ')');
+    assert(result.entitiesAfterReset === 0, 'resetAll() should leave no entities behind (got ' + result.entitiesAfterReset + ')');
+    assert(JSON.stringify(result.afterRestart) === JSON.stringify(result.fresh), 'resetGame() should start from freshState()');
+    assert(result.restart.screens === 'game' && result.restart.player && result.restart.entities > 1,
+        'resetGame() should go straight into a new game (got ' + JSON.stringify(result.restart) + ')');
     assert(result.fresh.tackle && result.fresh.tackle.bait.worm > 0, 'a fresh state should carry the starter tackle box');
     assert(result.sameObject, 'resets should keep the same Game.state object');
 }
@@ -217,12 +227,22 @@ function testAreaModulesDontCallUp() {
     const code = file => fs.readFileSync(path.join(rootDir, file), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const below = ['places.js', 'chunks.js', 'dungeons.js', 'overworld-gen.js', 'dungeon-gen.js'];
-    const callers = below.filter(file => /Game\.Areas/.test(code(file)));
+    const callers = below.filter(file => /Game\.Areas\b/.test(code(file)));
     assert(callers.length === 0, 'these should not use Game.Areas: ' + callers.join(', '));
     const generators = ['overworld-gen.js', 'dungeon-gen.js'];
     const writers = generators.filter(file =>
         /Game\.world\.\w+(\[[^\]]*\])*\s*(=[^=]|\+\+|--|\+=|-=)/.test(code(file)));
     assert(writers.length === 0, 'generators should not change Game.world: ' + writers.join(', '));
+}
+
+function testItemsDontReachIntoOwners() {
+    // The bedroll, the fishing pole, fillets and lures are added to Game.Items
+    // by their own modules (registerEffect, registerPickup): items.js
+    // doesn't call into them.
+    const code = fs.readFileSync(path.join(rootDir, 'items.js'), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const used = ['Camp', 'Fishing', 'Tackle'].filter(name => new RegExp('Game\\.' + name + '\\b').test(code));
+    assert(used.length === 0, 'items.js should not call into: ' + used.join(', '));
 }
 
 function testIndexScriptOrderMatchesManifest() {
@@ -245,5 +265,6 @@ module.exports = {
     testRulesDontOpenScreens,
     testOnlyAreasKnowsWhereThePlayerIs,
     testAreaModulesDontCallUp,
+    testItemsDontReachIntoOwners,
     testIndexScriptOrderMatchesManifest
 };

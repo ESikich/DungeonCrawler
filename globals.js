@@ -51,7 +51,8 @@ const Game = {
     /**
      * Put the run's state, world and stats back to their fresh
      * values, in place (so held references, such as Game.world in a
-     * closure, stay good).
+     * closure, stay good), and empty what the modules keep for a run:
+     * the entities, the turn under way and the weather shown.
      */
     resetRun() {
         // Empty each and fill it from fresh, keeping the object itself.
@@ -62,6 +63,9 @@ const Game = {
         refill(this.state, this.freshState());
         refill(this.world, this.freshWorld());
         refill(this.stats, this.freshStats());
+        this.ECS.reset();
+        this.Turn.reset();
+        this.Weather.reset();
     },
 
     // --- World Data ---
@@ -172,11 +176,13 @@ const Game = {
     },
 
     // --- Full Game Reset ---
-    // Back to the start screen, with no run in progress.
-    resetAll() {
+    // End the run: back to the start screen with no run in progress, or to
+    // `screen` (Game.Controller.resetGame goes straight to 'game' and
+    // starts a new one).
+    resetAll(screen = 'start') {
         this.Events.emit('game.resetStart');
         this.resetRun();
-        if (this.Screens) this.Screens.reset('start');
+        if (this.Screens) this.Screens.reset(screen);
         this.Events.clearSession();
         this.Events.emit('game.resetComplete');
     }

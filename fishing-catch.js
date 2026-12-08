@@ -633,3 +633,79 @@ Object.assign(Game.Fishing, (function() {
         stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning
     };
 })());
+
+// The fishing pole and fillets, used from the inventory.
+(function() {
+    'use strict';
+    const {inBounds, clamp} = Game.Util;
+    const {Tile} = Game;
+    const {add: addMessage} = Game.MessageSystem;
+
+    /**
+     * Which way water lies from (x, y): a straight step {x, y} toward it, and the
+     * water tile found, or null if none is beside it. Straight neighbours come
+     * first; water only on a diagonal counts as lying to that side.
+     */
+    function waterDirectionFrom(x, y) {
+        const grid = Game.world.grid;
+        const isWater = (tx, ty) => inBounds(tx, ty) && Tile.isWater(grid[ty][tx]);
+        const steps = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+        for (const [dx, dy] of steps) {
+            if (isWater(x + dx, y + dy)) {
+                return {x: dx, y: dx !== 0 ? 0 : dy, tile: grid[y + dy][x + dx]};
+            }
+        }
+        return null;
+    }
+
+    // Beside water, the fishing pole takes you down to the shore (see
+    // Game.Areas.enterShore); at the shore, it aims a cast.
+    Game.Items.registerEffect('fish', (item, playerEid) => {
+        if (!Game.Areas.outdoors()) {
+            addMessage('Stand right next to WATER to fish!');
+            return false;
+        }
+        if (Game.Areas.where() === 'shore') {
+            // Pick where to cast, starting from `target` (the 'cast' screen).
+            const target = Game.Fishing.startTarget();
+            if (!target) {
+                addMessage('Stand within ' + Game.Fishing.RANGE + ' steps of the water to cast!');
+                return false;
+            }
+            Game.Events.emit('fishing.aimStarted', {target});
+            return true;
+        }
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        const dir = pos && waterDirectionFrom(pos.x, pos.y);
+        if (!dir) {
+            addMessage('Stand right next to WATER to fish!');
+            return false;
+        }
+        if (!Game.Areas.enterShore(dir.x, dir.y, dir.tile)) {
+            addMessage("You cast your line... but nothing's biting yet.");
+            return false;
+        }
+        return true;
+    });
+
+    // A stack of fish fillets: eat a serving to heal. The stack stays until
+    // the last of it is eaten.
+    Game.Items.registerEffect('eat', (item, playerEid) => {
+        const hp = Game.ECS.getComponent(playerEid, 'health');
+        if (!hp) return false;
+        const meal = Game.Fishing.eatFillets(item);
+        const before = hp.hp;
+        hp.hp = clamp(hp.hp + meal.heal, 0, Game.Effects.maxHp(playerEid));
+        const healed = hp.hp - before;
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (pos && healed > 0) {
+            Game.Events.emit('player.healed', {entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: healed, source: 'fish'});
+        }
+        item.reusable = meal.left > 0;
+        const weight = lb => lb < 1 ? Math.max(1, Math.round(lb * 16)) + ' oz' : lb.toFixed(1) + ' lb';
+        const left = meal.left > 0 ? ' ' + weight(meal.left) + ' left.' : ' That was the last of it.';
+        const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
+        addMessage((item.raw ? 'You eat ' + weight(meal.lb) + ' of raw ' + kind : 'You cook and eat ' + weight(meal.lb) + ' of ' + kind) + ' (+' + healed + ' HP).' + left);
+        return true;
+    });
+})();

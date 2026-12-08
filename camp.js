@@ -1,8 +1,9 @@
 /** =========================
  *  Camping: the bedroll's rules (sleep through the night by water and a
  *  tree or rock; shelter under a tree from a storm), healing while asleep,
- *  waking up, and what turns up around camp (the start bedroll, the first
- *  night's fishing pole). The clock side of sleeping is Game.Clock.
+ *  waking up, the warning that night is coming, and what turns up around
+ *  camp (the start bedroll, the first night's fishing pole). The clock
+ *  side of sleeping is Game.Clock.
  *  ========================= */
 
 Game.Camp = (function() {
@@ -225,8 +226,26 @@ Game.Camp = (function() {
         return best;
     }
 
+    /**
+     * Once a day, outdoors, shortly before dark: warn that night is coming
+     * (to find a camping spot, if the player has the bedroll). Checked each
+     * frame while the game is in play.
+     */
+    function checkSunsetWarning() {
+        if (!Game.Areas.outdoors()) return;
+        if (Game.Clock.isSleeping() || Game.state.sunsetWarnedDay === Game.Clock.day()) return;
+        if (!Game.Clock.isNearSunset()) return;
+        Game.state.sunsetWarnedDay = Game.Clock.day();
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        const hasBedroll = inv && inv.items.some(item => item.effect === 'sleep');
+        addMessage(hasBedroll
+            ? 'The sun is getting low! Find a camping spot soon.'
+            : 'The sun is getting low. Night is coming!');
+    }
+
     return {
         useBedroll,
+        checkSunsetWarning,
         campSiteAt,
         campHint,
         sleepHealing,
@@ -236,3 +255,6 @@ Game.Camp = (function() {
         deliverFishingPole
     };
 })();
+
+// The bedroll, used from the inventory: sleep through the night or shelter from a storm.
+Game.Items.registerEffect('sleep', (item, playerEid) => Game.Camp.useBedroll(playerEid));

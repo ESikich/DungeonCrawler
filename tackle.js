@@ -419,3 +419,15 @@ Game.Tackle = (function() {
         gatherOptions, startGather, updateGather, finishGather, rows, card, choose, moveRow, addLure
     };
 })();
+
+// The tackle box, used from the inventory: pick a rig, or gather bait (the 'tackle' screen).
+Game.Items.registerEffect('tackle', () => {
+    Game.Events.emit('tackle.opened');
+    return true;
+});
+
+// Lures don't take an inventory slot: picked up, they go in the tackle box.
+Game.Items.registerPickup('lure', item => {
+    Game.Tackle.addLure(item.lure);
+    Game.MessageSystem.add('Picked up a ' + item.name.toLowerCase() + ' for your tackle box.');
+});

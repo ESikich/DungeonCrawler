@@ -13,6 +13,7 @@ const {
     testRulesDontOpenScreens,
     testOnlyAreasKnowsWhereThePlayerIs,
     testAreaModulesDontCallUp,
+    testItemsDontReachIntoOwners,
     testIndexScriptOrderMatchesManifest,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,
@@ -74,6 +75,7 @@ testHelpersComeFromTheirModules();
 testRulesDontOpenScreens();
 testOnlyAreasKnowsWhereThePlayerIs();
 testAreaModulesDontCallUp();
+testItemsDontReachIntoOwners();
 initializeSession();
 testGeneratedDungeon();
 testOverworldSeedChangesBetweenGames();

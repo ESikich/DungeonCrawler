@@ -406,8 +406,8 @@ function testBedroll() {
             Game.world.messages = [];
             Game.state.sunsetWarnedDay = null;
             Game.state.timeMinutes = Math.round(Game.Clock.sunset()) - 15;
-            Game.Controller.checkSunsetWarning();
-            Game.Controller.checkSunsetWarning();
+            Game.Camp.checkSunsetWarning();
+            Game.Camp.checkSunsetWarning();
             const sunsetWarnings = Game.world.messages.filter(m => /sun is getting low/.test(m.text)).length;
 
             // Underground there's nowhere to camp.

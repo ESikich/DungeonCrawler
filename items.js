@@ -26,7 +26,9 @@
  *     // Explosives
  *     Game.Items.register('nuke', ItemHelpers.explosive('Nuclear Bomb', 50, 3, 'yellow', 'epic'));
  *  
- *  3. For custom effects, add to ItemEffects (Game.Items.effects) and reference it in the item definition
+ *  3. For custom effects, add to ItemEffects here, or from the module that
+ *     owns them with Game.Items.registerEffect(name, handler), and reference
+ *     it in the item definition (camp.js, tackle.js and fishing-catch.js do)
  *  ========================= */
 
 Game.Items = (function() {
@@ -406,68 +408,6 @@ Game.Items = (function() {
             addMessage('You feel cleansed.');
             Game.stats.potionsUsed++;
             return true;
-        },
-
-        // The bedroll: sleep through the night or shelter from a storm (see Game.Camp).
-        sleep(item, playerEid) {
-            return Game.Camp.useBedroll(playerEid);
-        },
-
-        // Beside water, the fishing pole takes you down to the shore (see
-        // Game.Areas.enterShore); at the shore, it aims a cast.
-        fish(item, playerEid) {
-            if (!Game.Areas.outdoors()) {
-                addMessage('Stand right next to WATER to fish!');
-                return false;
-            }
-            if (Game.Areas.where() === 'shore') {
-                // Pick where to cast, starting from `target` (the 'cast' screen).
-                const target = Game.Fishing.startTarget();
-                if (!target) {
-                    addMessage('Stand within ' + Game.Fishing.RANGE + ' steps of the water to cast!');
-                    return false;
-                }
-                Game.Events.emit('fishing.aimStarted', {target});
-                return true;
-            }
-            const pos = Game.ECS.getComponent(playerEid, 'position');
-            const dir = pos && waterDirectionFrom(pos.x, pos.y);
-            if (!dir) {
-                addMessage('Stand right next to WATER to fish!');
-                return false;
-            }
-            if (!Game.Areas.enterShore(dir.x, dir.y, dir.tile)) {
-                addMessage("You cast your line... but nothing's biting yet.");
-                return false;
-            }
-            return true;
-        },
-
-        // The tackle box: pick a rig, or gather bait (see Game.Tackle).
-        tackle(item, playerEid) {
-            Game.Events.emit('tackle.opened');
-            return true;
-        },
-
-        // A stack of fish fillets (see Game.Fishing): eat a serving to heal.
-        // The stack stays until the last of it is eaten.
-        eat(item, playerEid) {
-            const hp = Game.ECS.getComponent(playerEid, 'health');
-            if (!hp) return false;
-            const meal = Game.Fishing.eatFillets(item);
-            const before = hp.hp;
-            hp.hp = clamp(hp.hp + meal.heal, 0, Game.Effects.maxHp(playerEid));
-            const healed = hp.hp - before;
-            const pos = Game.ECS.getComponent(playerEid, 'position');
-            if (pos && healed > 0) {
-                Game.Events.emit('player.healed', {entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: healed, source: 'fish'});
-            }
-            item.reusable = meal.left > 0;
-            const amount = meal.lb < 1 ? Math.max(1, Math.round(meal.lb * 16)) + ' oz' : meal.lb.toFixed(1) + ' lb';
-            const left = meal.left > 0 ? ' ' + (meal.left < 1 ? Math.max(1, Math.round(meal.left * 16)) + ' oz' : meal.left.toFixed(1) + ' lb') + ' left.' : ' That was the last of it.';
-            const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
-            addMessage((item.raw ? 'You eat ' + amount + ' of raw ' + kind : 'You cook and eat ' + amount + ' of ' + kind) + ' (+' + healed + ' HP).' + left);
-            return true;
         }
     };
 
@@ -602,14 +542,28 @@ Game.Items = (function() {
         ItemRegistry[id] = itemData;
     }
 
-    // Example of how easy it is to add new items:
-    // registerItem('superHeal', ItemHelpers.healingPotion('Super Healing Potion', 75, 'gold', 'epic'));
-    // registerItem('fireBlast', ItemHelpers.explosive('Fire Blast', 30, 2, 'orange', 'rare'));
-    // registerItem('wisdomScroll', ItemHelpers.defineScroll({
-    //     name: 'Scroll of Wisdom', color: 'white', rarity: 'epic',
-    //     desc: 'Boost vision radius for 30 turns.', effect: 'tempBoost',
-    //     boostType: 'light', bonus: 6, turns: 30
-    // }));
+    /**
+     * Add an item effect: items whose `effect` is `name` call
+     * handler(item, playerEid) when used, which returns whether the item was
+     * used (and so used up, unless it's reusable). The effects of things
+     * other modules own (the bedroll, the fishing pole) are added there.
+     */
+    function registerEffect(name, handler) {
+        if (ItemEffects[name]) throw new Error('Item effect already registered: ' + name);
+        ItemEffects[name] = handler;
+    }
+
+    // What picking up an item of a kind does instead of putting it in the inventory, by kind.
+    const pickupHandlers = {};
+
+    /**
+     * Items of kind `kind` don't take an inventory slot: picking one up calls
+     * handler(item), which keeps it (and says so), and it's gone from the ground.
+     */
+    function registerPickup(kind, handler) {
+        if (pickupHandlers[kind]) throw new Error('Item pickup already registered: ' + kind);
+        pickupHandlers[kind] = handler;
+    }
 
     /**
      * Get item data definition for a given item type
@@ -702,24 +656,6 @@ Game.Items = (function() {
     }
 
     /**
-     * Which way water lies from (x, y): a straight step {x, y} toward it, and the
-     * water tile found, or null if none is beside it. Straight neighbours come
-     * first; water only on a diagonal counts as lying to that side.
-     */
-    function waterDirectionFrom(x, y) {
-        const grid = Game.world.grid;
-        const isWater = (tx, ty) => inBounds(tx, ty)
-            && Tile.isWater(grid[ty][tx]);
-        const steps = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
-        for (const [dx, dy] of steps) {
-            if (isWater(x + dx, y + dy)) {
-                return {x: dx, y: dx !== 0 ? 0 : dy, tile: grid[y + dy][x + dx]};
-            }
-        }
-        return null;
-    }
-
-    /**
      * Drop loot when an entity dies
      */
     function dropLoot(victimId) {
@@ -773,11 +709,10 @@ Game.Items = (function() {
 
                     addMessage('Picked up ' + amount + ' gold! (Total: ' + Game.state.playerGold + ')');
                     Game.ECS.destroyEntity(eid);
-                } else if (item.kind === 'lure') {
-                    // Lures don't take a slot: they go in the tackle box.
-                    Game.Tackle.addLure(item.lure);
+                } else if (pickupHandlers[item.kind]) {
+                    // Kept somewhere other than the inventory (lures go in the tackle box).
+                    pickupHandlers[item.kind](item);
                     Game.ECS.destroyEntity(eid);
-                    addMessage('Picked up a ' + item.name.toLowerCase() + ' for your tackle box.');
                 } else {
                     if (inv.items.length >= inv.capacity) { 
                         addMessage('Inventory full!'); 
@@ -858,11 +793,12 @@ Game.Items = (function() {
         effects: ItemEffects,
         helpers: ItemHelpers,
         register: registerItem,
+        registerEffect,
+        registerPickup,
         dataFor: itemDataFor,
         createFromData: createItemFromData,
         create: createItem,
         spawnAvoiding: spawnItemsAvoiding,
-        waterDirectionFrom,
         dropLoot,
         pickupAt: pickupItemsAt,
         useInventoryItem,
