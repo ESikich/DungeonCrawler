@@ -258,6 +258,7 @@ Game.Renderer = (function() {
             loadTileImage('heroWalk', 'assets/sprites/player/heroWalk.png');   // walking right (mirrored for left), the same
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
+            loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
             
             return true;
         },
@@ -635,7 +636,7 @@ Game.Renderer = (function() {
             const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
 
             // A plate under anyone drawn as a glyph who has one (the hero and
-            // Old Gus, until their sprites load), so they stand out from the ground.
+            // Old Nils, until their sprites load), so they stand out from the ground.
             const plate = !entityImageReady(desc) && desc.plate;
             if (plate) {
                 ctx.fillStyle = plate;

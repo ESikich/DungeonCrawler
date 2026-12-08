@@ -1,4 +1,4 @@
-// Old Gus, the angler at the shore (Game.Angler): where he stands, talking
+// Old Nils, the angler at the shore (Game.Angler): where he stands, talking
 // to him, his tips, his shop and selling him fish.
 const {run, assert} = require('./harness');
 
@@ -25,7 +25,7 @@ function testAngler() {
             for (let y = home.y - 2; y <= home.y + 2; y++) for (let x = home.x - 2; x <= home.x + 3; x++) grid[y][x] = Game.Tile.grass();
             for (let k = -1; k <= 1; k++) for (let d = 1; d <= 2; d++) grid[home.y + k][home.x + d] = Game.Tile.water();
             p.x = home.x; p.y = home.y;
-            out.noGusOverworld = A.find() === null;
+            out.noNilsOverworld = A.find() === null;
             Game.Places.save();
             Game.Items.useInventoryItem(pole());
             out.atShore = Game.Areas.where() === 'shore';
@@ -61,12 +61,12 @@ function testAngler() {
                 Game.Controller.handleMove(gp.x - p.x, gp.y - p.y);
                 out.talking = Game.Screens.name() === 'angler';
                 out.stayed = p.x === before.x && p.y === before.y;
-                out.gusStayed = gp.x === out.spot.x && gp.y === out.spot.y;
+                out.nilsStayed = gp.x === out.spot.x && gp.y === out.spot.y;
             }
             // The first talk is his introduction, a page at a time; the last is said over his menu.
             const screen = Game.Screens.find('angler');
             const enter = () => screen.input('Enter', {key: 'Enter', preventDefault() {}});
-            out.intro = !!screen && screen.mode === 'intro' && screen.say === A.INTRO[0] && /Gus/.test(screen.say);
+            out.intro = !!screen && screen.mode === 'intro' && screen.say === A.INTRO[0] && /Nils/.test(screen.say);
             out.met = A.state().met;
             if (screen) for (let i = 1; i < A.INTRO.length; i++) enter();
             out.afterIntro = !!screen && screen.mode === 'menu' && screen.sel === 0 && /see you around/.test(screen.say);
@@ -141,7 +141,7 @@ function testAngler() {
             // Goodbye: he hopes to see you around.
             if (screen) screen.pick({id: 'bye'});
             out.closed = Game.Screens.name() === 'game';
-            out.farewell = /Gus: ".*see you around/.test(Game.world.messages[Game.world.messages.length - 1].text);
+            out.farewell = /Nils: ".*see you around/.test(Game.world.messages[Game.world.messages.length - 1].text);
             // Met now, he comes and goes by the day. The day you met him he stays in that area,
             // and doesn't follow you to others.
             Game.Turn.move(eid, -1, p.y);
@@ -205,11 +205,11 @@ function testAngler() {
         })();
     `);
     const r = result;
-    assert(r.noGusOverworld && r.atShore, 'the pole should take the player down to a shore, with no Gus up top: ' + JSON.stringify(r));
+    assert(r.noNilsOverworld && r.atShore, 'the pole should take the player down to a shore, with no Nils up top: ' + JSON.stringify(r));
     assert(r.gus && r.dry && r.byWater && r.distance >= 1.5 && r.distance <= 6,
-        'Old Gus should stand on dry land at the water\'s edge a few steps from the player: ' + JSON.stringify(r));
-    assert(r.talking && r.stayed && r.gusStayed, 'walking into Gus should open the talk without moving either of you: ' + JSON.stringify(r));
-    assert(r.waits && r.waitsOnlyThere, 'until you have met him, Gus should wait at the first shore, and not be at others: ' + JSON.stringify(r));
+        'Old Nils should stand on dry land at the water\'s edge a few steps from the player: ' + JSON.stringify(r));
+    assert(r.talking && r.stayed && r.nilsStayed, 'walking into Nils should open the talk without moving either of you: ' + JSON.stringify(r));
+    assert(r.waits && r.waitsOnlyThere, 'until you have met him, Nils should wait at the first shore, and not be at others: ' + JSON.stringify(r));
     assert(r.intro && r.met && r.afterIntro, 'the first talk should be his introduction, ending at his menu with a hope to see you around: ' + JSON.stringify(r));
     assert(r.tipCount === 4 && r.namesRig && r.water && r.allText, 'a talk should give the best rig and spot, the water, one more, and back to fishing: ' + JSON.stringify(r));
     assert(r.inOrder && r.backToFishing, 'asking should go through the four, then keep sending you back to fishing: ' + JSON.stringify(r));

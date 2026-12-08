@@ -96,7 +96,7 @@ Game.Dungeons = (function() {
      * The first dungeon floor of the game gets a tinderbox (Game.Campfire),
      * once: on open floor in a room other than the one the player arrives in
      * when there is one, not under the player or anything else. Not if they
-     * already carry one (bought from Old Gus). Returns where it went, or null.
+     * already carry one (bought from Old Nils). Returns where it went, or null.
      */
     function leaveFirstTinderbox(level, px, py) {
         if (Game.state.firstTinderboxLeft) return null;

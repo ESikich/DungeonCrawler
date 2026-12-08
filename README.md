@@ -61,11 +61,11 @@ Eating takes it off. You can't eat below 5.
 
 - **Fish fillets:** 120 per lb, a serving (4 oz, 30) at a time. Raw or cooked; a bluegill makes about 12, a bass about 55. A raw serving has a 15% chance to turn your stomach instead: −3 HP and no good done. Raw fish also heals only 60% as much as cooked.
 - **Trail Ration** (found in dungeons): 35, and +5 HP.
-- **Sandwich** (from Old Gus): 30, and +8 HP.
+- **Sandwich** (from Old Nils): 30, and +8 HP.
 
 ## Campfires
 
-Fires are built with a **tinderbox** (`campfire.js`). One lies somewhere on the first dungeon floor you go down to, and Old Gus sells them for 10 gold. Until then your fish are eaten raw. Use it outdoors with a tree within 4 steps to build a fire on open grass or sand beside you: pick the square with the arrow keys (the open ones are shaded) and press Enter. It takes 15 minutes, and it won't light in rain or snow.
+Fires are built with a **tinderbox** (`campfire.js`). One lies somewhere on the first dungeon floor you go down to, and Old Nils sells them for 10 gold. Until then your fish are eaten raw. Use it outdoors with a tree within 4 steps to build a fire on open grass or sand beside you: pick the square with the arrow keys (the open ones are shaded) and press Enter. It takes 15 minutes, and it won't light in rain or snow.
 
 - A fire burns 2 hours, 3× as fast in rain or snow. Use the tinderbox beside it to add 2 more hours (5 minutes, at most 4 hours left).
 - **Cooking:** use a stack of raw fillets while standing next to the fire to cook all of it (5 minutes plus 10 per lb). It joins any cooked stack of the same fish.
@@ -74,7 +74,7 @@ Fires are built with a **tinderbox** (`campfire.js`). One lies somewhere on the 
 
 Building, adding wood and cooking each play out with a progress bar, 2 game minutes per real second, as the clock runs. Press Esc to stop partway; nothing comes of the time spent (stopped fish stay raw).
 
-## Old Gus
+## Old Nils
 
 An old angler (`angler.js`) stands on the beach a few steps from where you come down to the water. He fishes one area at a time: an overworld screen, at any shore on it, out in the open or in any forest inside it. He's in the first area you fish and waits there until you talk to him. The first talk is his introduction: a few pages on casting and setting the hook, where and when fish bite, the tackle box and bait, and keeping, cleaning and selling your catch. He stays in that area the rest of the day. After that he's out fishing one day in three, rolled the first time you go down to the water that day, and then he's in the first area you fish, all day, and nowhere else. Walk into him to talk:
 

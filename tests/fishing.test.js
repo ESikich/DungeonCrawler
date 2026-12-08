@@ -41,7 +41,7 @@ function testFishingPoleDelivery() {
             const placed = Game.Camp.deliverFishingPole(sleep, eid);
             const again = Game.Camp.deliverFishingPole(sleep, eid);
             const pos = placed !== null ? Game.ECS.getComponent(placed, 'position') : null;
-            // What's left there: the pole and the tackle box (the tinderbox is Old Gus's to sell).
+            // What's left there: the pole and the tackle box (the tinderbox is Old Nils's to sell).
             const left = pos ? Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => (Game.ECS.getComponent(e, 'item') || {}).name).sort() : [];
             Game.world.messages = [];
             const woke = Game.Clock.updateSleep(sleep.startMs + ms);

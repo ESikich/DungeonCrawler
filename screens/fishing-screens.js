@@ -1,7 +1,7 @@
 /** =========================
  *  Fishing screens: aiming a cast, the cast playing out, the catch, the
  *  stringer and cleaning, the tackle box and gathering bait, the catch
- *  log, and Old Gus at the shore (Game.Angler). See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
+ *  log, and Old Nils at the shore (Game.Angler). See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
  *  Each screen holds what it's showing (the tile aimed at, the cast out, the
  *  fish landed, the cleaning or gathering under way), passes it to the
  *  fishing functions, and opens the next screen from what they return.
@@ -319,7 +319,7 @@
         }
     });
 
-    // --- Old Gus, the angler at the shore (Game.Angler): his tips, his shop, and selling him fish ---
+    // --- Old Nils, the angler at the shore (Game.Angler): his tips, his shop, and selling him fish ---
 
     // Walking into him (see Game.Turn).
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
@@ -1089,44 +1089,60 @@
         }
         ctx.restore();
     }
-    // Talking to Old Gus: his portrait, who he is and your gold, what he's
-    // saying, then the menu, his stock or your fish.
+    // A character's 128×128 portrait in a frame at (x, y): the sprite `key`
+    // (mirrored if `flip`, to face the other way), or `glyph` until it loads.
+    function drawPortrait(key, x, y, P, flip, glyph, colour) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(x, y, P, P);
+        const img = Game.Draw.sprite(key);
+        if (img) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            if (flip) {
+                ctx.translate(x + P, y);
+                ctx.scale(-1, 1);
+                ctx.drawImage(img, 0, 0, P, P);
+            } else {
+                ctx.drawImage(img, x, y, P, P);
+            }
+            ctx.restore();
+        } else {
+            ctx.textAlign = 'center';
+            ctx.font = '64px monospace';
+            ctx.fillStyle = colour;
+            ctx.fillText(glyph, x + P / 2, y + P / 2);
+        }
+        ctx.strokeStyle = '#c96';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, P, P);
+    }
+    // Talking to Old Nils: his portrait and yours facing each other, who he
+    // is and what he's saying between them, your gold under yours, then the
+    // menu, his stock or your fish.
     function renderAnglerOverlay(screen, rows) {
         const A = Game.Angler;
-        const panelWidth = 680;
+        const panelWidth = 760;
         const rowH = 26;
-        // His portrait in a frame at the top left; his name, your gold and what he says beside it.
+        // His portrait at the top left, the hero's at the top right (mirrored to face him).
         const P = 128, pad = 20;
         const textX = panelX0 => panelX0 + pad + P + 20;
-        const textW = panelWidth - (pad + P + 20) - 24;
+        const textW = panelWidth - 2 * (pad + P + 20);
         ctx.save();
         ctx.font = '17px monospace';
         const speech = Game.Draw.wrapLines(ctx, '"' + screen.say + '"', textW);
         const sel = rows[screen.sel];
         const descLines = screen.mode === 'buy' && sel && sel.desc ? 1 : 0;
-        const header = Math.max(pad + P, 92 + speech.length * 22);
+        const header = Math.max(pad + P + 28, 92 + speech.length * 22);
         const panelHeight = header + 28 + rows.length * rowH + descLines * 26 + 56;
         const panelX = Math.round((canvas.width - panelWidth) / 2);
         const panelY = Math.max(8, Math.round((canvas.height - panelHeight) / 2));
         Game.Draw.dim(ctx, 0.55);
         Game.Draw.panel(ctx, panelX, panelY, panelWidth, panelHeight, 'rgba(30,24,16,0.97)', '#c96');
         ctx.textBaseline = 'middle';
-        const px = panelX + pad, py = panelY + pad;
-        ctx.fillStyle = 'rgba(0,0,0,0.35)';
-        ctx.fillRect(px, py, P, P);
-        const portrait = Game.Draw.sprite(A.LOOK.portrait);
-        if (portrait) {
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(portrait, px, py, P, P);
-        } else {
-            ctx.textAlign = 'center';
-            ctx.font = '64px monospace';
-            ctx.fillStyle = A.LOOK.color;
-            ctx.fillText(A.LOOK.glyph, px + P / 2, py + P / 2);
-        }
-        ctx.strokeStyle = '#c96';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(px, py, P, P);
+        const py = panelY + pad;
+        drawPortrait(A.LOOK.portrait, panelX + pad, py, P, false, A.LOOK.glyph, A.LOOK.color);
+        const heroX = panelX + panelWidth - pad - P;
+        drawPortrait('heroPortrait', heroX, py, P, true, '@', '#fff');
         const tx = textX(panelX);
         ctx.textAlign = 'left';
         ctx.font = '26px monospace';
@@ -1135,10 +1151,10 @@
         ctx.font = '14px monospace';
         ctx.fillStyle = '#b98';
         ctx.fillText('the angler', tx + 2, panelY + 62);
-        ctx.textAlign = 'right';
+        ctx.textAlign = 'center';
         ctx.font = '16px monospace';
         ctx.fillStyle = '#fc0';
-        ctx.fillText('Gold: ' + (Game.state.playerGold || 0), panelX + panelWidth - 24, panelY + 38);
+        ctx.fillText('Gold: ' + (Game.state.playerGold || 0), heroX + P / 2, py + P + 16);
         ctx.textAlign = 'left';
         ctx.font = '17px monospace';
         ctx.fillStyle = '#f0e6d0';

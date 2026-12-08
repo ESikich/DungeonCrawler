@@ -1,5 +1,5 @@
 /** =========================
- *  The angler: Old Gus, who fishes from the shore wherever you do. Walk
+ *  The angler: Old Nils, who fishes from the shore wherever you do. Walk
  *  into him to talk. He gives fishing tips, sells bait, lures, a spare
  *  tackle box and coffee, and buys the fillets you've cleaned.
  *
@@ -30,7 +30,7 @@ Game.Angler = (function() {
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    const NAME = 'Old Gus';
+    const NAME = 'Old Nils';
     // His sprite on the shore and his portrait in the talk (assets/sprites/npcs,
     // portraits); the glyph on its plate until they load.
     const LOOK = {glyph: '@', color: 'rgb(255,214,150)', plate: 'rgb(96,52,22)', sprite: 'angler', portrait: 'anglerPortrait'};
@@ -109,7 +109,7 @@ Game.Angler = (function() {
     }
 
     /**
-     * The player has come down to a shore. Until you've met him, Gus is
+     * The player has come down to a shore. Until you've met him, Nils is
      * in the first area you fish (and stays on that shore, with its place,
      * until you talk); after that, he's there if it's the area he's fishing
      * today (see fishingHere). Returns his entity, or null if he isn't there.
@@ -425,7 +425,7 @@ Game.Angler = (function() {
     // The first time you meet: who he is, and fishing in a few words. The
     // last page is what he says over his menu.
     const INTRO = [
-        "Well, hello there! Name's Gus. I've fished these waters longer than you've been alive. New to this? Let me give you the short version.",
+        "Well, hello there! Name's Nils. I've fished these waters longer than you've been alive. New to this? Let me give you the short version.",
         "Casting is easy. Use your pole down here at the water, pick a spot with the arrow keys and press Enter. Then wait. When a fish bites, a marker sweeps across a bar: strike with Space while it's in the green. Too soon or too late and it spits the hook.",
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
@@ -572,13 +572,13 @@ Game.Angler = (function() {
 // His coffee: drink it to feel less tired.
 Game.Items.register('thermos', {
     kind: 'food', spawns: false, name: 'Thermos of Coffee', glyph: '!', color: 'brown', rarity: 'common',
-    desc: 'Hot black coffee from Old Gus. Takes the edge off being tired.', effect: 'coffee'
+    desc: 'Hot black coffee from Old Nils. Takes the edge off being tired.', effect: 'coffee'
 });
 
 // His sandwich: eat it to fill up (see the 'food' effect in Game.Hunger).
 Game.Items.register('sandwich', {
     kind: 'food', spawns: false, name: 'Sandwich', glyph: '%', color: 'yellow', rarity: 'common',
-    desc: 'Ham and cheese on rye, from Old Gus\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
+    desc: 'Ham and cheese on rye, from Old Nils\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
 });
 
 Game.Items.registerEffect('coffee', () => {

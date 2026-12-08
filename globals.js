@@ -48,7 +48,7 @@ const Game = {
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
             fishKept: null,         // what's been kept today, for the daily limits (see Game.FishingRules)
-            angler: Game.Angler.fresh() // Old Gus at the shore: met yet, and where his tips left off (see Game.Angler)
+            angler: Game.Angler.fresh() // Old Nils at the shore: met yet, and where his tips left off (see Game.Angler)
         };
     },
 

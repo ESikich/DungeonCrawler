@@ -89,7 +89,7 @@
          */
         enterShore(wdx, wdy, waterTile) {
             if (!Game.Chunks.enterShore(wdx, wdy, waterTile)) return false;
-            Game.Angler.arrive();   // Old Gus fishes every shore
+            Game.Angler.arrive();   // Old Nils fishes every shore
             return true;
         },
 

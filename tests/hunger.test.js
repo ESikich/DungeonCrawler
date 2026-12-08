@@ -1,6 +1,6 @@
 // Hunger (Game.Hunger), campfires (Game.Campfire) and cooking: how hunger
 // builds and what it does, eating, building and feeding a fire, cooking
-// fillets on it, and Old Gus's food.
+// fillets on it, and Old Nils's food.
 const {run, assert} = require('./harness');
 
 function testHunger() {
@@ -265,7 +265,7 @@ function testHunger() {
             Game.Campfire.update();
             out.burnedOut = Game.Campfire.fires().length === 0 && /burns out/.test(last());
 
-            // --- Old Gus: a sandwich, and a spare tinderbox while you have none ---
+            // --- Old Nils: a sandwich, and a spare tinderbox while you have none ---
             Game.Controller.initGame();
             findPlayer();
             Game.state.playerGold = 100;
@@ -350,9 +350,9 @@ function testHunger() {
     assert(result.rainBurned === 15, `in the rain a fire should burn 3x as fast: ${show}`);
     assert(result.burnedOut, `a fire should burn out and say so: ${show}`);
 
-    assert(result.sellsTinderbox && result.boughtTinderbox && result.noSpareTinderbox, `Gus should sell a tinderbox while you have none: ${show}`);
+    assert(result.sellsTinderbox && result.boughtTinderbox && result.noSpareTinderbox, `Nils should sell a tinderbox while you have none: ${show}`);
     assert(result.tinderboxNotice, `buying the tinderbox should explain how it works: ${show}`);
-    assert(result.boughtSandwich && result.sandwichAte, `Gus's sandwich should take 30 off: ${show}`);
+    assert(result.boughtSandwich && result.sandwichAte, `Nils's sandwich should take 30 off: ${show}`);
 }
 
 // The first dungeon floor of the game has a tinderbox on it: once, away

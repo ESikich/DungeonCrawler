@@ -231,7 +231,7 @@ Game.Hunger = (function() {
     };
 })();
 
-// Food (a trail ration, Old Gus's sandwich): eat it to fill up, and heal a little.
+// Food (a trail ration, Old Nils's sandwich): eat it to fill up, and heal a little.
 // The item says how much: fill (hunger taken off) and heal (HP).
 Game.Items.registerEffect('food', (item, playerEid) => {
     if (!Game.Hunger.canEat()) {
