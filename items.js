@@ -405,6 +405,7 @@ Game.Items = (function() {
         definePotion(options) {
             return Object.assign({
                 kind: 'potion',
+                sprite: 'potionBottle', tint: true,   // grey, tinted with its colour
                 glyph: '!',
                 rarity: 'common',
                 color: 'purple'
@@ -414,6 +415,7 @@ Game.Items = (function() {
         defineElixir(options) {
             return Object.assign({
                 kind: 'elixir',
+                sprite: 'elixirFlask', tint: true,   // grey, tinted with its colour
                 glyph: '!',
                 rarity: 'rare',
                 color: 'orange'
@@ -423,6 +425,7 @@ Game.Items = (function() {
         defineScroll(options) {
             return Object.assign({
                 kind: 'scroll',
+                sprite: 'scroll', tint: true,   // grey, tinted with its colour
                 glyph: '?',
                 rarity: 'common',
                 color: 'yellow'
@@ -432,6 +435,7 @@ Game.Items = (function() {
         defineRelic(options) {
             return Object.assign({
                 kind: 'relic',
+                sprite: 'relic', tint: true,   // grey, tinted with its colour
                 glyph: 'o',
                 rarity: 'epic',
                 color: 'blue',
@@ -442,6 +446,7 @@ Game.Items = (function() {
         defineBomb(options) {
             return Object.assign({
                 kind: 'bomb',
+                sprite: 'bomb',
                 glyph: '*',
                 rarity: 'common',
                 color: 'red',
@@ -454,6 +459,7 @@ Game.Items = (function() {
                 kind: 'gold',
                 spawns: false,   // dropped as loot, with its amount
                 name: 'Gold Coins',
+                sprite: 'goldCoin',
                 glyph: '$',
                 color: 'gold',
                 rarity: 'common',
@@ -596,7 +602,8 @@ Game.Items = (function() {
         const eid = Game.ECS.createEntity();
         Game.ECS.addComponent(eid, 'position', {x: x, y: y});
         Game.ECS.addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
-        Game.ECS.addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite});
+        Game.ECS.addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite,
+            tint: data.tint ? data.color : undefined});
         Game.ECS.addComponent(eid, 'blocker', {passable: true});
         const glow = RARITY_GLOW[data.rarity];
         if (glow) Game.ECS.addComponent(eid, 'glow', {color: data.color, ...glow, phase: Math.random() * Math.PI * 2});

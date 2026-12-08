@@ -47,6 +47,7 @@ const {
     testCombatDamageEvent,
     testItemCreation,
     testItemTaxonomy,
+    testItemSpritesExist,
     testSpawnTableFromCatalog,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
@@ -125,6 +126,7 @@ testFallFoliage();
 testCombatDamageEvent();
 testItemCreation();
 testItemTaxonomy();
+testItemSpritesExist();
 testSpawnTableFromCatalog();
 testNewItemEffects();
 testEffectsAddUpAndWearOff();

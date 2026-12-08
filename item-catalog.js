@@ -316,6 +316,7 @@
             kind: 'gear',
             spawns: false,
             name: 'Tackle Box',
+            sprite: 'tackleBox',
             glyph: '=',
             color: 'green',
             rarity: 'common',
@@ -346,6 +347,7 @@
             kind: 'gear',
             spawns: false,
             name: 'Tinderbox',
+            sprite: 'tinderbox',
             glyph: '*',
             color: 'orange',
             rarity: 'common',
@@ -375,23 +377,23 @@
         // Lures go straight into the tackle box when picked up. Spinners and
         // jigs come in the starter box, so only the others turn up in the dungeons.
         'lureSpoon': {
-            kind: 'lure', lure: 'spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
+            kind: 'lure', lure: 'spoon', sprite: 'lure.spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
             desc: 'A wobbling metal spoon. Pike, lake trout and salmon love it.'
         },
         'lureCrankbait': {
-            kind: 'lure', lure: 'crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
+            kind: 'lure', lure: 'crankbait', sprite: 'lure.crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
             desc: 'A diving plug that wiggles like a baitfish.'
         },
         'lureTopwater': {
-            kind: 'lure', lure: 'topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
+            kind: 'lure', lure: 'topwater', sprite: 'lure.topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
             desc: 'A surface lure for calm, warm evenings.'
         },
         'lureSpinner': {
-            kind: 'lure', lure: 'spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare', spawns: false,
+            kind: 'lure', lure: 'spinner', sprite: 'lure.spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare', spawns: false,
             desc: 'A flashing inline spinner.'
         },
         'lureJig': {
-            kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
+            kind: 'lure', lure: 'jig', sprite: 'lure.jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
             desc: 'A weighted jig head.'
         },
 
@@ -399,6 +401,7 @@
         'ration': {
             kind: 'food',
             name: 'Trail Ration',
+            sprite: 'trailRation',
             glyph: '%',
             color: 'brown',
             rarity: 'common',

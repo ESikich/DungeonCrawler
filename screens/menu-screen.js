@@ -371,7 +371,7 @@
         ctx.lineWidth = selected ? 2 : 1;
         ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
         if (item) {
-            const image = Game.Draw.sprite(item.sprite);
+            const image = Game.Draw.itemSprite(item);
             if (image) {
                 ctx.save();
                 ctx.imageSmoothingEnabled = false;
@@ -384,7 +384,6 @@
                 text(item.glyph || '?', x + size / 2, y + size / 2 + 1, item.color || '#fff', Math.round(size * 0.55), 'center');
                 ctx.restore();
             }
-            if (item.raw === false) text('cooked', x + size / 2, y + size - 13, '#fb7', 10, 'center');
         } else if (label) {
             ctx.save();
             ctx.textBaseline = 'middle';
@@ -473,9 +472,25 @@
             ctx.strokeStyle = used ? '#ffe066' : cell.n ? '#667' : '#3a3a55';
             ctx.lineWidth = used ? 2 : 1;
             ctx.strokeRect(cx + 0.5, top + 0.5, size - 1, size - 1);
+            // Its icon (faded when there are none left), and how many in the corner.
+            const icon = Game.Draw.sprite('lure.' + cell.id);
             ctx.save();
-            ctx.textBaseline = 'middle';
-            text(String(cell.n), cx + size / 2, top + size / 2 + 1, cell.n ? (cell.group === 'bait' ? '#cfa' : '#adf') : '#556', 20, 'center');
+            if (icon) {
+                ctx.imageSmoothingEnabled = false;
+                ctx.globalAlpha = cell.n ? 1 : 0.3;
+                ctx.drawImage(icon, cx + 2, top + 2, size - 4, size - 4);
+                ctx.globalAlpha = 1;
+                ctx.textBaseline = 'bottom';
+                ctx.font = font(15);
+                ctx.textAlign = 'right';
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+                ctx.strokeText(String(cell.n), cx + size - 3, top + size - 1);
+                text(String(cell.n), cx + size - 3, top + size - 1, cell.n ? '#fff' : '#778', 15, 'right');
+            } else {
+                ctx.textBaseline = 'middle';
+                text(String(cell.n), cx + size / 2, top + size / 2 + 1, cell.n ? (cell.group === 'bait' ? '#cfa' : '#adf') : '#556', 20, 'center');
+            }
             ctx.restore();
             const short = cell.name.replace('Topwater plugs', 'Topwater').replace('Crankbaits', 'Cranks');
             text(short, cx + size / 2, top + size + 5, cell.n ? '#aab' : '#556', 11, 'center');

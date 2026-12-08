@@ -577,8 +577,39 @@
 
     // A fish just landed: the field guide page for the first of its kind,
     // then the choice to keep it or let it go.
+    // The box around an image's opaque pixels, worked out once per image:
+    // the fish art has room around it, and only the fish is wanted.
+    const artBounds = new WeakMap();
+    function opaqueBounds(image) {
+        if (artBounds.has(image)) return artBounds.get(image);
+        const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d');
+        g.drawImage(image, 0, 0);
+        const data = g.getImageData(0, 0, w, h).data;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (data[(y * w + x) * 4 + 3] === 0) continue;
+                x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+                x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+            }
+        }
+        const box = x1 < 0 ? {x: 0, y: 0, w, h} : {x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1};
+        artBounds.set(image, box);
+        return box;
+    }
+
+    const CATCH_ART_SCALE = 2;   // the 64×64 fish, drawn at twice its size
+
     function renderCatchOverlay(card) {
         ctx.save();
+        // The fish (assets/sprites/fishLarge), in a band across the top of the panel.
+        const art = card.species ? Game.Draw.sprite('fishLarge.' + card.species) : null;
+        const artBox = art ? opaqueBounds(art) : null;
+        const band = artBox ? artBox.h * CATCH_ART_SCALE + 24 : 0;
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         const lineHeight = 22;
@@ -588,7 +619,7 @@
             : card.lines.length;
         const panelWidth = guide ? 680 : 560;
         const meterHeight = !guide && card.meter ? 104 : 0;
-        const panelHeight = Math.round(140 + bodyLines * lineHeight + (guide ? 0 : 60) + meterHeight);
+        const panelHeight = Math.round(140 + bodyLines * lineHeight + (guide ? 0 : 60) + meterHeight + band);
         const panelX = Math.round((canvas.width - panelWidth) / 2);
         const panelY = Math.round((canvas.height - panelHeight) / 2);
         ctx.fillStyle = 'rgba(15,30,45,0.97)';
@@ -596,14 +627,21 @@
         ctx.strokeStyle = '#7bf';
         ctx.lineWidth = 2;
         ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        if (artBox) {
+            const w = artBox.w * CATCH_ART_SCALE, h = artBox.h * CATCH_ART_SCALE;
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(art, artBox.x, artBox.y, artBox.w, artBox.h, Math.round(canvas.width / 2 - w / 2), panelY + 18, w, h);
+            ctx.restore();
+        }
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.font = Game.font(28);
         ctx.fillStyle = 'yellow';
-        ctx.fillText(card.title, panelX + 24, panelY + 40);
+        ctx.fillText(card.title, panelX + 24, panelY + band + 40);
 
         ctx.font = Game.font(18);
-        let y = panelY + 88;
+        let y = panelY + band + 88;
         if (guide) {
             for (const sec of card.sections) {
                 if (sec.heading) {

@@ -52,10 +52,14 @@
             }
         },
 
-        /** A loaded sprite image by name (see Game.Renderer.init), or null while loading or missing. */
-        sprite(name) {
-            const image = name && Game.Renderer ? Game.Renderer.sprite(name) : null;
-            return image && image.complete && image.naturalWidth > 0 ? image : null;
+        /** A loaded sprite by name (see Game.Renderer.init), tinted `tint` if given; null while loading or missing. */
+        sprite(name, tint) {
+            return name && Game.Renderer ? Game.Renderer.sprite(name, tint) : null;
+        },
+
+        /** The sprite for `item` in the pack or a slot: its own, tinted with its colour if it's a grey one. */
+        itemSprite(item) {
+            return item ? this.sprite(item.sprite, item.tint ? item.color : null) : null;
         },
 
         /** Top-left of the play area's grid in pixels (forest chunks are centred). */

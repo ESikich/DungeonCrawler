@@ -91,6 +91,8 @@ Object.assign(Game.Fishing, (function() {
         const share = Math.min(1, SERVING_LB / item.lb);
         item.heal = Math.max(1, Math.round(item.hp * share));
         const kind = (BY_ID[item.species] || {name: 'Fish'}).name;
+        // Raw, the fish they came from (assets/sprites/fish); cooked, a fillet off the fire.
+        item.sprite = item.raw ? 'fish.' + item.species : 'cookedFishFillet';
         const serving = ' Eat a serving (' + weightText(Math.min(SERVING_LB, item.lb)) + ') to fill up and heal ' + item.heal + ' HP';
         if (item.raw) {
             item.name = kind + ' fillets (' + weightText(item.lb) + ')';
@@ -538,6 +540,7 @@ Object.assign(Game.Fishing, (function() {
             const guide = GUIDE[sp.id] || {};
             const rules = Game.FishingRules.describe(sp.id, Game.Astro.date(Game.Clock.day()));
             return {
+                species: sp.id,
                 title: 'New fish: ' + sp.name + '!',
                 sections: [
                     {heading: null, lines: wrapText(sp.desc, 56)},
@@ -559,7 +562,7 @@ Object.assign(Game.Fishing, (function() {
             lines.push('On your stringer: ' + held.length + ' (' + stringerMinutes(held) + ' min to clean).');
         }
         if (c.mustRelease) lines.push('', ...wrapText(c.mustRelease, 44));
-        return {title: 'You caught a ' + sp.name + '!', lines, canKeep: !c.mustRelease, choice: c.choice, meter: sizeMeter(sp, c.size.inches),
+        return {species: sp.id, title: 'You caught a ' + sp.name + '!', lines, canKeep: !c.mustRelease, choice: c.choice, meter: sizeMeter(sp, c.size.inches),
             cleanMinutes: cleanMinutes(sp, c.size), stringerMinutes: stringerMinutes(held)};
     }
 

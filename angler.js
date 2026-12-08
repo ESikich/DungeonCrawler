@@ -574,13 +574,13 @@ Game.Angler = (function() {
 
 // His coffee: drink it to feel less tired.
 Game.Items.register('thermos', {
-    kind: 'food', spawns: false, name: 'Thermos of Coffee', glyph: '!', color: 'brown', rarity: 'common',
+    kind: 'food', spawns: false, name: 'Thermos of Coffee', sprite: 'thermosOfCoffee', glyph: '!', color: 'brown', rarity: 'common',
     desc: 'Hot black coffee from Old Nils. Takes the edge off being tired.', effect: 'coffee'
 });
 
 // His sandwich: eat it to fill up (see the 'food' effect in Game.Hunger).
 Game.Items.register('sandwich', {
-    kind: 'food', spawns: false, name: 'Sandwich', glyph: '%', color: 'yellow', rarity: 'common',
+    kind: 'food', spawns: false, name: 'Sandwich', sprite: 'sandwich', glyph: '%', color: 'yellow', rarity: 'common',
     desc: 'Ham and cheese on rye, from Old Nils\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
 });
 

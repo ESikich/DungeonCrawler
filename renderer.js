@@ -46,6 +46,38 @@ Game.Renderer = (function() {
         tileImages[name] = image;
     }
 
+    // Fish (32×32 for the pack, 64×64 for the catch screen) by species id,
+    // and bait and lures by their Game.Tackle id: loaded as 'fish.bluegill',
+    // 'fishLarge.bluegill', 'lure.worm'.
+    const FISH_ART = ['bluegill', 'pumpkinseed', 'largemouth', 'bullhead', 'perch', 'crappie', 'pike', 'muskie', 'walleye',
+        'smallmouth', 'rockbass', 'cisco', 'burbot', 'laketrout', 'coho', 'chinook', 'sturgeon', 'carp', 'sucker'];
+    const LURE_ART = ['worm', 'leech', 'minnow', 'jig', 'spinner', 'spoon', 'crankbait', 'topwater'];
+    // Items drawn from one grey sprite, tinted with the item's own colour
+    // (an item's `tint`): potions, elixirs, scrolls and relics.
+    const ITEM_ART = ['tackleBox', 'tinderbox', 'waders', 'sandwich', 'thermosOfCoffee', 'trailRation', 'cookedFishFillet',
+        'potionBottle', 'elixirFlask', 'scroll', 'relic', 'bomb', 'goldCoin'];
+
+    // Tinted copies of grey sprites, made once each: by name and colour.
+    const tinted = {};
+    function tintedImage(name, image, color) {
+        const key = name + '|' + color;
+        if (tinted[key]) return tinted[key];
+        const c = document.createElement('canvas');
+        c.width = image.naturalWidth;
+        c.height = image.naturalHeight;
+        const g = c.getContext('2d');
+        g.drawImage(image, 0, 0);
+        // 'color' keeps the sprite's light and shade and takes the colour's
+        // hue (so white, grey or silver items stay grey); then cut back to its shape.
+        g.globalCompositeOperation = 'color';
+        g.fillStyle = color;
+        g.fillRect(0, 0, c.width, c.height);
+        g.globalCompositeOperation = 'destination-in';
+        g.drawImage(image, 0, 0);
+        tinted[key] = c;
+        return c;
+    }
+
     function renderTileImage(tile, x, y) {
         const image = tileImages[tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
@@ -177,9 +209,10 @@ Game.Renderer = (function() {
             seconds = animationSeconds();
         }
         const mirror = desc.facing === -1 && (heading === 'side' || image === tileImages[desc.sprite]);
+        if (desc.tint) image = tintedImage(desc.sprite, image, desc.tint);
         const T = Game.config.TILE_SIZE;
-        const h = image.naturalHeight;
-        const frames = Math.max(1, Math.round(image.naturalWidth / h));
+        const h = image.naturalHeight || image.height;
+        const frames = Math.max(1, Math.round((image.naturalWidth || image.width) / h));
         const frame = (Math.floor(seconds * fps) + phase) % frames;
 
         ctx.save();
@@ -261,6 +294,12 @@ Game.Renderer = (function() {
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
+            for (const name of ITEM_ART) loadTileImage(name, 'assets/sprites/items/' + name + '.png');
+            for (const id of FISH_ART) {
+                loadTileImage('fish.' + id, 'assets/sprites/fish/' + id + '.png');
+                loadTileImage('fishLarge.' + id, 'assets/sprites/fishLarge/' + id + '.png');
+            }
+            for (const id of LURE_ART) loadTileImage('lure.' + id, 'assets/sprites/lures/' + id + '.png');
             
             return true;
         },
@@ -387,9 +426,11 @@ Game.Renderer = (function() {
             ctx.restore();
         },
 
-        // For the screens (see Game.Draw).
-        sprite(name) {
-            return tileImages[name] || null;
+        // For the screens (see Game.Draw): the sprite called `name` once
+        // loaded, tinted `tint` (a colour) if given; or null.
+        sprite(name, tint) {
+            const image = imageReady(name);
+            return image && tint ? tintedImage(name, image, tint) : image;
         },
 
         gridOrigin(grid) {

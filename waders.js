@@ -78,7 +78,7 @@ Game.Waders = (function() {
 })();
 
 Game.Items.register('waders', {
-    kind: 'gear', slot: 'legs', spawns: false, name: 'Waders', glyph: 'W', color: 'rgb(96, 120, 60)', rarity: 'common',
+    kind: 'gear', slot: 'legs', spawns: false, name: 'Waders', sprite: 'waders', glyph: 'W', color: 'rgb(96, 120, 60)', rarity: 'common',
     desc: 'Rubber chest waders. Wear them to walk in the water and stay dry. Heavy going, though.',
     effect: 'waders', reusable: true,
     notice: {

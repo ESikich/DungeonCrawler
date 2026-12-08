@@ -1,5 +1,7 @@
 // Items, combat and monsters, and camping on the bedroll.
 const {run, assert} = require('./harness');
+const fs = require('fs');
+const path = require('path');
 
 function testCombatDamageEvent() {
     const result = run(`
@@ -543,7 +545,34 @@ function testEffectsAddUpAndWearOff() {
     assert(result.regen === 6 && result.allGone, 'regen should heal each turn and every effect should wear off: ' + result.regen);
 }
 
+// Every sprite an item names is a file in assets/sprites ('lure.x' in
+// lures/, the rest in items/), and every fish has its pack and
+// catch-screen art (fish/, fishLarge/), loaded by the renderer.
+function testItemSpritesExist() {
+    const result = run(`JSON.stringify({
+        sprites: Object.values(Game.Items.registry).map(d => d.sprite).filter(Boolean),
+        species: Game.Fishing.SPECIES.map(s => s.id)
+    })`);
+    const {sprites, species} = JSON.parse(result);
+    const root = path.join(__dirname, '..', 'assets', 'sprites');
+    const fileFor = name => name.startsWith('lure.') ? path.join('lures', name.slice(5) + '.png') : path.join('items', name + '.png');
+    const missing = sprites.map(fileFor).concat(cookedAndFish(species)).filter(f => !fs.existsSync(path.join(root, f)));
+    assert(missing.length === 0, 'item and fish sprites should all exist; missing: ' + missing.join(', '));
+    const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer.js'), 'utf8');
+    const unloaded = species.filter(id => !renderer.includes("'" + id + "'"));
+    assert(unloaded.length === 0, 'the renderer should load art for every fish (FISH_ART); missing: ' + unloaded.join(', '));
+}
+
+function cookedAndFish(species) {
+    const files = [path.join('items', 'cookedFishFillet.png')];
+    for (const id of species) {
+        files.push(path.join('fish', id + '.png'), path.join('fishLarge', id + '.png'));
+    }
+    return files;
+}
+
 module.exports = {
+    testItemSpritesExist,
     testSpawnTableFromCatalog,
     testCombatDamageEvent,
     testItemCreation,
