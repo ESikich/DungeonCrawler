@@ -185,21 +185,47 @@ Game.Tackle = (function() {
         return 0.02 + 0.08 * rock + 0.10 * weeds;
     }
 
-    /** Use up the live bait on `rig` (a fish took it, or it snagged). */
+    /**
+     * Use up the live bait on `rig` (a fish took it, or it snagged).
+     * Returns a note of what's left, to end the message with ('' for a lure
+     * alone), so running out never comes as a surprise.
+     */
     function spendBait(rig) {
-        if (rig && rig.bait) state().bait[rig.bait] = Math.max(0, (state().bait[rig.bait] || 0) - 1);
+        if (!rig || !rig.bait) return '';
+        const s = state();
+        const left = s.bait[rig.bait] = Math.max(0, (s.bait[rig.bait] || 0) - 1);
+        return baitLeftNote(rig.bait, left);
+    }
+
+    /**
+     * For a fish that got away with the bait, after spendBait: e.g.
+     * ' It took your worm (4 left).', ' It took your worm: only 1 left!',
+     * ' It took your last worm!'
+     */
+    function baitTakenNote(id) {
+        const one = BAIT[id].one, left = state().bait[id] || 0;
+        if (left === 0) return ' It took your last ' + one + '!';
+        return left <= 2 ? ' It took your ' + one + ': only ' + left + ' left!' : ' It took your ' + one + ' (' + left + ' left).';
+    }
+
+    /** E.g. ' (4 worms left)', ' Only 1 worm left!', ' That was your last worm!' */
+    function baitLeftNote(id, left) {
+        const b = BAIT[id];
+        if (left === 0) return ' That was your last ' + b.one + '!';
+        const words = left + ' ' + (left === 1 ? b.one : b.name.toLowerCase()) + ' left';
+        return left <= 2 ? ' Only ' + words + '!' : ' (' + words + ')';
     }
 
     /** A snag with `rig`: maybe it comes free; else the lure (and bait) is lost. Returns the message. */
     function snag(rig, h, rng = Math.random) {
         const where = h.layers.includes('rock') ? 'the rocks' : h.layers.some(k => k !== 'open') ? 'the weeds' : 'something on the bottom';
         if (rng() < 0.3) return 'Snagged on ' + where + '... you work it free.';
-        spendBait(rig);
+        const note = spendBait(rig);
         if (rig.lure) {
             state().lures[rig.lure] = Math.max(0, state().lures[rig.lure] - 1);
-            return 'Snagged on ' + where + '! The line breaks and your ' + LURES[rig.lure].one + ' is gone.';
+            return 'Snagged on ' + where + '! The line breaks and your ' + LURES[rig.lure].one + ' is gone.' + note;
         }
-        return 'Snagged on ' + where + '! You break off the hook' + (rig.bait ? ' and ' + BAIT[rig.bait].one : '') + '.';
+        return 'Snagged on ' + where + '! You break off the hook' + (rig.bait ? ' and ' + BAIT[rig.bait].one : '') + '.' + note;
     }
 
     /** For the field guide: what species `id` takes best, e.g. 'minnows, leeches and jigs'. */
@@ -415,7 +441,7 @@ Game.Tackle = (function() {
 
     return {
         BAIT, LURES, RIGS, RIG, LIKES, GATHER, GATHER_MINUTES_PER_SECOND,
-        state, fresh, owned, current, usable, factor, snagChance, spendBait, snag, bestFor,
+        state, fresh, owned, current, usable, factor, snagChance, spendBait, baitTakenNote, snag, bestFor,
         gatherOptions, startGather, updateGather, finishGather, rows, card, choose, moveRow, addLure
     };
 })();

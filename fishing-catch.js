@@ -193,9 +193,12 @@ Object.assign(Game.Fishing, (function() {
         return {ok: true, waited: plan.snagAt, bite: false, snag: true};
     }
 
-    /** A fish took the bait: live bait is gone whether it's hooked or not. */
+    /**
+     * A fish took the bait: live bait is gone whether it's hooked or not.
+     * What's left is told at the end of the bite's message (plan.baitNote).
+     */
     function biteTakesBait(plan) {
-        if (plan.rig) Game.Tackle.spendBait(plan.rig);
+        plan.baitNote = plan.rig ? Game.Tackle.spendBait(plan.rig) : '';
     }
 
     /** A cast that waited MAX_WAIT minutes for nothing (the clock already ran). */
@@ -215,7 +218,7 @@ Object.assign(Game.Fishing, (function() {
         Game.Clock.advance(LOST_MINUTES);
         const when = 'After ' + plan.wait + ' minute' + (plan.wait === 1 ? '' : 's') + ', a bite! ';
         const text = how || (bignessOf(sp, size) > 0.6 ? 'Something big pulls hard... and it gets away.' : 'It shakes the hook and gets away.');
-        addMessage(when + text);
+        addMessage(when + text + (plan.rig && plan.rig.bait ? Game.Tackle.baitTakenNote(plan.rig.bait) : ''));
         return {ok: true, waited: plan.wait, bite: true, species: sp.id, size, caught: false};
     }
 
@@ -233,7 +236,7 @@ Object.assign(Game.Fishing, (function() {
         const record = logCatch(sp, size);
         const when = 'After ' + plan.wait + ' minute' + (plan.wait === 1 ? '' : 's') + ', a bite! ';
         addMessage(when + 'You land a ' + sp.name + ': ' + size.inches + ' in, ' + weightText(size.lb) + '.'
-            + (record.best ? ' A new personal best!' : ''));
+            + (record.best ? ' A new personal best!' : '') + (plan.baitNote || ''));
         // Keep it or let it go: the player decides (see decide). The rules
         // (season, size, today's limit) and room in the bag (for the fillets
         // of everything on the stringer) can rule out keeping.

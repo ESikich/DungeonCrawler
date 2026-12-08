@@ -709,8 +709,18 @@ function testTackle() {
             const before = T.state().bait.worm;
             // (wait, snag check, species, size x4, landed)
             const r1 = F.cast(water.x, water.y, seq([0.999, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]), T.current());
+            const biteMsg = Game.world.messages.map(m => m.text).filter(t => /a bite!/.test(t)).pop() || '';
             if (r1.catch) F.decide(r1.catch, false);
-            out.baitSpent = {bite: r1.bite, before, after: T.state().bait.worm};
+            out.baitSpent = {bite: r1.bite, before, after: T.state().bait.worm, msg: biteMsg};
+            // Missing the hook set in real time: the message says the bait went with it.
+            T.state().bait.worm = 5;
+            const miss = F.startCast(water.x, water.y, seq([0.999, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5]), T.current());
+            for (let i = 0; i < 400 && miss.phase === 'wait'; i++) F.updateFishing(miss, 0.05);
+            miss.hook.pos = miss.hook.start > 0.05 ? 0 : 1;
+            F.setHook(miss);
+            out.missMsg = (Game.world.messages[Game.world.messages.length - 1] || {}).text || '';
+            T.state().bait.worm = 1;
+            out.lastNote = T.spendBait(T.current());
             T.state().bait.worm = 0;
             const r2 = F.cast(water.x, water.y, seq([0.5]), T.current());
             out.outOfBait = {ok: r2.ok, reason: r2.reason};
@@ -756,6 +766,9 @@ function testTackle() {
     assert(r.iceCast === 0 && !r.iceUsable && r.iceJig, 'no casting lures through the ice, but jigging works');
     assert(r.noBoxRig === null && r.boxRig === 'bobber-worm', 'without a tackle box it is a bare hook; with one, the starter rig');
     assert(r.baitSpent.bite && r.baitSpent.after === r.baitSpent.before - 1, 'a bite should use up a worm: ' + JSON.stringify(r.baitSpent));
+    assert(/Only 1 worm left!/.test(r.baitSpent.msg), 'the bite should tell how much bait is left: ' + r.baitSpent.msg);
+    assert(/spits the hook\. It took your worm \(4 left\)\./.test(r.missMsg), 'a missed hook set should say the worm is gone: ' + r.missMsg);
+    assert(/last worm/.test(r.lastNote), 'spending the last worm should say so: ' + r.lastNote);
     assert(!r.outOfBait.ok && r.outOfBait.reason === 'rig', 'with no worms left, the rig should not cast');
     assert(r.snag.snag && r.snag.spinners === 0, 'a snag that does not come free should lose the spinner: ' + JSON.stringify(r.snag));
     assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));
