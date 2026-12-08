@@ -110,7 +110,8 @@ body::before {
   border-radius: 8px;
   overflow: hidden;
   z-index: 1;
-  filter: blur(1px) brightness(1.2) contrast(1.0) saturate(1.3);
+  /* The blur is in the CRT shader (crt-shader.js), before its scanlines. */
+  filter: brightness(1.2) contrast(1.0) saturate(1.3);
   transform-origin: center center;
 }
 
@@ -175,11 +176,7 @@ canvas {
   image-rendering: -webkit-crisp-edges;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  filter: contrast(1.0) brightness(1.2) saturate(1.3);
   transform-origin: center center;
-}
-
-canvas:not(.shaking) {
   animation: crtFlicker 1.2s ease-in-out infinite alternate;
 }
 
@@ -200,6 +197,7 @@ canvas:not(.shaking) {
   transform: scale(1.018);
   border-radius: 5% / 7%;
   overflow: hidden;
+  filter: blur(1px);   /* no WebGL, so no shader to soften the picture */
 }
 
 #crtShaderCanvas {

@@ -19,6 +19,7 @@ class CRTShader {
       curvature: true,
       glow: true,
       noise: true,
+      blur: 1.0,          // softening, in CSS pixels as shown (what CSS blur(1px) used to do)
       brightness: 1.3,
       contrast: 1.0,
       saturation: 1.3
@@ -55,6 +56,25 @@ class CRTShader {
       uniform float uBrightness;
       uniform float uContrast;
       uniform float uSaturation;
+      uniform vec2 uTexel;     // one source pixel, in texture coordinates
+      uniform float uBlur;     // Gaussian sigma in source pixels (0 = sharp)
+
+      // The game picture softened like a CRT's beam: a 5x5 Gaussian around uv.
+      vec4 softened(vec2 uv) {
+        if (uBlur <= 0.0) return texture2D(uSampler, uv);
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        float k = -0.5 / (uBlur * uBlur);
+        for (int y = -2; y <= 2; y++) {
+          for (int x = -2; x <= 2; x++) {
+            vec2 d = vec2(float(x), float(y));
+            float w = exp(dot(d, d) * k);
+            sum += texture2D(uSampler, uv + d * uTexel) * w;
+            total += w;
+          }
+        }
+        return sum / total;
+      }
 
       vec2 curve(vec2 uv) {
         if (!uCurvature) return uv;
@@ -72,7 +92,9 @@ class CRTShader {
       void main() {
         vec2 uv = curve(vTextureCoord);
 
-        vec4 color = texture2D(uSampler, uv);
+        // Softened first, so the scanlines and noise below stay crisp.
+        vec4 base = softened(uv);
+        vec4 color = base;
 
         // brightness/contrast
         color.rgb = ((color.rgb - 0.5) * uContrast + 0.5) * uBrightness;
@@ -87,10 +109,9 @@ class CRTShader {
           color.rgb -= scanline;
         }
 
-        // glow (simple additive blur tap)
+        // glow: a little of the softened picture added back
         if (uGlow) {
-          vec4 glow = texture2D(uSampler, uv);
-          color.rgb += glow.rgb * 0.1;
+          color.rgb += base.rgb * 0.1;
         }
 
         // noise
@@ -131,6 +152,8 @@ class CRTShader {
         uBrightness: this.gl.getUniformLocation(this.shaderProgram, 'uBrightness'),
         uContrast: this.gl.getUniformLocation(this.shaderProgram, 'uContrast'),
         uSaturation: this.gl.getUniformLocation(this.shaderProgram, 'uSaturation'),
+        uTexel: this.gl.getUniformLocation(this.shaderProgram, 'uTexel'),
+        uBlur: this.gl.getUniformLocation(this.shaderProgram, 'uBlur'),
       },
     };
   }
@@ -223,6 +246,10 @@ class CRTShader {
     this.gl.uniform1f(this.programInfo.uniformLocations.uBrightness, this.settings.brightness);
     this.gl.uniform1f(this.programInfo.uniformLocations.uContrast, this.settings.contrast);
     this.gl.uniform1f(this.programInfo.uniformLocations.uSaturation, this.settings.saturation);
+    this.gl.uniform2f(this.programInfo.uniformLocations.uTexel, 1 / sourceCanvas.width, 1 / sourceCanvas.height);
+    // The blur is set in CSS pixels on screen; turn that into source pixels.
+    const shown = this.canvas.clientWidth || sourceCanvas.width;
+    this.gl.uniform1f(this.programInfo.uniformLocations.uBlur, this.settings.blur * sourceCanvas.width / shown);
 
     // Texture binding
     this.gl.activeTexture(this.gl.TEXTURE0);
@@ -270,14 +297,6 @@ window.addEventListener('load', function () {
 
   if (useWebGL && crtShader) {
     shaderCanvas.style.display = 'block';
-
-    // minor base-canvas polish for text/tiles
-    gameCanvas.style.filter = `
-      contrast(1.0)
-      brightness(1.2)
-      saturate(1.3)
-      blur(1.0px)
-    `;
 
     (function renderCRT() {
       if (typeof Game !== 'undefined' && Game.state) {

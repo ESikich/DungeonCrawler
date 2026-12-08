@@ -340,7 +340,8 @@
             effect: 'tackle',
             reusable: true
         },
-        // Sold by Old Gus (see Game.Angler): for a campfire, to cook the catch on (see Game.Campfire).
+        // Sold by Old Gus (see Game.Angler), and one lies on the first dungeon floor the player
+        // reaches (see Game.Dungeons): for a campfire, to cook the catch on (see Game.Campfire).
         'tinderbox': {
             kind: 'gear',
             spawns: false,

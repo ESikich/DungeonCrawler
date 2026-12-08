@@ -295,6 +295,16 @@ Game.Campfire = (function() {
         }
     }
 
+    /**
+     * How bright the fire `f`'s glow is at `seconds` (animation time): a slow,
+     * uneven breathing between about 0.8 and 1 (a few seconds a swell),
+     * each fire at its own pace, for the light it throws (see Game.Draw.softGlow).
+     */
+    function glowPulse(f, seconds) {
+        const phase = f.x * 1.7 + f.y * 2.3;
+        return 0.9 + 0.07 * Math.sin(seconds * 1.9 + phase) + 0.03 * Math.sin(seconds * 3.1 + phase * 1.3);
+    }
+
     /** Whether the fire `f` has burned low (nearly out). */
     function burningLow(f) {
         return minutesLeft(f) < LOW_MINUTES;
@@ -310,6 +320,7 @@ Game.Campfire = (function() {
         besidePlayer,
         minutesLeft,
         burningLow,
+        glowPulse,
         place,
         useTinderbox,
         whyNotHere,

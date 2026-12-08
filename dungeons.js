@@ -92,6 +92,36 @@ Game.Dungeons = (function() {
         if (!downStairs() && p) Game.DungeonGen.placeStairsFarthestFrom({grid}, p.x, p.y);
     }
 
+    /**
+     * The first dungeon floor of the game gets a tinderbox (Game.Campfire),
+     * once: on open floor in a room other than the one the player arrives in
+     * when there is one, not under the player or anything else. Not if they
+     * already carry one (bought from Old Gus). Returns where it went, or null.
+     */
+    function leaveFirstTinderbox(level, px, py) {
+        if (Game.state.firstTinderboxLeft) return null;
+        Game.state.firstTinderboxLeft = true;
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        if (inv && inv.items.some(it => it.effect === 'fire')) return null;
+        const open = (x, y) => inBounds(x, y) && level.grid[y][x].kind === 'floor' && !(x === px && y === py)
+            && !Game.ECS.getEntitiesAt(x, y).length;
+        const spotsIn = r => {
+            const spots = [];
+            for (let y = r.y; y < r.y + r.height; y++) {
+                for (let x = r.x; x < r.x + r.width; x++) if (open(x, y)) spots.push({x, y});
+            }
+            return spots;
+        };
+        const arrival = level.rooms.find(r => px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height);
+        const others = level.rooms.filter(r => r !== arrival).map(spotsIn).filter(s => s.length);
+        const choices = others.length ? others : level.rooms.map(spotsIn).filter(s => s.length);
+        if (!choices.length) return null;
+        const spots = choices[Math.floor(Math.random() * choices.length)];
+        const spot = spots[Math.floor(Math.random() * spots.length)];
+        Game.Items.create('tinderbox', spot.x, spot.y);
+        return spot;
+    }
+
     // Keep the place the player is leaving, for a floor or the overworld:
     // the monsters there get no free hit on arrival.
     function leavePlace() {
@@ -125,6 +155,7 @@ Game.Dungeons = (function() {
         Game.Places.show(key);
         Game.Monsters.spawnAvoiding(p.x, p.y, level);
         Game.Items.spawnAvoiding(p.x, p.y, level);
+        leaveFirstTinderbox(level, p.x, p.y);
     }
 
     /**
@@ -153,6 +184,7 @@ Game.Dungeons = (function() {
     return {
         active,
         remember,
+        leaveFirstTinderbox,
         canDescend,
         downStairs,
         entranceHere,

@@ -2,7 +2,7 @@
 
 All game art lives here, in two places:
 
-- **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, `items/`, `npcs/`, and so on). Files are 32×32 PNGs named after the tile, monster or character they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path. `portraits/` is the exception: 128×128 pictures of characters for their dialogs, named like their sprite (`portraits/angler.png` goes with `npcs/angler.png`, Old Gus).
+- **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, `items/`, `npcs/`, and so on). Files are 32×32 PNGs named after the tile, monster or character they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path. `portraits/` is the exception: 128×128 pictures of characters for their dialogs, named like their sprite (`portraits/angler.png` goes with `npcs/angler.png`, Old Gus). Animated sprites are strips of 32×32 frames side by side: `items/campfire.png` is 8 frames (256×32), played by `renderCampfires` in `renderer.js`.
 - **`source/`** holds art the game does not load: inputs to build scripts, and palettes or reference sheets that code was matched against. It is sorted by topic (`foliage/`), and names are camelCase too.
 
 Rules:

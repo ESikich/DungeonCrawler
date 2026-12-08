@@ -65,7 +65,7 @@ Eating takes it off. You can't eat below 5.
 
 ## Campfires
 
-Fires are built with a **tinderbox**, which you buy from Old Gus for 10 gold (`campfire.js`). Until then your fish are eaten raw. Use it outdoors with a tree within 4 steps to build a fire on open grass or sand beside you: pick the square with the arrow keys (the open ones are shaded) and press Enter. It takes 15 minutes, and it won't light in rain or snow.
+Fires are built with a **tinderbox** (`campfire.js`). One lies somewhere on the first dungeon floor you go down to, and Old Gus sells them for 10 gold. Until then your fish are eaten raw. Use it outdoors with a tree within 4 steps to build a fire on open grass or sand beside you: pick the square with the arrow keys (the open ones are shaded) and press Enter. It takes 15 minutes, and it won't light in rain or snow.
 
 - A fire burns 2 hours, 3× as fast in rain or snow. Use the tinderbox beside it to add 2 more hours (5 minutes, at most 4 hours left).
 - **Cooking:** use a stack of raw fillets while standing next to the fire to cook all of it (5 minutes plus 10 per lb). It joins any cooked stack of the same fish.

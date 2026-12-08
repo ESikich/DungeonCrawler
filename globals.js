@@ -40,6 +40,7 @@ const Game = {
             noticesSeen: {},  // item names whose notice has been shown this game
             sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
             fishingPoleGiven: false, // left on the shore during the first night's sleep
+            firstTinderboxLeft: false, // a tinderbox goes on the first dungeon floor of the game (see Game.Dungeons)
             stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
             tiredness: Game.Tiredness.fresh(), // how worn out the player is (see Game.Tiredness)
             hunger: Game.Hunger.fresh(),       // how hungry the player is (see Game.Hunger)

@@ -62,7 +62,8 @@ const {
     testFishingRules,
     testTiredness,
     testAngler,
-    testHunger
+    testHunger,
+    testFirstDungeonTinderbox
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -132,6 +133,7 @@ testShoreTime();
 testTackle();
 testAngler();
 testHunger();
+testFirstDungeonTinderbox();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
 

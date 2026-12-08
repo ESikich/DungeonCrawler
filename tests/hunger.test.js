@@ -355,4 +355,49 @@ function testHunger() {
     assert(result.boughtSandwich && result.sandwichAte, `Gus's sandwich should take 30 off: ${show}`);
 }
 
-module.exports = {testHunger};
+// The first dungeon floor of the game has a tinderbox on it: once, away
+// from where the player arrives, and not if they already carry one.
+function testFirstDungeonTinderbox() {
+    const result = run(`
+        (function() {
+            const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
+            prog.level = Math.max(prog.level, 2);
+            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            const carried = inv.items.filter(it => it.effect === 'fire');
+            inv.items = inv.items.filter(it => it.effect !== 'fire');
+            const out = {};
+            Game.Dungeons.enter();
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const level = {grid: Game.world.grid, rooms: Game.Places.get(Game.Places.floorKey(-1)).rooms};
+            const boxes = () => Game.ECS.getEntitiesWith(['item']).filter(e => Game.ECS.getComponent(e, 'item').effect === 'fire');
+            for (const e of boxes()) Game.ECS.destroyEntity(e);
+
+            Game.state.firstTinderboxLeft = false;
+            const spot = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y);
+            const found = boxes();
+            const arrival = level.rooms.find(r => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height);
+            out.placed = !!spot && found.length === 1;
+            out.onFloor = !!spot && Game.world.grid[spot.y][spot.x].kind === 'floor' && !(spot.x === p.x && spot.y === p.y);
+            out.awayFromArrival = !!spot && (level.rooms.length < 2 || !arrival
+                || !(spot.x >= arrival.x && spot.x < arrival.x + arrival.width && spot.y >= arrival.y && spot.y < arrival.y + arrival.height));
+            out.once = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y) === null && boxes().length === 1;
+            for (const e of boxes()) Game.ECS.destroyEntity(e);
+
+            Game.state.firstTinderboxLeft = false;
+            inv.items.push(Object.assign(Game.Items.dataFor('tinderbox'), {id: 'tinderbox'}));
+            out.notWhenCarried = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y) === null && boxes().length === 0
+                && Game.state.firstTinderboxLeft === true;
+
+            Game.Dungeons.exit();
+            inv.items = inv.items.filter(it => it.effect !== 'fire').concat(carried);
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.placed && result.onFloor, `the first dungeon floor should get a tinderbox on open floor: ${show}`);
+    assert(result.awayFromArrival, `the tinderbox should be in another room than the one the player arrives in: ${show}`);
+    assert(result.once, `only one tinderbox should ever be left: ${show}`);
+    assert(result.notWhenCarried, `no tinderbox should be left for a player who already has one: ${show}`);
+}
+
+module.exports = {testHunger, testFirstDungeonTinderbox};

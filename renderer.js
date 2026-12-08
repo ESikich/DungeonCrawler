@@ -37,6 +37,9 @@ Game.Renderer = (function() {
         return 'white';
     }
 
+    // How fast the campfire sprite's frames go by.
+    const CAMPFIRE_FPS = 8;
+
     function loadTileImage(name, src) {
         const image = new Image();
         image.src = src;
@@ -204,6 +207,7 @@ Game.Renderer = (function() {
             loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             loadTileImage('fishing_pole', 'assets/sprites/items/fishing_pole.png');
+            loadTileImage('campfire', 'assets/sprites/items/campfire.png');   // a strip of 8 frames (renderCampfires)
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             
@@ -258,8 +262,10 @@ Game.Renderer = (function() {
             ctx.restore();
         },
 
-        // Campfires (Game.Campfire): a ring of stones, crossed logs and
-        // flickering flames, smaller as it burns low.
+        // Campfires (Game.Campfire): the animated sprite (8 frames of 32×32
+        // across, assets/sprites/items/campfire.png), shrunk toward its logs
+        // as it burns low. Each fire starts at its own frame so neighbours
+        // don't flicker in step. Drawn flames stand in until the image loads.
         renderCampfires(world) {
             const fires = Game.Campfire.fires();
             if (!fires.length) return;
@@ -275,14 +281,24 @@ Game.Renderer = (function() {
                 const cx = origin.x + f.x * T + T / 2;
                 const base = origin.y + f.y * T + T * 0.8;
                 if (dark > 0.05) {
-                    const r = T * 2.6 * (Game.Campfire.burningLow(f) ? 0.6 : 1) * (0.95 + 0.05 * Math.sin(seconds * 13 + f.x));
-                    const glow = ctx.createRadialGradient(cx, base - T * 0.2, 0, cx, base - T * 0.2, r);
-                    glow.addColorStop(0, `rgba(255, 150, 60, ${0.35 * dark})`);
-                    glow.addColorStop(1, 'rgba(255, 120, 40, 0)');
+                    // Pulsing slowly with the light in the tint (Game.Campfire.glowPulse).
+                    const pulse = Game.Campfire.glowPulse(f, seconds);
+                    const r = T * 2.6 * (Game.Campfire.burningLow(f) ? 0.6 : 1);
                     ctx.globalCompositeOperation = 'lighter';
-                    ctx.fillStyle = glow;
-                    ctx.fillRect(cx - r, base - T * 0.2 - r, r * 2, r * 2);
+                    Game.Draw.softGlow(ctx, cx, base - T * 0.2, r, 0.7 * dark * pulse, [255, 120, 35], [205, 65, 15]);
                     ctx.globalCompositeOperation = 'source-over';
+                }
+                const sheet = tileImages.campfire;
+                if (sheet && sheet.complete && sheet.naturalWidth) {
+                    const frames = Math.max(1, Math.round(sheet.naturalWidth / sheet.naturalHeight));
+                    const frame = (Math.floor(seconds * CAMPFIRE_FPS) + f.x * 3 + f.y * 5) % frames;
+                    const fw = sheet.naturalWidth / frames;
+                    const s = Game.Campfire.burningLow(f) ? 0.7 : 1;
+                    const left = origin.x + f.x * T + T * (1 - s) / 2;
+                    const top = origin.y + f.y * T + T * (1 - s);
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(sheet, frame * fw, 0, fw, sheet.naturalHeight, left, top, T * s, T * s);
+                    continue;
                 }
                 // Stones
                 ctx.fillStyle = 'rgb(120, 115, 108)';

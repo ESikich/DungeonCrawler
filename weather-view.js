@@ -241,10 +241,10 @@ Game.WeatherView = (function() {
         const origin = gridOrigin(Game.world.grid);
         const seconds = animationSeconds();
         return fires.map(f => {
-            // A lively flicker, and a smaller pool once it burns low.
-            const flicker = 0.9 + 0.06 * Math.sin(seconds * 11 + f.x * 3) + 0.04 * Math.sin(seconds * 27 + f.y * 5);
-            const radius = Game.Campfire.LIGHT_RADIUS * T * (Game.Campfire.burningLow(f) ? 0.6 : 1) * flicker;
-            return {x: origin.x + (f.x + 0.5) * T, y: origin.y + (f.y + 0.6) * T, radius, strength: flicker};
+            // A slow pulse, and a smaller pool once it burns low.
+            const pulse = Game.Campfire.glowPulse(f, seconds);
+            const radius = Game.Campfire.LIGHT_RADIUS * T * (Game.Campfire.burningLow(f) ? 0.6 : 1) * (0.96 + 0.04 * pulse);
+            return {x: origin.x + (f.x + 0.5) * T, y: origin.y + (f.y + 0.6) * T, radius, strength: pulse};
         });
     }
 
@@ -276,12 +276,7 @@ Game.WeatherView = (function() {
         tintCtx.globalCompositeOperation = 'lighter';
         for (const l of lights) {
             const a = Math.min(1, dark * 1.8) * l.strength;
-            const g = tintCtx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.radius);
-            g.addColorStop(0, `rgba(255, 210, 150, ${a})`);
-            g.addColorStop(0.5, `rgba(240, 150, 80, ${a * 0.7})`);
-            g.addColorStop(1, 'rgba(200, 90, 30, 0)');
-            tintCtx.fillStyle = g;
-            tintCtx.fillRect(l.x - l.radius, l.y - l.radius, l.radius * 2, l.radius * 2);
+            Game.Draw.softGlow(tintCtx, l.x, l.y, l.radius, a, [255, 145, 70], [215, 90, 30]);
         }
         ctx.drawImage(tintCanvas, 0, 0);
         ctx.restore();

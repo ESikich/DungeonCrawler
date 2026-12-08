@@ -6,6 +6,26 @@
     const {gridOrigin} = Game.Util;
 
     Game.Draw = {
+        /**
+         * A round glow at (x, y) on ctx, in its current composite mode:
+         * `inner` colour [r, g, b] at the middle shading to `outer`, fading
+         * to nothing at `radius` along a smooth curve ((1 - d²)², which
+         * flattens out at the edge, so there's no visible rim). `alpha` is the middle's.
+         */
+        softGlow(ctx, x, y, radius, alpha, inner, outer) {
+            if (radius <= 0 || alpha <= 0) return;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+            const STOPS = 12;
+            for (let i = 0; i <= STOPS; i++) {
+                const d = i / STOPS;
+                const fade = (1 - d * d) ** 2;
+                const c = inner.map((v, k) => Math.round(v + (outer[k] - v) * d));
+                g.addColorStop(d, `rgba(${c.join(',')}, ${(alpha * fade).toFixed(4)})`);
+            }
+            ctx.fillStyle = g;
+            ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+        },
+
         /** Break text into lines no wider than maxWidth (in ctx's current font), at spaces. */
         wrapLines(ctx, text, maxWidth) {
             const lines = [];
