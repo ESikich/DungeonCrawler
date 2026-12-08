@@ -998,7 +998,7 @@ function testFallFoliage() {
             if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
             Game.world.overworldTransition = null;
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.showOverworld({x: 0, y: 0});
             const grid = Game.world.grid;
             let tx = -1, ty = -1;
             for (let y = 0; y < grid.length && tx < 0; y++) for (let x = 0; x < grid[0].length; x++) if (grid[y][x].kind === 'tree') { tx = x; ty = y; break; }
@@ -1041,7 +1041,7 @@ function testFallFoliage() {
                 JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.grid));
             Game.world.overworldTransition = null;
             Game.world.chunkPath = [];
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.showOverworld({x: 0, y: 0});
 
             // A source with rate 0 (a bare tree) drops no leaves.
             const L = Game.Leaves;

@@ -79,6 +79,22 @@ Game.Vision = (function() {
             }
         },
 
+        /**
+         * Start the player's sight afresh, as on arriving somewhere new:
+         * nothing seen yet, a radius of `radius` (or their usual one).
+         */
+        resetPlayer(radius) {
+            const eid = Game.world.playerEid;
+            const oldV = Game.ECS.getComponent(eid, 'vision');
+            const baseRadius = oldV ? (oldV.baseRadius || oldV.radius) : (radius || 8);
+            Game.ECS.addComponent(eid, 'vision', {
+                radius: radius || baseRadius,
+                baseRadius: baseRadius,
+                visible: new Set(),
+                seen: new Set()
+            });
+        },
+
         /** Update every seer. */
         updateAll() {
             const seers = Game.ECS.getEntitiesWith(['vision', 'position']);

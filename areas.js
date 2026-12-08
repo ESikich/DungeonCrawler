@@ -1,63 +1,29 @@
 /** =========================
- *  Areas: which place the player is in (an overworld screen, a forest or
- *  shore chunk inside one, or a dungeon floor), and moving between them.
- *  Places are kept when the player leaves them (grids, and the things on
- *  the ground or the monsters there) and restored when they come back.
- *  Movement asks here whether a step leaves the area (leaveOutdoors) and
- *  what stepping onto a tile does (arriveAt). The rest of the game asks
- *  here where the player is (where, outdoors, depth, timeScale) and goes
- *  through here into forests and shores; the chunks themselves are
- *  Game.Chunks, which only this file uses. The dungeons and their floors
- *  are Game.Dungeons, which goes underground and back out through
- *  goUnderground and goOutdoors here. The map generators are
- *  Game.OverworldGen and Game.DungeonGen, which return grids that are put
- *  live here.
+ *  Areas: where the player is (an overworld screen, a forest or shore
+ *  chunk inside one, or a dungeon floor), and moving between them. The
+ *  rest of the game asks here where the player is (where, outdoors, depth,
+ *  timeScale) and goes through here into forests and shores. Movement asks
+ *  here whether a step leaves the area (leaveOutdoors) and what stepping
+ *  onto a tile does (arriveAt).
  *
- *  Places (Game.world.places) are every screen the player has been on, by
- *  key: 'ow:x,y' an overworld screen, 'ow:x,y/...' a forest or shore chunk
- *  inside one, 'dungeon:<id>:<floor>' a dungeon floor. A place is {grid,
- *  entities}; an overworld screen also has its section, a dungeon floor its
- *  rooms. The live grid is the place's own, not a copy, so what changes on
- *  screen is kept as it happens; only the things there (monsters, items on
- *  the ground) move in and out of the ECS: savePlace keeps them when the
- *  player leaves, showPlace puts them back on their return. Ask place() for
- *  the rest of the live place.
+ *  This sits on top of the other area modules, which never call up into it:
+ *  Game.Places keeps every screen been on and makes one live; Game.Chunks
+ *  is the forests and shores (only this file uses it); Game.Dungeons the
+ *  dungeons and their floors. The map generators are Game.OverworldGen and
+ *  Game.DungeonGen, which return grids and change nothing in the world.
  *
  *  Game.state.area is 'outdoors' (an overworld screen, or a forest or
- *  shore chunk inside one) or 'dungeon'. Only this file reads it: ask
- *  where() or outdoors() instead.
+ *  shore chunk inside one) or 'dungeon'. Only this file and Game.Places
+ *  read it: ask where() or outdoors() instead.
  *  ========================= */
 
 (function() {
-    const {inBounds} = Game.Util;
+    const {inBounds, randomSeed} = Game.Util;
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    const overworldKey = section => 'ow:' + Game.OverworldGen.overworldSectionKey(section);
-
-    // The things in the live place (every entity but the player), as their
-    // components: the objects themselves, kept while the place isn't live.
-    function takeEntities() {
-        const types = Game.ECS.getComponentTypes();
-        const saved = [];
-        for (const eid of Game.ECS.getAllEntities()) {
-            if (eid === Game.world.playerEid) continue;
-            const components = {};
-            for (const type of types) {
-                const component = Game.ECS.getComponent(eid, type);
-                if (component) components[type] = component;
-            }
-            saved.push(components);
-        }
-        return saved;
-    }
-
-    function putEntities(saved) {
-        for (const components of saved || []) {
-            const eid = Game.ECS.createEntity();
-            for (const type in components) Game.ECS.addComponent(eid, type, components[type]);
-        }
-    }
+    // Worlds rolled for a start that isn't cut off before carving a way out.
+    const MAX_START_ATTEMPTS = 25;
 
     Game.Areas = {
         /**
@@ -65,7 +31,7 @@
          * 'shore' (a chunk zoomed in from one; see depth), or 'dungeon'.
          */
         where() {
-            if (Game.state.area === 'dungeon') return 'dungeon';
+            if (Game.Places.underground()) return 'dungeon';
             if (!Game.Chunks.isActive()) return 'overworld';
             return Game.Chunks.atShore() ? 'shore' : 'forest';
         },
@@ -117,15 +83,22 @@
          * Returns where the player starts, {x, y}.
          */
         newOverworld() {
-            const start = Game.OverworldGen.generateStart();
+            // Reroll the world until the start isn't cut off (an island in a
+            // lake, say); the last try carves a way out instead.
+            let start = null;
+            for (let attempt = 1; ; attempt++) {
+                start = Game.OverworldGen.generateStart();
+                if (start.playable) break;
+                if (attempt === MAX_START_ATTEMPTS) {
+                    Game.OverworldGen.carveStartEscapePath(start.grid, start.spawn);
+                    break;
+                }
+                Game.world.overworldSeed = randomSeed();
+            }
             const section = {x: 0, y: 0};
-            const entrance = start.entrance;
-            Game.state.area = 'outdoors';
-            Game.state.floor = 0;
-            Game.world.grid = start.grid;
-            Game.OverworldGen.rememberDungeonEntrance(section, entrance);
-            Game.world.overworldSection = section;
-            Game.world.places[overworldKey(section)] = {grid: start.grid, section};
+            Game.Places.add(Game.Places.overworldKey(section), {grid: start.grid, section});
+            Game.Dungeons.remember(section, start.entrance);
+            Game.Places.showOverworld(section);
             return start.spawn;
         },
 
@@ -159,99 +132,24 @@
             if (t.kind === 'dungeonExit') Game.Dungeons.climb({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
         },
 
-        // --- Places (see the top of the file) ---
-
-        /** Key of the place the player is in. */
+        /** Key of the place the player is in (see Game.Places). */
         placeKey() {
-            if (this.where() === 'dungeon') return Game.Dungeons.levelKey(Game.state.floor);
-            const path = Game.world.chunkPath;
-            if (path.length > 0) return path[path.length - 1].key;
-            return overworldKey(Game.world.overworldSection);
+            return Game.Places.liveKey();
         },
 
         /** The place the player is in, as kept in Game.world.places. */
         place() {
-            return Game.world.places[this.placeKey()];
-        },
-
-        /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */
-        overworldPlace(section) {
-            const key = overworldKey(section);
-            if (!Game.world.places[key]) {
-                const grid = Game.OverworldGen.generateOverworldSection(section).grid;
-                Game.OverworldGen.matchOverworldSeams(grid, section);
-                Game.world.places[key] = {grid, section: {x: section.x, y: section.y}};
-            }
-            return Game.world.places[key];
+            return Game.Places.live();
         },
 
         /** Every overworld screen made so far (visited, or generated beside one), as places: [{section, grid}]. */
         overworldScreens() {
-            return Object.values(Game.world.places).filter(place => place.section);
-        },
-
-        /** Keep the place the player is in as it is now: its grid, and the things there. */
-        savePlace() {
-            const key = this.placeKey();
-            const place = Game.world.places[key] || (Game.world.places[key] = {});
-            place.grid = Game.world.grid;
-            place.entities = takeEntities();
-        },
-
-        /** Make place `key` the live one: its grid and the things there. */
-        showPlace(key) {
-            const place = Game.world.places[key];
-            this.clearNonPlayerEntities();
-            Game.world.grid = place.grid;
-            putEntities(place.entities);
-        },
-
-        /** Take every entity but the player out of the ECS (they're kept with their place by savePlace). */
-        clearNonPlayerEntities() {
-            for (const eid of Game.ECS.getAllEntities()) {
-                if (eid !== Game.world.playerEid) Game.ECS.destroyEntity(eid);
-            }
-        },
-
-        /**
-         * Leave the place the player is in for floor `floor` of a dungeon,
-         * place `key` (see Game.Dungeons), made live as it was left if it's
-         * been made before. Returns whether it had; if not, the caller makes
-         * the floor and shows it.
-         */
-        goUnderground(key, floor) {
-            this.savePlace();
-            this.clearNonPlayerEntities();
-            Game.state.area = 'dungeon';
-            Game.state.floor = floor;
-            Game.world.overworldTransition = null;
-            Game.Turn.noteAreaChange();
-            if (!Game.world.places[key]) return false;
-            this.showPlace(key);
-            return true;
-        },
-
-        /** Leave the dungeon floor the player is on for overworld screen `section`. */
-        goOutdoors(section) {
-            this.savePlace();
-            this.clearNonPlayerEntities();
-            Game.world.overworldTransition = null;
-            Game.Turn.noteAreaChange();
-            this.loadOverworldSection(section);
-        },
-
-        /** Make overworld screen `section` live (generated if it hasn't been yet). */
-        loadOverworldSection(section) {
-            this.overworldPlace(section);
-            Game.state.area = 'outdoors';
-            Game.state.floor = 0;
-            Game.world.overworldSection = {x: section.x, y: section.y};
-            this.showPlace(overworldKey(section));
+            return Game.Places.overworldScreens();
         },
 
         changeOverworldSection(toX, toY) {
             const oldGrid = Game.world.grid;
-            this.savePlace();
+            Game.Places.save();
 
             const section = Game.world.overworldSection;
             const nextSection = {x: section.x, y: section.y};
@@ -283,7 +181,7 @@
             p.x = Math.min(Math.max(p.x, 0), Game.config.SCREEN_WIDTH - 1);
             p.y = Math.min(Math.max(p.y, 0), Game.config.SCREEN_HEIGHT - 1);
 
-            this.loadOverworldSection(nextSection);
+            Game.Places.showOverworld(nextSection);
 
             if (Game.world.grid[p.y][p.x].kind === 'tree') {
                 // Arriving straight into a tree: walk into its forest instead.
@@ -309,17 +207,6 @@
 
             Game.Vision.update(Game.world.playerEid);
             addMessage('You travel to another part of the overworld.');
-        },
-
-        resetPlayerVision(radius) {
-            const oldV = Game.ECS.getComponent(Game.world.playerEid, 'vision');
-            const baseRadius = oldV ? (oldV.baseRadius || oldV.radius) : (radius || 8);
-            Game.ECS.addComponent(Game.world.playerEid, 'vision', {
-                radius: radius || baseRadius,
-                baseRadius: baseRadius,
-                visible: new Set(),
-                seen: new Set()
-            });
         }
     };
 })();

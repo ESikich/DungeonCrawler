@@ -4,7 +4,7 @@ const path = require('path');
 const {browserScripts} = require('../scripts/manifest');
 const {run, assert, rootDir} = require('./harness');
 
-const HELPERS = ['randInt', 'animationSeconds', 'inBounds', 'gridWidth', 'gridHeight', 'findTile',
+const HELPERS = ['randInt', 'randomSeed', 'animationSeconds', 'inBounds', 'gridWidth', 'gridHeight', 'findTile',
     'gridOrigin', 'slideEase', 'parseColor', 'clamp'];
 
 function testEventBusResetScopes() {
@@ -202,11 +202,27 @@ function testRulesDontOpenScreens() {
 function testOnlyAreasKnowsWhereThePlayerIs() {
     // Where the player is goes through Game.Areas (where, outdoors, depth,
     // timeScale, enterForest, enterShore): only areas.js uses the forest
-    // and shore chunks (Game.Chunks) or reads Game.state.area.
-    const allowed = new Set(['areas.js', 'chunks.js', 'globals.js']);
+    // and shore chunks (Game.Chunks), and only it and Game.Places read
+    // Game.state.area.
+    const allowed = new Set(['areas.js', 'places.js', 'chunks.js', 'globals.js']);
     const offenders = browserScripts.filter(file => !allowed.has(file) &&
         /Game\.Chunks\b|state\.area\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Chunks or Game.state.area: ' + offenders.join(', '));
+}
+
+function testAreaModulesDontCallUp() {
+    // Game.Areas sits on top: the place store, the chunks, the dungeons and
+    // the generators never call up into it. The generators return grids and
+    // change nothing in the world.
+    const code = file => fs.readFileSync(path.join(rootDir, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const below = ['places.js', 'chunks.js', 'dungeons.js', 'overworld-gen.js', 'dungeon-gen.js'];
+    const callers = below.filter(file => /Game\.Areas/.test(code(file)));
+    assert(callers.length === 0, 'these should not use Game.Areas: ' + callers.join(', '));
+    const generators = ['overworld-gen.js', 'dungeon-gen.js'];
+    const writers = generators.filter(file =>
+        /Game\.world\.\w+(\[[^\]]*\])*\s*(=[^=]|\+\+|--|\+=|-=)/.test(code(file)));
+    assert(writers.length === 0, 'generators should not change Game.world: ' + writers.join(', '));
 }
 
 function testIndexScriptOrderMatchesManifest() {
@@ -228,5 +244,6 @@ module.exports = {
     testHelpersComeFromTheirModules,
     testRulesDontOpenScreens,
     testOnlyAreasKnowsWhereThePlayerIs,
+    testAreaModulesDontCallUp,
     testIndexScriptOrderMatchesManifest
 };

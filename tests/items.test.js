@@ -183,13 +183,13 @@ function testGlowSurvivesLeavingAPlace() {
             const troll = Game.Monsters.createFromData(Game.Monsters.dataFor('troll'), ppos.x, ppos.y);
             const before = [item, troll].map(e => Game.ECS.getComponent(e, 'glow'));
 
-            Game.Areas.savePlace();
-            Game.Areas.showPlace(Game.Areas.placeKey());
+            Game.Places.save();
+            Game.Places.show(Game.Places.liveKey());
             const named = name => Game.ECS.getEntitiesWith(['descriptor'])
                 .find(e => e !== Game.world.playerEid && Game.ECS.getComponent(e, 'descriptor').name === name);
             const after = [Game.Items.registry[rareType].name, 'Cave Troll']
                 .map(name => named(name)).map(e => e && Game.ECS.getComponent(e, 'glow'));
-            Game.Areas.clearNonPlayerEntities();
+            Game.Places.clearEntities();
             return {before, after, newIds: named('Cave Troll') !== troll};
         })();
     `);
@@ -266,7 +266,6 @@ function testBedroll() {
     const result = run(`
         (function() {
             Game.Controller.initGame();
-            const W = Game.Areas;
             const bedrolls = () => Game.ECS.getEntitiesWith(['item', 'position'])
                 .filter(eid => Game.ECS.getComponent(eid, 'item').effect === 'sleep');
             const start = bedrolls();
@@ -276,11 +275,11 @@ function testBedroll() {
             const onWalkable = pos && Game.world.grid[pos.y][pos.x].walkable;
 
             // It stays on the first screen when the player travels away and back.
-            W.savePlace();
-            W.loadOverworldSection({x: 1, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 1, y: 0});
             const awayCount = bedrolls().length;
-            W.savePlace();
-            W.loadOverworldSection({x: 0, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 0, y: 0});
             const backCount = bedrolls().length;
 
             // Pick it up and sleep with it.
@@ -420,10 +419,10 @@ function testBedroll() {
             Game.state.area = 'outdoors';
 
             // Picked up, it's gone from the screen for good.
-            W.savePlace();
-            W.loadOverworldSection({x: 1, y: 0});
-            W.savePlace();
-            W.loadOverworldSection({x: 0, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 1, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 0, y: 0});
             const leftBehind = bedrolls().length;
 
             return {startCount: start.length, near, onWalkable, awayCount, backCount, index, notice,
@@ -505,7 +504,7 @@ function testEffectsAddUpAndWearOff() {
             vision.radius = 8;
             E.add(eid, 'light', 2, {amount: 3});
             out.lit = E.visionRadius(eid);
-            Game.Areas.resetPlayerVision(8);
+            Game.Vision.resetPlayer(8);
             out.litAfterMove = E.visionRadius(eid);
             E.tick(eid); E.tick(eid);
             out.dark = E.visionRadius(eid);

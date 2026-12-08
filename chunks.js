@@ -21,16 +21,16 @@ Game.Chunks = (function() {
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    const MAX_DEPTH = 3;   // time slows by each level's width (Game.Areas.timeScale)
+    const MAX_DEPTH = 3;   // time slows by each level's width (see Game.Areas.timeScale)
     const TRANSITION_MS = 430;
 
     function path() {
         return Game.world.chunkPath;
     }
 
-    // The saved grid of chunk `key` (a place: see Game.Areas), or undefined.
+    // The saved grid of chunk `key` (a place: see Game.Places), or undefined.
     function chunkGrid(key) {
-        const place = Game.world.places[key];
+        const place = Game.Places.get(key);
         return place && place.grid;
     }
 
@@ -39,7 +39,7 @@ Game.Chunks = (function() {
     }
 
     function overworldKey() {
-        return 'ow:' + Game.OverworldGen.overworldSectionKey(Game.world.overworldSection);
+        return Game.Places.overworldKey(Game.world.overworldSection);
     }
 
     // Key of the grid a chunk at `index` in the path was entered from.
@@ -48,7 +48,7 @@ Game.Chunks = (function() {
     }
 
     function parentGridAt(index) {
-        if (index === 0) return Game.Areas.overworldPlace(Game.world.overworldSection).grid;
+        if (index === 0) return Game.Places.overworld(Game.world.overworldSection).grid;
         return chunkGrid(path()[index - 1].key);
     }
 
@@ -93,7 +93,7 @@ Game.Chunks = (function() {
         while (y < 0) { sy -= 1; y += h; }
         while (y >= h) { sy += 1; y -= h; }
 
-        return Game.Areas.overworldPlace({x: sx, y: sy}).grid[y][x];
+        return Game.Places.overworld({x: sx, y: sy}).grid[y][x];
     }
 
     function sampleTile(tile) {
@@ -396,14 +396,14 @@ Game.Chunks = (function() {
             const p = playerPos();
             if (!p) return false;
             const fromGrid = fromGridOverride || Game.world.grid;
-            Game.Areas.savePlace();
+            Game.Places.save();
 
             const index = depth();
             const key = parentKeyAt(index) + '/' + treeX + ',' + treeY;
             path().push({key: key, treeX: treeX, treeY: treeY});
 
-            if (!chunkGrid(key)) Game.world.places[key] = {grid: generate(index, key, treeX, treeY)};
-            Game.Areas.showPlace(key);
+            if (!chunkGrid(key)) Game.Places.add(key, {grid: generate(index, key, treeX, treeY)});
+            Game.Places.show(key);
 
             const parent = parentGridAt(index);
             const width = gridWidth(Game.world.grid);
@@ -436,14 +436,14 @@ Game.Chunks = (function() {
             const p = playerPos();
             if (!p || depth() >= MAX_DEPTH) return false;
             const fromGrid = Game.world.grid;
-            Game.Areas.savePlace();
+            Game.Places.save();
 
             const index = depth();
             const key = parentKeyAt(index) + '/shore:' + p.x + ',' + p.y + ':' + wdx + ',' + wdy;
             path().push({key: key, treeX: p.x, treeY: p.y, kind: 'shore'});
 
-            if (!chunkGrid(key)) Game.world.places[key] = {grid: generateShore(index, key, p.x, p.y, wdx, wdy, waterTile)};
-            Game.Areas.showPlace(key);
+            if (!chunkGrid(key)) Game.Places.add(key, {grid: generateShore(index, key, p.x, p.y, wdx, wdy, waterTile)});
+            Game.Places.show(key);
 
             const arrive = shoreArrival(Game.world.grid, wdx, wdy);
             p.x = arrive.x;
@@ -470,7 +470,7 @@ Game.Chunks = (function() {
                 y: p.y
             };
             const fromGrid = Game.world.grid;
-            Game.Areas.savePlace();
+            Game.Places.save();
 
             // Step out beside the tree we came from; if that is off the parent
             // chunk too, keep stepping outward through the levels.
@@ -499,9 +499,9 @@ Game.Chunks = (function() {
             }
 
             if (depth() > 0) {
-                Game.Areas.showPlace(path()[depth() - 1].key);
+                Game.Places.show(path()[depth() - 1].key);
             } else {
-                Game.Areas.loadOverworldSection(nextSection || Game.world.overworldSection);
+                Game.Places.showOverworld(nextSection || Game.world.overworldSection);
             }
 
             const tile = Game.world.grid[ty][tx];
@@ -515,7 +515,7 @@ Game.Chunks = (function() {
                 Game.world.overworldSection = snapshot.section;
                 p.x = snapshot.x;
                 p.y = snapshot.y;
-                Game.Areas.showPlace(Game.Areas.placeKey());
+                Game.Places.show(Game.Places.liveKey());
                 addMessage('That way is blocked.');
                 return false;
             }

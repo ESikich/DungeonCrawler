@@ -72,11 +72,10 @@ const Game = {
     freshWorld() {
         return {
             grid: [],          // the screen the player is on: overworld, forest, shore or dungeon floor (its place's own grid)
-            places: {},             // every screen been on, by key: grid, things there... (see Game.Areas)
-            overworldEdges: {},     // each screen's natural border, for matching seams
+            places: {},             // every screen been on, by key: grid, things there... (see Game.Places)
             overworldSection: { x: 0, y: 0 },
             overworldTransition: null,
-            overworldSeed: Math.floor(Math.random() * 1000000000),
+            overworldSeed: Game.Util.randomSeed(),
             chunkPath: [],          // the forest or shore chunks the player is inside, outermost first
             dungeons: {},           // the dungeons found so far, by id (see Game.Dungeons)
             activeDungeonId: null,

@@ -14,6 +14,11 @@ Game.Util = (function() {
         return Math.floor(Math.random() * (max - min + 1)) + min;
     }
 
+    /** A new world seed. */
+    function randomSeed() {
+        return Math.floor(Math.random() * 1000000000);
+    }
+
     /**
      * Seconds on the animation clock (real time, kept small so sin() stays
      * precise). Wind, sway, rain and cloud motion all run on it.
@@ -109,5 +114,5 @@ Game.Util = (function() {
         return Math.max(min, Math.min(max, value));
     }
 
-    return {randInt, animationSeconds, inBounds, gridWidth, gridHeight, findTile, gridOrigin, slideEase, parseColor, clamp};
+    return {randInt, randomSeed, animationSeconds, inBounds, gridWidth, gridHeight, findTile, gridOrigin, slideEase, parseColor, clamp};
 })();

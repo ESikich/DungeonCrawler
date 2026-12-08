@@ -5,16 +5,17 @@
  *  An overworld screen with an entrance has one dungeon, kept in
  *  Game.world.dungeons by id: {id, section, entrance, maxDepth}. It goes as
  *  many floors down as the player's level the first time they went in
- *  (maxDepth), and no deeper after. Its floors are places (see Game.Areas)
+ *  (maxDepth), and no deeper after. Its floors are places (see Game.Places)
  *  keyed 'dungeon:<id>:<floor>', floor -1 the first one down: a floor is
  *  generated the first time it's reached and kept from then on, with its
  *  rooms (place.rooms). Its stairs are tiles on its grid: an up stair
  *  ('dungeonExit') where the player came down, and down stairs
  *  ('downStairs') unless it's the dungeon's last floor.
  *
- *  Moving between areas (keeping the place left, making another live,
- *  where the player is) is Game.Areas; this file decides which floor, where
- *  on it the player arrives, and the stairs.
+ *  Keeping the place left and making another live is Game.Places; this
+ *  file decides which floor, where on it the player arrives, and the
+ *  stairs. It never calls up into Game.Areas, which calls in here when the
+ *  player steps onto an entrance or a stair.
  *  ========================= */
 
 Game.Dungeons = (function() {
@@ -36,14 +37,25 @@ Game.Dungeons = (function() {
         return id ? Game.world.dungeons[id] : null;
     }
 
-    function levelKey(floor) {
-        const id = Game.world.activeDungeonId || Game.OverworldGen.dungeonIdForSection(Game.world.overworldSection);
-        return 'dungeon:' + id + ':' + floor;
+    /**
+     * Note the dungeon of overworld screen `section`, its entrance at
+     * `entrance` {x, y}: a new one in Game.world.dungeons, or where its
+     * entrance is. Returns the dungeon.
+     */
+    function remember(section, entrance) {
+        const id = Game.OverworldGen.dungeonIdForSection(section);
+        if (!Game.world.dungeons[id]) {
+            Game.world.dungeons[id] = {id, section: {x: section.x, y: section.y}, entrance: {x: entrance.x, y: entrance.y}, maxDepth: null};
+        } else {
+            Game.world.dungeons[id].section = {x: section.x, y: section.y};
+            Game.world.dungeons[id].entrance = {x: entrance.x, y: entrance.y};
+        }
+        return Game.world.dungeons[id];
     }
 
     /** Whether the floor the player is on has another below it. */
     function canDescend() {
-        if (Game.Areas.where() !== 'dungeon') return false;
+        if (!Game.Places.underground()) return false;
         const dungeon = active();
         const maxDepth = dungeon && Number.isInteger(dungeon.maxDepth) ? Math.max(1, dungeon.maxDepth) : 1;
         return Math.abs(Game.state.floor - 1) <= maxDepth;
@@ -62,7 +74,7 @@ Game.Dungeons = (function() {
         const section = Game.world.overworldSection;
         const known = Game.world.dungeons[Game.OverworldGen.dungeonIdForSection(section)];
         if (known && known.entrance) return {x: known.entrance.x, y: known.entrance.y};
-        return findTile(Game.Areas.overworldPlace(section).grid, tile => tile.kind === 'dungeonEntrance');
+        return findTile(Game.Places.overworld(section).grid, tile => tile.kind === 'dungeonEntrance');
     }
 
     /** Down stairs on the live floor only if the dungeon goes deeper: taken away on its last floor, put back if missing. */
@@ -78,6 +90,14 @@ Game.Dungeons = (function() {
         }
         const p = playerPos();
         if (!downStairs() && p) Game.DungeonGen.placeStairsFarthestFrom({grid}, p.x, p.y);
+    }
+
+    // Keep the place the player is leaving, for a floor or the overworld:
+    // no screen slide, and the monsters there get no free hit on arrival.
+    function leavePlace() {
+        Game.Places.save();
+        Game.world.overworldTransition = null;
+        Game.Turn.noteAreaChange();
     }
 
     /**
@@ -101,9 +121,9 @@ Game.Dungeons = (function() {
         Game.DungeonGen.placeUpStairsAt(level, p.x, p.y);
         if (canDescend()) Game.DungeonGen.placeStairsFarthestFrom(level, p.x, p.y);
 
-        const key = levelKey(floor);
-        Game.world.places[key] = {grid: level.grid, rooms: level.rooms};
-        Game.Areas.showPlace(key);
+        const key = Game.Places.floorKey(floor);
+        Game.Places.add(key, {grid: level.grid, rooms: level.rooms});
+        Game.Places.show(key);
         Game.Monsters.spawnAvoiding(p.x, p.y, level);
         Game.Items.spawnAvoiding(p.x, p.y, level);
     }
@@ -114,7 +134,8 @@ Game.Dungeons = (function() {
      * the first time, a new floor (see generateFloor).
      */
     function goToFloor(floor, arrival, message, keepPosition) {
-        if (Game.Areas.goUnderground(levelKey(floor), floor)) {
+        leavePlace();
+        if (Game.Places.showFloor(floor)) {
             syncDownStairs();
             const at = arrival === 'down' ? downStairs()
                 : findTile(Game.world.grid, tile => tile.kind === 'dungeonExit');
@@ -125,14 +146,14 @@ Game.Dungeons = (function() {
         }
 
         const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
-        Game.Areas.resetPlayerVision(vision ? vision.baseRadius : 2);
+        Game.Vision.resetPlayer(vision ? vision.baseRadius : 2);
         Game.Vision.update(Game.world.playerEid);
         addMessage(message);
     }
 
     return {
         active,
-        levelKey,
+        remember,
         canDescend,
         downStairs,
         entranceHere,
@@ -146,7 +167,7 @@ Game.Dungeons = (function() {
             const p = playerPos();
             const tile = p && inBounds(p.x, p.y) ? Game.world.grid[p.y][p.x] : null;
             const entrance = tile && tile.kind === 'dungeonEntrance' ? {x: p.x, y: p.y} : (entranceHere() || {x: 12, y: 4});
-            const dungeon = Game.OverworldGen.rememberDungeonEntrance(section, entrance);
+            const dungeon = remember(section, entrance);
             if (!Number.isInteger(dungeon.maxDepth)) dungeon.maxDepth = playerLevel();
             Game.world.activeDungeonId = dungeon.id;
 
@@ -170,7 +191,8 @@ Game.Dungeons = (function() {
             });
 
             const dungeon = active();
-            Game.Areas.goOutdoors(dungeon && dungeon.section ? dungeon.section : {x: 0, y: 0});
+            leavePlace();
+            Game.Places.showOverworld(dungeon && dungeon.section ? dungeon.section : {x: 0, y: 0});
 
             const entrance = (dungeon && dungeon.entrance) || entranceHere() || {x: 12, y: 4};
             const dir = exitDirection && (exitDirection.x !== 0 || exitDirection.y !== 0) ? exitDirection : {x: 0, y: 1};
@@ -182,7 +204,7 @@ Game.Dungeons = (function() {
             }
 
             const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
-            Game.Areas.resetPlayerVision(Math.max(8, vision ? vision.baseRadius : 8));
+            Game.Vision.resetPlayer(Math.max(8, vision ? vision.baseRadius : 8));
             Game.Vision.update(Game.world.playerEid);
             Game.world.activeDungeonId = null;
             addMessage('You climb back into the overworld.');

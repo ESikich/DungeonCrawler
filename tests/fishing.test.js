@@ -111,7 +111,7 @@ function testShoreChunks() {
                         }
                     }
                 });
-                Game.Areas.savePlace();
+                Game.Places.save();
                 const used = Game.Items.useInventoryItem(index);
                 Game.world.overworldTransition = null;
                 const g = Game.world.grid;
@@ -147,7 +147,7 @@ function testShoreChunks() {
             // At the shore, the pole casts (no turn); a return visit finds the same shore.
             home.x -= 1;   // a fresh spot (shores are kept per spot and direction)
             clearAround(grid => { grid[home.y][home.x + 1] = Game.Tile.ocean(); });
-            Game.Areas.savePlace();
+            Game.Places.save();
             Game.Items.useInventoryItem(index);
             Game.world.overworldTransition = null;
             const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.kind)));
@@ -203,7 +203,7 @@ function testWaterFeatures() {
                 for (let i = 0; i < spots; i++) {
                     p.x = home.x - 6 + i; p.y = row;
                     Game.world.grid[p.y][p.x] = Game.Tile.grass();   // somewhere the player could stand
-                    Game.Areas.savePlace();
+                    Game.Places.save();
                     const w = make();
                     Game.Areas.enterShore(1, 0, w);
                     Game.world.overworldTransition = null;
@@ -364,7 +364,7 @@ function testFishing() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
-            Game.Areas.savePlace();
+            Game.Places.save();
             inv.items.length = 0;
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('fishingPole'))));
             Game.state.timeMinutes = 12 * 60;
@@ -641,7 +641,7 @@ function testShoreTime() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
-            Game.Areas.savePlace();
+            Game.Places.save();
             const overworldTurn = Game.Clock.minutesPerTurn();
             Game.Areas.enterShore(1, 0, Game.Tile.water());
             Game.world.overworldTransition = null;
@@ -711,7 +711,7 @@ function testTackle() {
             const g = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.water();
-            Game.Areas.savePlace();
+            Game.Places.save();
             out.noBoxRig = T.current();
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
             out.boxRig = T.current() && T.current().id;
@@ -815,7 +815,7 @@ function testFishingRules() {
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
-            Game.Areas.savePlace();
+            Game.Places.save();
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
             Game.Areas.enterShore(1, 0, Game.Tile.water());
             Game.world.overworldTransition = null;

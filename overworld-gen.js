@@ -1,9 +1,10 @@
 /** =========================
  *  Overworld generation: each screen of the world from shared regional
  *  noise (terrain, lakes, rivers, bridges, shores), seams that match the
- *  screens beside it, and the start area. Returns grids: Game.Areas makes
- *  them live. It reads the world's seed, and keeps records by it (each
- *  screen's natural border, the dungeons found); the start reroll changes it.
+ *  screens beside it, and the start area. Returns grids: Game.Places makes
+ *  them live. It reads the world's seed and changes nothing in the world;
+ *  the only thing it keeps is its own cache of each screen's natural
+ *  border (by seed, so a new world never reuses one).
  *  ========================= */
 
 Game.OverworldGen = (function() {
@@ -15,6 +16,11 @@ Game.OverworldGen = (function() {
     // withGrid). Calls can nest: generating a neighbour to match seams
     // works on its own grid and then puts this one back.
     let grid = null;
+
+    // Each screen's natural border, before its seams were matched (see
+    // naturalSeamEdges), by section key. Only the current seed's are kept.
+    let seamEdges = {};
+    let seamEdgesSeed = null;
 
     function withGrid(target, work) {
         const outer = grid;
@@ -41,22 +47,6 @@ Game.OverworldGen = (function() {
     function sectionHasDungeon(section) {
         if (section.x === 0 && section.y === 0) return true;
         return overworldRange(section, 905, 0, 8) === 0;
-    }
-
-    function rememberDungeonEntrance(section, entrance) {
-        const id = dungeonIdForSection(section);
-        if (!Game.world.dungeons[id]) {
-            Game.world.dungeons[id] = {
-                id: id,
-                section: {x: section.x, y: section.y},
-                entrance: {x: entrance.x, y: entrance.y},
-                maxDepth: null
-            };
-        } else {
-            Game.world.dungeons[id].section = {x: section.x, y: section.y};
-            Game.world.dungeons[id].entrance = {x: entrance.x, y: entrance.y};
-        }
-        return Game.world.dungeons[id];
     }
 
     function findOverworldDungeonEntrance(section) {
@@ -1113,24 +1103,27 @@ Game.OverworldGen = (function() {
         return edges;
     }
 
+    // The recorded borders (see naturalSeamEdges), by section key, for the
+    // world's seed: emptied when the seed changes, so a new world never reuses one.
+    function seamEdgeCache() {
+        const seed = Game.world.overworldSeed || 1;
+        if (seed !== seamEdgesSeed) {
+            seamEdges = {};
+            seamEdgesSeed = seed;
+        }
+        return seamEdges;
+    }
+
     /**
      * A screen's border as generated, before its seams were matched. Screens not
      * visited yet are generated in the background (generation follows the seed,
      * so it's the same screen the player will find), leaving the live world as it was.
      */
-    /** Key for a screen's recorded border (the seed too, so a new world never reuses one). */
-    function seamEdgesKey(section) {
-        return (Game.world.overworldSeed || 1) + ':' + overworldSectionKey(section);
-    }
-
     function naturalSeamEdges(section) {
-        const key = seamEdgesKey(section);
-        if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
-        if (Game.world.overworldEdges[key]) return Game.world.overworldEdges[key];
-
-        const edges = readSeamEdges(buildSection(section).grid);
-        Game.world.overworldEdges[key] = edges;
-        return edges;
+        const cache = seamEdgeCache();
+        const key = overworldSectionKey(section);
+        if (!cache[key]) cache[key] = readSeamEdges(buildSection(section).grid);
+        return cache[key];
     }
 
     /** What a border tile becomes, facing `theirs` across the seam (u: the pair's 0-1 roll). */
@@ -1149,9 +1142,8 @@ Game.OverworldGen = (function() {
      */
     function matchOverworldSeams(section) {
         const w = gridWidth(grid), h = gridHeight(grid);
-        if (!Game.world.overworldEdges) Game.world.overworldEdges = {};
         const natural = readSeamEdges(grid);
-        Game.world.overworldEdges[seamEdgesKey(section)] = natural;
+        seamEdgeCache()[overworldSectionKey(section)] = natural;
 
         const set = (x, y, kind) => {
             if (seamKind(grid[y][x]) === kind) return;
@@ -1274,7 +1266,6 @@ Game.OverworldGen = (function() {
     }
 
     const MIN_START_LAND_TILES = 60;
-    const MAX_START_ATTEMPTS = 25;
 
     /**
      * Walkable tiles reachable from (sx, sy) in the grid, and whether that
@@ -1331,26 +1322,14 @@ Game.OverworldGen = (function() {
     }
 
     /**
-     * A new world's start screen: {grid, spawn, entrance} (Game.Areas.newOverworld
-     * makes it live). Rerolls the world (its seed, and the records kept for the
-     * old seed) until the start isn't cut off, an island in a lake say.
+     * The world's start screen, for its seed: {grid, spawn, entrance,
+     * playable}. playable is false if the start is cut off (an island in a
+     * lake, say): Game.Areas.newOverworld rerolls the seed, or carves a way
+     * out (carveStartEscapePath) when it runs out of tries.
      */
     function generateStart() {
-        let start = null;
-        for (let attempt = 1; attempt <= MAX_START_ATTEMPTS; attempt++) {
-            start = buildStartSection();
-            if (withGrid(start.grid, () => startAreaIsPlayable(start.spawn))) return start;
-            if (attempt === MAX_START_ATTEMPTS) {
-                withGrid(start.grid, () => carveStartEscapePath(start.spawn));
-                return start;
-            }
-
-            Game.world.overworldSeed = Math.floor(Math.random() * 1000000000);
-            Game.world.places = {};
-            Game.world.overworldEdges = {};
-            Game.world.dungeons = {};
-            Game.world.chunkPath = [];
-        }
+        const start = buildStartSection();
+        start.playable = withGrid(start.grid, () => startAreaIsPlayable(start.spawn));
         return start;
     }
 
@@ -1381,7 +1360,6 @@ Game.OverworldGen = (function() {
         overworldSectionKey,
         dungeonIdForSection,
         sectionHasDungeon,
-        rememberDungeonEntrance,
         /** matchOverworldSeams(grid, section): match screen `section`'s borders to its neighbours'. */
         matchOverworldSeams: onGrid(matchOverworldSeams),
         cleanupTinyWater: onGrid(cleanupTinyWater),

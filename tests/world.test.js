@@ -160,7 +160,7 @@ function testOverworldMapToggle() {
 
             const map = Game.Screens.open('map');
             const openedInOverworld = Game.Screens.is('map');
-            const savedCurrentSection = Game.Areas.overworldPlace(Game.world.overworldSection).grid === Game.world.grid;
+            const savedCurrentSection = Game.Places.overworld(Game.world.overworldSection).grid === Game.world.grid;
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
             const realSections = {};
@@ -348,7 +348,7 @@ function testDungeonMaxDepthMatchesEntryLevel() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Areas.loadOverworldSection(section);
+            Game.Places.showOverworld(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.Dungeons.entranceHere().x;
             p.y = Game.Dungeons.entranceHere().y;
@@ -393,7 +393,7 @@ function testDungeonStairsRespectMaxDepth() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Areas.loadOverworldSection(section);
+            Game.Places.showOverworld(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.Dungeons.entranceHere().x;
             p.y = Game.Dungeons.entranceHere().y;
@@ -446,7 +446,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Areas.loadOverworldSection(section);
+            Game.Places.showOverworld(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.Dungeons.entranceHere().x;
             p.y = Game.Dungeons.entranceHere().y;
@@ -496,7 +496,7 @@ function testAdditionalDungeonEntrancePersistence() {
             }
             if (!section) return {foundSection: false};
 
-            Game.Areas.loadOverworldSection(section);
+            Game.Places.showOverworld(section);
             const entrance = Game.Dungeons.entranceHere();
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = entrance.x;
@@ -557,10 +557,10 @@ function testOverworldSectionTravelAndPersistence() {
             // Walking into a tree at a section edge enters the forest, so make
             // sure the crossing points are open ground for this test.
             const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2);
-            Game.Areas.loadOverworldSection({x: 1, y: 0});
+            Game.Places.showOverworld({x: 1, y: 0});
             Game.world.grid[midY][0] = Game.Tile.grass();
-            Game.Areas.savePlace();
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 0, y: 0});
             Game.world.grid[midY][Game.config.SCREEN_WIDTH - 1] = Game.Tile.grass();
 
             Game.world.grid[1][1] = Game.Tile.specialFloor([4, 5, 6]);
@@ -605,9 +605,9 @@ function testOverworldSectionTravelAndPersistence() {
             Game.world.grid[5][5] = Game.Tile.bridge();
             const kinds = grid => grid.map(row => row.map(t => t.kind).join(',')).join('|');
             const before = kinds(Game.world.grid);
-            Game.Areas.savePlace();
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
-            Game.Areas.loadOverworldSection({x: 1, y: 0});
+            Game.Places.save();
+            Game.Places.showOverworld({x: 0, y: 0});
+            Game.Places.showOverworld({x: 1, y: 0});
             const loadedAsLeft = kinds(Game.world.grid) === before;
 
             return {
@@ -631,7 +631,7 @@ function testScreenSeams() {
     const result = run(`
         (function() {
             const saved = {
-                seed: Game.world.overworldSeed, places: Game.world.places, edges: Game.world.overworldEdges,
+                seed: Game.world.overworldSeed, places: Game.world.places,
                 grid: Game.world.grid, section: Game.world.overworldSection, area: Game.Areas.where(),
                 dungeons: Game.world.dungeons
             };
@@ -640,11 +640,10 @@ function testScreenSeams() {
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) around.push({x: -2 + dx, y: -1 + dy}); // land near the start (far out is ocean)
             const visit = (order) => {
                 Game.world.places = {};
-                Game.world.overworldEdges = {};
                 Game.world.dungeons = {};
                 const grids = {};
                 for (const s of order) {
-                    Game.Areas.loadOverworldSection(s);
+                    Game.Places.showOverworld(s);
                     grids[s.x + ',' + s.y] = Game.world.grid;
                 }
                 return grids;
@@ -674,7 +673,7 @@ function testScreenSeams() {
                     }
                 }
             }
-            Game.world.overworldSeed = saved.seed; Game.world.places = saved.places; Game.world.overworldEdges = saved.edges;
+            Game.world.overworldSeed = saved.seed; Game.world.places = saved.places;
             Game.world.grid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
             Game.world.dungeons = saved.dungeons;
             return {mismatches, pairs, matchedBlocked, sameEitherOrder,
@@ -696,7 +695,7 @@ function testForestChunks() {
             if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
             Game.world.overworldTransition = null;
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.showOverworld({x: 0, y: 0});
 
             const W = Game.config.SCREEN_WIDTH;
             const H = Game.config.SCREEN_HEIGHT;
@@ -752,7 +751,7 @@ function testForestChunks() {
                 {key: 'c', treeX: 1, treeY: 1}, {key: 'd', treeX: 1, treeY: 1}];
             const blockedAtMax = Game.Chunks.enter(1, 1, 1, 0) === false;
             Game.world.chunkPath = [];
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.showOverworld({x: 0, y: 0});
 
             return {
                 where1, where2, whereOut,
@@ -784,7 +783,7 @@ function testForestChunks() {
 function testOverworldWaterAndBridgeShapes() {
     const result = run(`
         (function() {
-            Game.Areas.loadOverworldSection({x: 0, y: 0});
+            Game.Places.showOverworld({x: 0, y: 0});
 
             let isolatedWater = 0;
             let invalidBridges = 0;
