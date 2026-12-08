@@ -18,6 +18,10 @@ Game.Turn = (function() {
     let changedArea = false;
     let speedActions = 0;
 
+    // The moves asked for and not yet made, [{eid, toX, toY}], in order: the
+    // player's, then the monsters' (see queueMove).
+    let moves = [];
+
     /**
      * Move `eid` to (toX, toY) now: off the edge of an outdoor screen, an
      * attack on whatever blocks the way, or a step (the player picks up
@@ -27,7 +31,6 @@ Game.Turn = (function() {
         const pos = Game.ECS.getComponent(eid, 'position');
         if (!pos) return;
         const isPlayer = eid === Game.world.playerEid;
-        if (isPlayer && Game.world.overworldTransition) return;
 
         const stepX = Math.sign(toX - pos.x);
         const stepY = Math.sign(toY - pos.y);
@@ -64,16 +67,20 @@ Game.Turn = (function() {
         }
     }
 
-    /** Carry out the moves posted to the ECS queue ({type: 'move', entityId, toX, toY}). */
+    /** Carry out the queued moves, in the order they were asked for. */
     function processMoves() {
-        const events = Game.ECS.drainEvents();
-        for (let i = 0; i < events.length; i++) {
-            if (events[i].type === 'move') move(events[i].entityId, events[i].toX, events[i].toY);
-        }
+        const queued = moves;
+        moves = [];
+        for (const m of queued) move(m.eid, m.toX, m.toY);
     }
 
     return {
         move,
+
+        /** Ask for `eid` to move to (toX, toY): made in turn, by process() (see move). */
+        queueMove(eid, toX, toY) {
+            moves.push({eid, toX, toY});
+        },
 
         /** The player attacked this turn. */
         noteAttack() {
@@ -90,6 +97,7 @@ Game.Turn = (function() {
             playerAttacked = false;
             changedArea = false;
             speedActions = 0;
+            moves = [];
         },
 
         // One player action. With a speed boost the player acts twice

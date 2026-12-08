@@ -60,7 +60,8 @@
             }
             const step = Keys.direction(key);
             if (step) {
-                controller.handleMove(step[0], step[1]);
+                // Moves wait for the screen to finish sliding over.
+                if (!Game.Slide.active()) controller.handleMove(step[0], step[1]);
                 e.preventDefault();
                 return;
             }

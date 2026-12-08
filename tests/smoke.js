@@ -4,7 +4,8 @@
 // the order they need.
 const {initializeSession} = require('./harness');
 const {
-    testEventBusResetScopes,
+    testEventBus,
+    testEveryEventIsHeard,
     testStateResetsToFresh,
     testSkyUpdatesWithoutRenderer,
     testScreenStack,
@@ -28,6 +29,7 @@ const {
     testOldDungeonDepthDoesNotIncreaseAfterLevelUp,
     testAdditionalDungeonEntrancePersistence,
     testOverworldSectionTravelAndPersistence,
+    testScreenSlideHoldsMoves,
     testMoonPhases,
     testDayNightClock,
     testWindSway,
@@ -41,11 +43,12 @@ const {
     testForestChunks,
     testOverworldWaterAndBridgeShapes,
     testCombatDamageEvent,
-    testItemCreatedEvent,
+    testItemCreation,
     testItemTaxonomy,
+    testSpawnTableFromCatalog,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
-    testMonsterCreatedEvent,
+    testMonsterCreation,
     testGlowSurvivesLeavingAPlace,
     testFallFoliage,
     testStartBedrollReachable,
@@ -66,7 +69,8 @@ const {
 );
 
 testIndexScriptOrderMatchesManifest();
-testEventBusResetScopes();
+testEventBus();
+testEveryEventIsHeard();
 testStateResetsToFresh();
 testSkyUpdatesWithoutRenderer();
 testScreenStack();
@@ -90,6 +94,7 @@ testDungeonStairsRespectMaxDepth();
 testOldDungeonDepthDoesNotIncreaseAfterLevelUp();
 testAdditionalDungeonEntrancePersistence();
 testOverworldSectionTravelAndPersistence();
+testScreenSlideHoldsMoves();
 testOverworldWaterAndBridgeShapes();
 testDayNightClock();
 testMoonPhases();
@@ -104,8 +109,9 @@ testForestChunks();
 testScreenSeams();
 testFallFoliage();
 testCombatDamageEvent();
-testItemCreatedEvent();
+testItemCreation();
 testItemTaxonomy();
+testSpawnTableFromCatalog();
 testNewItemEffects();
 testEffectsAddUpAndWearOff();
 testBedroll();
@@ -117,7 +123,7 @@ testFishing();
 testFishingRules();
 testShoreTime();
 testTackle();
-testMonsterCreatedEvent();
+testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
 
 console.log('Smoke tests passed');

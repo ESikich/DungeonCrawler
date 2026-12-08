@@ -138,7 +138,6 @@ Game.Camp = (function() {
                 : (Game.Weather.isStormy()
                     ? 'The storm is still going. Time to move on!'
                     : 'The storm is over. You pack up your bedroll.'));
-            Game.Events.emit('player.slept', {entityId: playerEid, kind, healed: 0});
             return;
         }
         const healed = sleep && sleep.healed || 0;
@@ -146,7 +145,6 @@ Game.Camp = (function() {
             ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
             : 'Good morning! You made it through the night.');
         if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
-        Game.Events.emit('player.slept', {entityId: playerEid, kind, healed});
     }
 
     /**

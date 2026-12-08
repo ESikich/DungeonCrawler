@@ -197,13 +197,7 @@
                 Game.OverworldGen.cleanupTinyWater(Game.world.grid);
             }
 
-            Game.world.overworldTransition = {
-                fromGrid: oldGrid,
-                toGrid: Game.world.grid,
-                direction: direction,
-                startTime: Date.now(),
-                duration: 430
-            };
+            Game.Events.emit('world.slid', {fromGrid: oldGrid, toGrid: Game.world.grid, direction});
 
             Game.Vision.update(Game.world.playerEid);
             addMessage('You travel to another part of the overworld.');

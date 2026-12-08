@@ -10,7 +10,7 @@
 
 Game.Renderer = (function() {
     'use strict';
-    const {animationSeconds, gridWidth, gridHeight, gridOrigin, slideEase, parseColor, clamp} = Game.Util;
+    const {animationSeconds, gridWidth, gridHeight, gridOrigin, parseColor, clamp} = Game.Util;
     const {Tile} = Game;
     
     // Private rendering state
@@ -219,8 +219,9 @@ Game.Renderer = (function() {
             let t = P.begin();
             ctx.save();
             ctx.translate(shakeOffset.x, shakeOffset.y);
-            if (world.overworldTransition) {
-                this.renderOverworldTransition(world, playerEid);
+            const sliding = Game.Slide.active();
+            if (sliding) {
+                this.renderOverworldTransition(playerEid);
                 t = P.lap('render.slide', t);
             } else {
                 this.renderDungeon(world, playerEid);   // times its own parts
@@ -242,7 +243,7 @@ Game.Renderer = (function() {
             Game.WeatherView.renderLightning(ctx, animationSeconds());
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
-            if (!world.overworldTransition && !off.fireflies) this.renderFireflies(world);
+            if (!sliding && !off.fireflies) this.renderFireflies(world);
             t = P.lap('render.fireflies', t);
             ctx.restore();
         },
@@ -287,7 +288,7 @@ Game.Renderer = (function() {
             const day = Game.TreeArt.today();
             updateSeasonTint(day);
             const P = Game.Perf;
-            const timed = grid === Game.world.grid && !Game.world.overworldTransition;
+            const timed = grid === Game.world.grid && !Game.Slide.active();
             let t = P.begin();
 
             // Outdoors: ground first, then shadows, then trees/rocks on top
@@ -401,13 +402,12 @@ Game.Renderer = (function() {
             ctx.restore();
         },
 
-        renderOverworldTransition(world, playerEid) {
-            const transition = world.overworldTransition;
+        renderOverworldTransition(playerEid) {
+            const transition = Game.Slide.current();
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!transition || !vision) return;
 
-            const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
-            const eased = slideEase(transition);
+            const eased = Game.Slide.progress();
             const width = Game.config.SCREEN_PIXEL_WIDTH;
             const height = Game.config.SCREEN_PIXEL_HEIGHT;
             const dx = transition.direction.x;
@@ -424,10 +424,6 @@ Game.Renderer = (function() {
             this.renderGrid(transition.toGrid, vision, newOffsetX, newOffsetY);
             const toOrigin = gridOrigin(transition.toGrid);
             this.renderEntities(playerEid, {x: newOffsetX + toOrigin.x, y: newOffsetY + toOrigin.y});
-
-            if (progress >= 1) {
-                world.overworldTransition = null;
-            }
         },
         
         renderTile(tile, x, y, vision, offsetX = 0, offsetY = 0, deferCasterImage = false) {

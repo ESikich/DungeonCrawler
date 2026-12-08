@@ -10,7 +10,6 @@ Game.ECS = (function() {
     let nextEntityId = 1;
     let entities = new Set();
     let components = {};
-    let eventQueue = [];
     
     // Public API
     return {
@@ -72,23 +71,11 @@ Game.ECS = (function() {
             return out;
         },
         
-        // Event system
-        postEvent(event) {
-            eventQueue.push(event);
-        },
-        
-        drainEvents() {
-            const events = eventQueue.slice();
-            eventQueue = [];
-            return events;
-        },
-        
         // System management
         reset() {
             nextEntityId = 1;
             entities.clear();
             components = {};
-            eventQueue = [];
         },
         
         // Debug/utility methods

@@ -132,12 +132,7 @@ Game.Controller = (function() {
             const pp = ecs.getComponent(Game.world.playerEid, 'position');
             if (!pp) return;
             
-            ecs.postEvent({
-                type: 'move', 
-                entityId: Game.world.playerEid, 
-                toX: pp.x + dx, 
-                toY: pp.y + dy
-            });
+            Game.Turn.queueMove(Game.world.playerEid, pp.x + dx, pp.y + dy);
             
             // Process the turn (enemies may move less frequently if player has speed boost)
             Game.Turn.process();

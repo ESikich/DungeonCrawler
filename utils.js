@@ -73,12 +73,6 @@ Game.Util = (function() {
         };
     }
 
-    /** How far a screen slide (Game.world.overworldTransition) has got, 0-1, eased in and out. */
-    function slideEase(transition) {
-        const progress = Math.min(1, (Date.now() - transition.startTime) / transition.duration);
-        return progress * progress * (3 - 2 * progress);
-    }
-
     /**
      * Parse a color name into RGB array
      */
@@ -114,5 +108,5 @@ Game.Util = (function() {
         return Math.max(min, Math.min(max, value));
     }
 
-    return {randInt, randomSeed, animationSeconds, inBounds, gridWidth, gridHeight, findTile, gridOrigin, slideEase, parseColor, clamp};
+    return {randInt, randomSeed, animationSeconds, inBounds, gridWidth, gridHeight, findTile, gridOrigin, parseColor, clamp};
 })();

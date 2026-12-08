@@ -574,7 +574,6 @@ function testOverworldSectionTravelAndPersistence() {
                 Game.world.overworldSection.x === 1 &&
                 Game.world.overworldSection.y === 0 &&
                 p.x === 0;
-            Game.world.overworldTransition = null;
 
             Game.world.grid[2][2] = Game.Tile.specialFloor([7, 8, 9]);
 
@@ -585,7 +584,6 @@ function testOverworldSectionTravelAndPersistence() {
             const returnedWest = Game.world.overworldSection.x === 0 &&
                 Game.world.overworldSection.y === 0 &&
                 p.x === Game.config.SCREEN_WIDTH - 1;
-            Game.world.overworldTransition = null;
             const marker = Game.world.grid[1][1];
             const originPersisted = marker && marker.color[0] === 4 &&
                 marker.color[1] === 5 && marker.color[2] === 6;
@@ -596,7 +594,6 @@ function testOverworldSectionTravelAndPersistence() {
             const eastMarker = Game.world.grid[2][2];
             const eastPersisted = eastMarker && eastMarker.color[0] === 7 &&
                 eastMarker.color[1] === 8 && eastMarker.color[2] === 9;
-            Game.world.overworldTransition = null;
 
             // A saved screen comes back exactly as it was left: generation's
             // clean-up passes (which would drop a bridge over dry land) don't
@@ -694,7 +691,6 @@ function testForestChunks() {
         (function() {
             if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
-            Game.world.overworldTransition = null;
             Game.Places.showOverworld({x: 0, y: 0});
 
             const W = Game.config.SCREEN_WIDTH;
@@ -707,7 +703,6 @@ function testForestChunks() {
             Game.world.grid[ty][tx - 1] = Game.Tile.grass();
             p.x = tx - 1; p.y = ty;
             Game.Turn.move(Game.world.playerEid, tx, ty);
-            Game.world.overworldTransition = null;
 
             const depth1 = Game.Chunks.depth();
             const where1 = Game.Areas.where() + ':' + Game.Areas.depth();
@@ -720,20 +715,17 @@ function testForestChunks() {
             // Go one level deeper through a tree inside the chunk.
             Game.world.grid[p.y][1] = Game.Tile.tree();
             Game.Turn.move(Game.world.playerEid, 1, p.y);
-            Game.world.overworldTransition = null;
             const depth2 = Game.Chunks.depth();
             const where2 = Game.Areas.where() + ':' + Game.Areas.depth();
             const size2 = {w: Game.world.grid[0].length, h: Game.world.grid.length};
 
             // Walk back out west: depth 2 -> depth 1, beside the inner tree (x=0).
             Game.Turn.move(Game.world.playerEid, -1, p.y);
-            Game.world.overworldTransition = null;
             const backToDepth1 = Game.Chunks.depth() === 1 && p.x === 0;
             const markerKept = Game.world.grid[2][2].color[0] === 1;
 
             // Walk west again: leaves the chunk and lands beside the original tree.
             Game.Turn.move(Game.world.playerEid, -1, p.y);
-            Game.world.overworldTransition = null;
             const emerged = Game.Chunks.depth() === 0 &&
                 Game.world.overworldSection.x === 0 && Game.world.overworldSection.y === 0 &&
                 p.x === tx - 1 && p.y === ty;
@@ -741,10 +733,8 @@ function testForestChunks() {
 
             // Re-entering the same tree restores the same chunk.
             Game.Turn.move(Game.world.playerEid, tx, ty);
-            Game.world.overworldTransition = null;
             const persisted = Game.Chunks.depth() === 1 && Game.world.grid[2][2].color[0] === 1;
             Game.Turn.move(Game.world.playerEid, -1, p.y);
-            Game.world.overworldTransition = null;
 
             // Depth limit.
             Game.world.chunkPath = [{key: 'a', treeX: 1, treeY: 1}, {key: 'b', treeX: 1, treeY: 1},
@@ -778,6 +768,55 @@ function testForestChunks() {
     assert(result.blockedAtMax, 'forests should not go deeper than the maximum depth');
     assert(result.sizes.every(s => s.width % 2 === 1 && s.height % 2 === 1 && s.width >= 3 && s.height >= 3),
         'forest chunk sizes should be odd and at least 3x3');
+}
+
+function testScreenSlideHoldsMoves() {
+    // Walking off the edge slides the screen over (Game.Slide, not the run's
+    // state): the game screen holds moves until it's over, and it ends by itself.
+    const result = run(`
+        (function() {
+            if (!Game.Areas.outdoors()) Game.Dungeons.exit();
+            Game.world.chunkPath = [];
+            Game.Slide.reset();
+            const W = Game.config.SCREEN_WIDTH;
+            const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2);
+            Game.Places.showOverworld({x: 1, y: 0});
+            Game.world.grid[midY][0] = Game.Tile.grass();
+            Game.world.grid[midY][1] = Game.Tile.grass();
+            Game.Places.save();
+            Game.Places.showOverworld({x: 0, y: 0});
+            Game.world.grid[midY][W - 1] = Game.Tile.grass();
+            Game.Screens.reset('game');
+
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            p.x = W - 1; p.y = midY;
+            const key = k => Game.Screens.input(k, {key: k, code: k, preventDefault() {}});
+            key('d');
+            const slide = Game.Slide.current();
+            const started = !!slide && slide.direction.x === 1 && slide.toGrid === Game.world.grid &&
+                !('overworldTransition' in Game.world);
+            const turns = Game.state.turnCount;
+            key('d');
+            const held = p.x === 0 && Game.state.turnCount === turns;
+
+            slide.startTime -= Game.Slide.DURATION_MS;   // its time is up
+            const ended = !Game.Slide.active() && Game.Slide.progress() === 1;
+            key('d');
+            const movesAgain = p.x === 1;
+
+            Game.Slide.start(Game.world.grid, Game.world.grid, {x: 1, y: 0});
+            Game.resetRun();
+            const resetClears = !Game.Slide.active();
+            Game.Controller.initGame();
+            return {started, held, ended, movesAgain, resetClears};
+        })();
+    `);
+
+    assert(result.started, 'walking off the edge should start a slide in Game.Slide, not in Game.world');
+    assert(result.held, 'the game screen should hold moves (and the turn) while the screen slides');
+    assert(result.ended, 'a slide should end by itself when its time is up');
+    assert(result.movesAgain, 'moves should go through again once the slide is over');
+    assert(result.resetClears, 'resetting the run should stop a slide under way');
 }
 
 function testOverworldWaterAndBridgeShapes() {
@@ -896,6 +935,7 @@ function testOverworldWaterAndBridgeShapes() {
 }
 
 module.exports = {
+    testScreenSlideHoldsMoves,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,
     testStartIsNeverStranded,

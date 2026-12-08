@@ -47,7 +47,7 @@ Game.Monsters = (function() {
                     else if (dy !== 0) my = dy > 0 ? 1 : -1;
 
                     if (mx !== 0 || my !== 0) {
-                        Game.ECS.postEvent({type: 'move', entityId: eid, toX: pos.x + mx, toY: pos.y + my});
+                        Game.Turn.queueMove(eid, pos.x + mx, pos.y + my);
                     }
                 }
             }
@@ -63,12 +63,7 @@ Game.Monsters = (function() {
                     const newX = pos.x + randomDir[0];
                     const newY = pos.y + randomDir[1];
 
-                    Game.ECS.postEvent({
-                        type: 'move', 
-                        entityId: eid, 
-                        toX: newX, 
-                        toY: newY
-                    });
+                    Game.Turn.queueMove(eid, newX, newY);
                 }
             }
         },
@@ -94,17 +89,12 @@ Game.Monsters = (function() {
                         my = randomDir[1];
                     }
 
-                    Game.ECS.postEvent({type: 'move', entityId: eid, toX: pos.x + mx, toY: pos.y + my});
+                    Game.Turn.queueMove(eid, pos.x + mx, pos.y + my);
                 } else if (distance <= 4 && Math.random() < 0.3) {
                     // Sometimes move randomly when nearby
                     const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
                     const randomDir = directions[Math.floor(Math.random() * directions.length)];
-                    Game.ECS.postEvent({
-                        type: 'move', 
-                        entityId: eid, 
-                        toX: pos.x + randomDir[0], 
-                        toY: pos.y + randomDir[1]
-                    });
+                    Game.Turn.queueMove(eid, pos.x + randomDir[0], pos.y + randomDir[1]);
                 }
             }
         },
@@ -122,7 +112,7 @@ Game.Monsters = (function() {
                 else if (dy !== 0) my = dy > 0 ? 1 : -1;
 
                 if (mx !== 0 || my !== 0) {
-                    Game.ECS.postEvent({type: 'move', entityId: eid, toX: pos.x + mx, toY: pos.y + my});
+                    Game.Turn.queueMove(eid, pos.x + mx, pos.y + my);
                 }
             }
         }
@@ -386,18 +376,6 @@ Game.Monsters = (function() {
                 ecs.addComponent(eid, componentType, JSON.parse(JSON.stringify(componentData)));
             }
         }
-
-        Game.Events.emit('monster.created', {
-            entityId: eid,
-            position: {x, y},
-            descriptor: {
-                name: scaledData.name,
-                glyph: scaledData.glyph,
-                color: scaledData.color,
-                sprite: scaledData.sprite
-            },
-            behavior: scaledData.behavior || 'chase'
-        });
 
         return eid;
     }

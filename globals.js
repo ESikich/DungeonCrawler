@@ -52,7 +52,7 @@ const Game = {
      * Put the run's state, world and stats back to their fresh
      * values, in place (so held references, such as Game.world in a
      * closure, stay good), and empty what the modules keep for a run:
-     * the entities, the turn under way and the weather shown.
+     * the entities, the turn under way, the weather shown and any screen slide.
      */
     resetRun() {
         // Empty each and fill it from fresh, keeping the object itself.
@@ -66,6 +66,7 @@ const Game = {
         this.ECS.reset();
         this.Turn.reset();
         this.Weather.reset();
+        this.Slide.reset();
     },
 
     // --- World Data ---
@@ -78,7 +79,6 @@ const Game = {
             grid: [],          // the screen the player is on: overworld, forest, shore or dungeon floor (its place's own grid)
             places: {},             // every screen been on, by key: grid, things there... (see Game.Places)
             overworldSection: { x: 0, y: 0 },
-            overworldTransition: null,
             overworldSeed: Game.Util.randomSeed(),
             chunkPath: [],          // the forest or shore chunks the player is inside, outermost first
             dungeons: {},           // the dungeons found so far, by id (see Game.Dungeons)
@@ -89,55 +89,39 @@ const Game = {
     },
 
     // --- Gameplay Event Bus ---
+    // What the rules tell the view: each event below has a listener (the
+    // screens, visual-integration.js, Game.Slide), so emit one only where
+    // something reacts to it. Listeners stay for the life of the page.
+    //   combat.damage, player.healed, player.death, player.levelUp,
+    //   progression.xpAwarded, item.permanentBoostApplied, item.bombUsed,
+    //   item.goldPickedUp, item.pickedUp, item.notice, player.sleepStarted,
+    //   fishing.aimStarted, tackle.opened, world.slid, world.descendStart,
+    //   world.descended, game.resetStart
     Events: {
-        appListeners: {},
-        sessionListeners: {},
+        listeners: {},
 
-        on(type, handler, options) {
-            const scope = options && options.scope === 'session' ? 'session' : 'app';
-            const listeners = scope === 'session' ? this.sessionListeners : this.appListeners;
-
-            if (!listeners[type]) {
-                listeners[type] = [];
-            }
-            listeners[type].push(handler);
-            return () => this.off(type, handler, {scope});
+        /** Call handler(payload) on each `type` event. Returns a function that stops it. */
+        on(type, handler) {
+            (this.listeners[type] || (this.listeners[type] = [])).push(handler);
+            return () => this.off(type, handler);
         },
 
-        off(type, handler, options) {
-            const scope = options && options.scope === 'session' ? 'session' : 'app';
-            const listeners = scope === 'session' ? this.sessionListeners : this.appListeners;
-            const handlers = listeners[type];
-            if (!handlers) return;
-            const index = handlers.indexOf(handler);
-            if (index !== -1) {
-                handlers.splice(index, 1);
-            }
+        off(type, handler) {
+            const handlers = this.listeners[type];
+            const index = handlers ? handlers.indexOf(handler) : -1;
+            if (index !== -1) handlers.splice(index, 1);
         },
 
         emit(type, payload) {
-            const handlers = [
-                ...(this.appListeners[type] || []),
-                ...(this.sessionListeners[type] || [])
-            ];
-            if (handlers.length === 0) return;
-
-            handlers.forEach(function(handler) {
+            const handlers = this.listeners[type];
+            if (!handlers) return;
+            for (const handler of handlers.slice()) {
                 try {
                     handler(payload || {});
                 } catch (error) {
                     console.error('Game event handler failed:', type, error);
                 }
-            });
-        },
-
-        clearSession() {
-            this.sessionListeners = {};
-        },
-
-        clearAll() {
-            this.appListeners = {};
-            this.sessionListeners = {};
+            }
         }
     },
 
@@ -183,8 +167,6 @@ const Game = {
         this.Events.emit('game.resetStart');
         this.resetRun();
         if (this.Screens) this.Screens.reset(screen);
-        this.Events.clearSession();
-        this.Events.emit('game.resetComplete');
     }
 };
 

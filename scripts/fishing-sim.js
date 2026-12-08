@@ -138,7 +138,6 @@ function simulate(opts) {
                 p.x = home.x - 6 + i; p.y = row;
                 Game.world.grid[p.y][p.x] = Game.Tile.grass();
                 Game.Areas.enterShore(1, 0, kind === 'lake' ? Game.Tile.water() : Game.Tile.ocean());
-                Game.world.overworldTransition = null;
                 const g = Game.world.grid;
                 const me = Game.ECS.getComponent(eid, 'position');
                 const spots = [];
@@ -151,7 +150,6 @@ function simulate(opts) {
                 }
                 if (spots.length) shores.push({kind, spots});
                 Game.Turn.move(eid, -1, me.y);
-                Game.world.overworldTransition = null;
             }
         }
     }

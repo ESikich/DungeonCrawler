@@ -85,7 +85,6 @@ Game.Items = (function() {
             if (!amounts) return false;
             const turns = item.turns || 15;
             Game.Effects.add(playerEid, item.boostType, turns, amounts(item, item.bonus || 3));
-            this.emitTempBoost(playerEid, Game.ECS.getComponent(playerEid, 'position'), item.boostType, turns);
 
             // Track usage based on item kind
             if (item.kind === 'scroll') {
@@ -275,16 +274,6 @@ Game.Items = (function() {
             return false;
         },
 
-        emitTempBoost(playerEid, ppos, boostType, turns) {
-            if (!ppos) return;
-            Game.Events.emit('item.tempBoostApplied', {
-                entityId: playerEid,
-                position: {x: ppos.x, y: ppos.y},
-                boostType,
-                turns
-            });
-        },
-
         mapFloor(playerEid) {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!vision) return false;
@@ -463,6 +452,7 @@ Game.Items = (function() {
         defineGold(options) {
             return Object.assign({
                 kind: 'gold',
+                spawns: false,   // dropped as loot, with its amount
                 name: 'Gold Coins',
                 glyph: '$',
                 color: 'gold',
@@ -593,14 +583,6 @@ Game.Items = (function() {
         Game.ECS.addComponent(eid, 'blocker', {passable: true});
         const glow = RARITY_GLOW[data.rarity];
         if (glow) Game.ECS.addComponent(eid, 'glow', {color: data.color, ...glow, phase: Math.random() * Math.PI * 2});
-
-        Game.Events.emit('item.created', {
-            entityId: eid,
-            position: {x, y},
-            item: data,
-            rarity: data.rarity || 'common'
-        });
-
         return eid;
     }
 
@@ -611,46 +593,53 @@ Game.Items = (function() {
         return Game.Items.createFromData(Game.Items.dataFor(type), x, y);
     }
 
+    // How often each rarity turns up on a dungeon floor (an item of the
+    // rarity picked is then as likely as any other of it).
+    const SPAWN_ODDS = [['common', 0.7], ['rare', 0.25], ['epic', 0.05]];
+
+    /**
+     * The items that turn up on dungeon floors, by rarity: every registered
+     * item but those with spawns: false. {common: [id...], rare: [...], epic: [...]}
+     */
+    function spawnTable() {
+        const table = {};
+        for (const [rarity] of SPAWN_ODDS) table[rarity] = [];
+        for (const id of Object.keys(ItemRegistry)) {
+            const data = ItemRegistry[id];
+            if (data.spawns === false) continue;
+            const list = table[data.rarity || 'common'];
+            if (!list) throw new Error('Item ' + id + ' has a rarity no floor spawns: ' + data.rarity);
+            list.push(id);
+        }
+        return table;
+    }
+
+    /** A random item id for a dungeon floor, from `table` (see spawnTable). */
+    function rollSpawn(table) {
+        let roll = Math.random();
+        for (const [rarity, odds] of SPAWN_ODDS) {
+            if (roll < odds || rarity === 'epic') {
+                const list = table[rarity];
+                return list[randInt(0, list.length - 1)];
+            }
+            roll -= odds;
+        }
+        return null;
+    }
+
     /**
      * Spawn items randomly in the rooms of `level` ({rooms}: a new dungeon
      * floor), avoiding the player position
      */
     function spawnItemsAvoiding(px, py, level) {
+        const table = spawnTable();
         for (let i = 0; i < level.rooms.length; i++) {
             if (Math.random() < 0.5) {
                 const r = level.rooms[i];
                 const x = randInt(r.x, r.x + r.width - 1);
                 const y = randInt(r.y, r.y + r.height - 1);
                 if (x === px && y === py) continue;
-
-                // Updated item spawn list with new items
-                const commonItems = ['potion', 'bomb', 'scroll', 'minorHeal', 'antidote'];
-                const rareItems = [
-                    'speed', 'strength', 'megaHeal', 'scrollGreaterLight',
-                    'berserkerRage', 'bigBomb', 'ironSkin', 'fleetfoot',
-                    'clarity', 'mending', 'focusElixir', 'graceElixir',
-                    'guardianElixir', 'scrollMapping', 'scrollDetection',
-                    'scrollBlink', 'scrollSilence',
-                    'lureSpoon', 'lureCrankbait', 'lureTopwater'
-                ];
-                const epicItems = [
-                    'vision', 'vitality', 'powerStone', 'eyeOfTruth',
-                    'titanElixir', 'glassFury', 'scrollWarding',
-                    'heartRelic', 'lensRelic', 'bladeRelic',
-                    'featherRelic', 'coinRelic', 'scholarRelic'
-                ];
-
-                let itemType;
-                const roll = Math.random();
-                if (roll < 0.7) {
-                    itemType = commonItems[randInt(0, commonItems.length - 1)];
-                } else if (roll < 0.95) {
-                    itemType = rareItems[randInt(0, rareItems.length - 1)];
-                } else {
-                    itemType = epicItems[randInt(0, epicItems.length - 1)];
-                }
-
-                Game.Items.create(itemType, x, y);
+                Game.Items.create(rollSpawn(table), x, y);
             }
         }
     }
@@ -798,6 +787,7 @@ Game.Items = (function() {
         dataFor: itemDataFor,
         createFromData: createItemFromData,
         create: createItem,
+        spawnTable,
         spawnAvoiding: spawnItemsAvoiding,
         dropLoot,
         pickupAt: pickupItemsAt,

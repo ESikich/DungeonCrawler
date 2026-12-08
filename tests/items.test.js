@@ -9,7 +9,7 @@ function testCombatDamageEvent() {
             const unsubscribe = Game.Events.on('combat.damage', function(event) {
                 damageEvents++;
                 lastAmount = event.amount;
-            }, {scope: 'session'});
+            });
 
             const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const targetId = Game.ECS.createEntity();
@@ -34,31 +34,21 @@ function testCombatDamageEvent() {
     assert(result.remainingHp < 999, 'combat attack should still apply damage');
 }
 
-function testItemCreatedEvent() {
+function testItemCreation() {
     const result = run(`
         (function() {
-            let createdEvents = 0;
-            let createdName = null;
-            const unsubscribe = Game.Events.on('item.created', function(event) {
-                createdEvents++;
-                createdName = event.item && event.item.name;
-            }, {scope: 'session'});
-
             const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const itemId = Game.Items.create('potion', ppos.x, ppos.y);
-            unsubscribe();
-
-            return {
-                createdEvents,
-                createdName,
-                hasItem: !!Game.ECS.getComponent(itemId, 'item')
-            };
+            const item = Game.ECS.getComponent(itemId, 'item');
+            const out = {name: item && item.name, copied: item !== Game.Items.registry.potion,
+                at: JSON.stringify(Game.ECS.getComponent(itemId, 'position')) === JSON.stringify({x: ppos.x, y: ppos.y})};
+            Game.ECS.destroyEntity(itemId);
+            return out;
         })();
     `);
 
-    assert(result.createdEvents === 1, 'Game.Items.create should emit one item.created event');
-    assert(result.createdName === 'Healing Potion', 'item.created should include item data');
-    assert(result.hasItem, 'Game.Items.create should still create an item entity');
+    assert(result.name === 'Healing Potion' && result.at, 'Game.Items.create should make the item entity where asked');
+    assert(result.copied, 'an item entity should hold its own copy of the catalog data');
 }
 
 function testItemTaxonomy() {
@@ -201,31 +191,46 @@ function testGlowSurvivesLeavingAPlace() {
         'glows should come back with the place: ' + JSON.stringify(result));
 }
 
-function testMonsterCreatedEvent() {
+function testSpawnTableFromCatalog() {
+    // What turns up on dungeon floors comes from the catalog: every item by
+    // its rarity, except those marked spawns: false (gear, gold, starter lures).
     const result = run(`
         (function() {
-            let createdEvents = 0;
-            let createdName = null;
-            const unsubscribe = Game.Events.on('monster.created', function(event) {
-                createdEvents++;
-                createdName = event.descriptor && event.descriptor.name;
-            }, {scope: 'session'});
+            const table = Game.Items.spawnTable();
+            Game.Items.register('smokeRareThing', {kind: 'trinket', name: 'Smoke Thing', rarity: 'rare', effect: 'none'});
+            const withNew = Game.Items.spawnTable();
+            delete Game.Items.registry.smokeRareThing;
+            return {table, newSpawns: withNew.rare.includes('smokeRareThing')};
+        })();
+    `);
+    const {table} = result;
+    const all = [].concat(table.common, table.rare, table.epic);
+    for (const id of ['bedroll', 'fishingPole', 'tackleBox', 'gold', 'lureSpinner', 'lureJig']) {
+        assert(!all.includes(id), id + ' should not turn up on dungeon floors');
+    }
+    for (const [id, rarity] of [['potion', 'common'], ['bomb', 'common'], ['scrollHaste', 'rare'],
+        ['lureSpoon', 'rare'], ['bigBomb', 'rare'], ['scholarRelic', 'epic'], ['glassFury', 'epic']]) {
+        assert(table[rarity].includes(id), id + ' should turn up as a ' + rarity + ' item');
+    }
+    assert(table.common.length === 5 && table.rare.length === 21 && table.epic.length === 13,
+        'spawn table sizes changed: ' + [table.common.length, table.rare.length, table.epic.length].join('/'));
+    assert(result.newSpawns, 'a newly registered item should spawn without editing a list');
+}
 
+function testMonsterCreation() {
+    const result = run(`
+        (function() {
             const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const monsterId = Game.Monsters.createFromData(Game.Monsters.dataFor('slime'), ppos.x, ppos.y);
-            unsubscribe();
-
-            return {
-                createdEvents,
-                createdName,
-                hasAi: !!Game.ECS.getComponent(monsterId, 'ai')
-            };
+            const out = {name: Game.ECS.getComponent(monsterId, 'descriptor').name,
+                hasAi: !!Game.ECS.getComponent(monsterId, 'ai')};
+            Game.ECS.destroyEntity(monsterId);
+            return out;
         })();
     `);
 
-    assert(result.createdEvents === 1, 'Game.Monsters.createFromData should emit one monster.created event');
-    assert(result.createdName === 'Green Slime', 'monster.created should include descriptor data');
-    assert(result.hasAi, 'Game.Monsters.createFromData should still create an AI entity');
+    assert(result.name === 'Green Slime', 'Game.Monsters.createFromData should name the monster');
+    assert(result.hasAi, 'Game.Monsters.createFromData should create an AI entity');
 }
 
 function testStartBedrollReachable() {
@@ -539,12 +544,13 @@ function testEffectsAddUpAndWearOff() {
 }
 
 module.exports = {
+    testSpawnTableFromCatalog,
     testCombatDamageEvent,
-    testItemCreatedEvent,
+    testItemCreation,
     testItemTaxonomy,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
-    testMonsterCreatedEvent,
+    testMonsterCreation,
     testGlowSurvivesLeavingAPlace,
     testStartBedrollReachable,
     testBedroll

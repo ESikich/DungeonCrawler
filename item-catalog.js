@@ -2,6 +2,9 @@
  *  Item catalog: every item in the game, by id, registered with
  *  Game.Items.register. How items work (effects, the helpers used here,
  *  spawning and pickup) is items.js.
+ *
+ *  Every item turns up on dungeon floors as often as its rarity says
+ *  (see Game.Items.spawnAvoiding), unless it has spawns: false.
  *  ========================= */
 
 (function() {
@@ -250,9 +253,10 @@
         'bomb': ItemHelpers.explosive('Bomb', 18, 1, 'red', 'common'),
         'bigBomb': ItemHelpers.explosive('Greater Bomb', 25, 2, 'orange', 'rare'),
 
-        // === GEAR (kept after use) ===
+        // === GEAR (kept after use; given, never found in the dungeons) ===
         'bedroll': {
             kind: 'gear',
+            spawns: false,
             name: 'Bedroll',
             glyph: '=',
             color: 'green',
@@ -285,6 +289,7 @@
         // (see deliverFishingPole).
         'fishingPole': {
             kind: 'gear',
+            spawns: false,
             name: 'Fishing Pole',
             glyph: '/',
             color: 'brown',
@@ -309,6 +314,7 @@
         // Left beside the fishing pole: rigs, lures and live bait (see Game.Tackle).
         'tackleBox': {
             kind: 'gear',
+            spawns: false,
             name: 'Tackle Box',
             glyph: '=',
             color: 'green',
@@ -334,7 +340,8 @@
             effect: 'tackle',
             reusable: true
         },
-        // Lures go straight into the tackle box when picked up.
+        // Lures go straight into the tackle box when picked up. Spinners and
+        // jigs come in the starter box, so only the others turn up in the dungeons.
         'lureSpoon': {
             kind: 'lure', lure: 'spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
             desc: 'A wobbling metal spoon. Pike, lake trout and salmon love it.'
@@ -348,11 +355,11 @@
             desc: 'A surface lure for calm, warm evenings.'
         },
         'lureSpinner': {
-            kind: 'lure', lure: 'spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare',
+            kind: 'lure', lure: 'spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare', spawns: false,
             desc: 'A flashing inline spinner.'
         },
         'lureJig': {
-            kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare',
+            kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
             desc: 'A weighted jig head.'
         },
 

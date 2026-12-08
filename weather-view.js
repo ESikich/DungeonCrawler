@@ -6,7 +6,7 @@
 
 Game.WeatherView = (function() {
     'use strict';
-    const {animationSeconds, gridOrigin, slideEase, clamp} = Game.Util;
+    const {animationSeconds, gridOrigin, clamp} = Game.Util;
     const {Tile} = Game;
 
     // Cloud shadows are computed on a coarse grid (one sample per CLOUD_CELL
@@ -35,7 +35,11 @@ Game.WeatherView = (function() {
     // stay where they were when you slide back.
     let cloudCamera = null;
     let cloudCameraSeed = null;
-    let cloudLastTransition = null;
+    Game.Events.on('world.slid', e => {
+        if (!cloudCamera) return;   // made from the screen the player is now on
+        cloudCamera.x += e.direction.x * Game.config.SCREEN_WIDTH;
+        cloudCamera.y += e.direction.y * Game.config.SCREEN_HEIGHT;
+    });
 
     /** Top-left of the visible play area in world tiles, for the cloud map. */
     function cloudView() {
@@ -44,17 +48,11 @@ Game.WeatherView = (function() {
             const section = Game.world.overworldSection;
             cloudCamera = {x: section.x * w, y: section.y * h};
             cloudCameraSeed = Game.world.overworldSeed;
-            cloudLastTransition = Game.world.overworldTransition;
         }
-        const transition = Game.world.overworldTransition;
-        if (transition && transition !== cloudLastTransition) {
-            cloudCamera.x += transition.direction.x * w;
-            cloudCamera.y += transition.direction.y * h;
-        }
-        cloudLastTransition = transition;
+        const transition = Game.Slide.current();
         if (!transition) return {x: cloudCamera.x, y: cloudCamera.y};
         // Mid-slide the new screen sits (1 - eased) of a screen away.
-        const remaining = 1 - slideEase(transition);
+        const remaining = 1 - Game.Slide.progress();
         return {
             x: cloudCamera.x - transition.direction.x * remaining * w,
             y: cloudCamera.y - transition.direction.y * remaining * h
@@ -255,7 +253,7 @@ Game.WeatherView = (function() {
         const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const grid = world.grid;
         const origin = gridOrigin(grid);
-        const sliding = !!world.overworldTransition;
+        const sliding = Game.Slide.active();
         const sky = Game.Weather.sky();
         Game.Rain.update(seconds, sky.rain, W, H,
             (px, py) => Game.Wind.gust(px / T, py / T, seconds),

@@ -5,6 +5,7 @@ const browserScripts = [
     'globals.js',
     'profiler.js',
     'utils.js',
+    'slide.js',
     'messages.js',
     'tiles.js',
     'clock.js',

@@ -93,10 +93,9 @@ Game.Dungeons = (function() {
     }
 
     // Keep the place the player is leaving, for a floor or the overworld:
-    // no screen slide, and the monsters there get no free hit on arrival.
+    // the monsters there get no free hit on arrival.
     function leavePlace() {
         Game.Places.save();
-        Game.world.overworldTransition = null;
         Game.Turn.noteAreaChange();
     }
 
@@ -170,13 +169,6 @@ Game.Dungeons = (function() {
             const dungeon = remember(section, entrance);
             if (!Number.isInteger(dungeon.maxDepth)) dungeon.maxDepth = playerLevel();
             Game.world.activeDungeonId = dungeon.id;
-
-            Game.Events.emit('world.enterDungeon', {
-                floor: Game.state.floor,
-                playerId: Game.world.playerEid,
-                dungeonId: dungeon.id,
-                maxDepth: dungeon.maxDepth
-            });
             goToFloor(-1, 'up', 'You enter the dungeon...');
         },
 
@@ -185,11 +177,6 @@ Game.Dungeons = (function() {
          * the side the player came up (exitDirection {x, y}; below it if none).
          */
         exit(exitDirection) {
-            Game.Events.emit('world.exitDungeon', {
-                floor: Game.state.floor,
-                playerId: Game.world.playerEid
-            });
-
             const dungeon = active();
             leavePlace();
             Game.Places.showOverworld(dungeon && dungeon.section ? dungeon.section : {x: 0, y: 0});

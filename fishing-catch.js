@@ -432,7 +432,6 @@ Object.assign(Game.Fishing, (function() {
         } else {
             addMessage('You let the ' + sp.name + ' go.');
         }
-        Game.Events.emit('fishing.caught', {species: sp.id, lb: c.size.lb, inches: c.size.inches, kept});
         return {kept};
     }
 

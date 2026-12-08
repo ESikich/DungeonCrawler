@@ -250,7 +250,7 @@ Game.Perf = (function() {
     function startSliding() {
         let dir = 1;
         const step = () => {
-            if (Game.world.overworldTransition) return;
+            if (Game.Slide.active()) return;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             Game.Areas.changeOverworldSection(dir > 0 ? Game.config.SCREEN_WIDTH : -1, p.y);
             dir = -dir;
@@ -261,7 +261,7 @@ Game.Perf = (function() {
     function stopSliding() {
         if (slideTimer) clearInterval(slideTimer);
         slideTimer = null;
-        Game.world.overworldTransition = null;
+        Game.Slide.reset();
     }
 
     const POST = ['cssFilters', 'cssOverlays', 'crt', 'noise'];

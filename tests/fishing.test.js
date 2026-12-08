@@ -113,7 +113,6 @@ function testShoreChunks() {
                 });
                 Game.Places.save();
                 const used = Game.Items.useInventoryItem(index);
-                Game.world.overworldTransition = null;
                 const g = Game.world.grid;
                 const here = g[p.y][p.x];
                 const ahead = g[p.y + dy] && g[p.y + dy][p.x + dx];
@@ -132,15 +131,12 @@ function testShoreChunks() {
                     arriveX: p.x, arriveY: p.y};
                 // Walk off the land edge: back on the spot fished from.
                 Game.Turn.move(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
-                Game.world.overworldTransition = null;
                 r.backHome = Game.Areas.depth() === 0 && p.x === home.x && p.y === home.y;
                 // Coming back finds the same shore, arriving at the same spot.
                 const arrived = {x: r.arriveX, y: r.arriveY};
                 Game.Items.useInventoryItem(index);
-                Game.world.overworldTransition = null;
                 r.sameArrival = (Game.Areas.where() === 'shore') && p.x === arrived.x && p.y === arrived.y;
                 Game.Turn.move(eid, dx > 0 ? -1 : dx < 0 ? W : p.x, dy > 0 ? -1 : dy < 0 ? H : p.y);
-                Game.world.overworldTransition = null;
                 return r;
             });
 
@@ -149,7 +145,6 @@ function testShoreChunks() {
             clearAround(grid => { grid[home.y][home.x + 1] = Game.Tile.ocean(); });
             Game.Places.save();
             Game.Items.useInventoryItem(index);
-            Game.world.overworldTransition = null;
             const first = JSON.stringify(Game.world.grid.map(row => row.map(t => t.kind)));
             const oceanShore = Game.world.grid.some(row => row.some(t => t.kind === 'ocean'));
             const castUse = Game.Items.useInventoryItem(index);
@@ -158,10 +153,8 @@ function testShoreChunks() {
             const stillShore = (Game.Areas.where() === 'shore');
             // Walking off a side edge also leads back home.
             Game.Turn.move(eid, p.x, -1);
-            Game.world.overworldTransition = null;
             const sideHome = Game.Areas.depth() === 0 && p.x === home.x && p.y === home.y;
             Game.Items.useInventoryItem(index);
-            Game.world.overworldTransition = null;
             const same = JSON.stringify(Game.world.grid.map(row => row.map(t => t.kind))) === first;
 
             return {dryUse, dryMsg, dryDepth, faces, oceanShore, castUse, castMode, stillShore, sideHome, same};
@@ -206,7 +199,6 @@ function testWaterFeatures() {
                     Game.Places.save();
                     const w = make();
                     Game.Areas.enterShore(1, 0, w);
-                    Game.world.overworldTransition = null;
                     const g = Game.world.grid;
                     const dist = Game.WaterFeatures.distancesFromLand(g);
                     g.forEach((row, y) => row.forEach((t, x) => {
@@ -251,14 +243,11 @@ function testWaterFeatures() {
                     }));
                     if (i === 0) first = JSON.stringify(g.map(row => row.map(t => (t.features || []).join('+'))));
                     Game.Turn.move(eid, -1, p.y);
-                    Game.world.overworldTransition = null;
                     if (i === 0) {
                         p.x = home.x - 6; p.y = row;
                         Game.Areas.enterShore(1, 0, make());
-                        Game.world.overworldTransition = null;
                         again = JSON.stringify(Game.world.grid.map(row => row.map(t => (t.features || []).join('+'))));
                         Game.Turn.move(eid, -1, p.y);
-                        Game.world.overworldTransition = null;
                     }
                 }
                 tally.sameAgain = first === again;
@@ -370,7 +359,6 @@ function testFishing() {
             Game.state.timeMinutes = 12 * 60;
             Game.Weather.force = 0;
             Game.Items.useInventoryItem(0);                 // down to the shore
-            Game.world.overworldTransition = null;
             Game.Screens.reset('game');
             Game.Screens.open('inventory').use();           // the pole again: aim
             out.mode = Game.Screens.name();
@@ -644,7 +632,6 @@ function testShoreTime() {
             Game.Places.save();
             const overworldTurn = Game.Clock.minutesPerTurn();
             Game.Areas.enterShore(1, 0, Game.Tile.water());
-            Game.world.overworldTransition = null;
             out.atShore = Game.Areas.where() === 'shore';
             // A step's time: by the ground it lands on.
             const pos = Game.ECS.getComponent(eid, 'position');
@@ -716,7 +703,6 @@ function testTackle() {
             inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
             out.boxRig = T.current() && T.current().id;
             Game.Areas.enterShore(1, 0, Game.Tile.water());
-            Game.world.overworldTransition = null;
             const water = F.startTarget();
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
             T.state().bait.worm = 2;
@@ -818,7 +804,6 @@ function testFishingRules() {
             Game.Places.save();
             Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
             Game.Areas.enterShore(1, 0, Game.Tile.water());
-            Game.world.overworldTransition = null;
             const water = F.startTarget();
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
             const realVerdict = R.verdict;

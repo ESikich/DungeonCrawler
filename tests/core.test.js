@@ -5,22 +5,37 @@ const {browserScripts} = require('../scripts/manifest');
 const {run, assert, rootDir} = require('./harness');
 
 const HELPERS = ['randInt', 'randomSeed', 'animationSeconds', 'inBounds', 'gridWidth', 'gridHeight', 'findTile',
-    'gridOrigin', 'slideEase', 'parseColor', 'clamp'];
+    'gridOrigin', 'parseColor', 'clamp'];
 
-function testEventBusResetScopes() {
+function testEventBus() {
     const result = run(`
-        let appCount = 0;
-        let sessionCount = 0;
-        Game.Events.on('smoke.scope', function() { appCount++; });
-        Game.Events.on('smoke.scope', function() { sessionCount++; }, {scope: 'session'});
-        Game.Events.emit('smoke.scope');
+        let kept = 0, stopped = 0, after = 0;
+        Game.Events.on('smoke.bus', () => kept++);
+        const stop = Game.Events.on('smoke.bus', () => { stopped++; stop(); });
+        Game.Events.on('smoke.bus', () => after++);   // still called when one before it stops itself
+        Game.Events.on('smoke.bus', () => { throw new Error('smoke'); });
+        const error = console.error; console.error = () => {};
+        Game.Events.emit('smoke.bus');
         Game.resetAll();
-        Game.Events.emit('smoke.scope');
-        ({appCount, sessionCount});
+        Game.Events.emit('smoke.bus');
+        console.error = error;
+        delete Game.Events.listeners['smoke.bus'];
+        ({kept, stopped, after});
     `);
 
-    assert(result.appCount === 2, 'app event listeners should survive resetAll()');
-    assert(result.sessionCount === 1, 'session event listeners should be cleared by resetAll()');
+    assert(result.kept === 2, 'listeners should last the life of the page, through resetAll()');
+    assert(result.stopped === 1, 'the function on() returns should stop the listener');
+    assert(result.after === 2, 'a listener stopping itself, or throwing, should not skip the others');
+}
+
+function testEveryEventIsHeard() {
+    // Events are how the rules tell the view something happened: one that
+    // nothing listens to is dead code, so each one emitted needs a listener.
+    const code = browserScripts.map(file => fs.readFileSync(path.join(rootDir, file), 'utf8')).join('\n');
+    const names = re => new Set([...code.matchAll(re)].map(m => m[1]));
+    const heard = names(/Events\.on\('([^']+)'/g);
+    const unheard = [...names(/Events\.emit\('([^']+)'/g)].filter(name => !heard.has(name));
+    assert(unheard.length === 0, 'events emitted with nothing listening: ' + unheard.join(', '));
 }
 
 function testStateResetsToFresh() {
@@ -256,7 +271,8 @@ function testIndexScriptOrderMatchesManifest() {
 }
 
 module.exports = {
-    testEventBusResetScopes,
+    testEventBus,
+    testEveryEventIsHeard,
     testStateResetsToFresh,
     testSkyUpdatesWithoutRenderer,
     testScreenStack,

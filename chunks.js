@@ -22,7 +22,6 @@ Game.Chunks = (function() {
     const {add: addMessage} = Game.MessageSystem;
 
     const MAX_DEPTH = 3;   // time slows by each level's width (see Game.Areas.timeScale)
-    const TRANSITION_MS = 430;
 
     function path() {
         return Game.world.chunkPath;
@@ -350,14 +349,9 @@ Game.Chunks = (function() {
 
     // --- Movement between levels ---
 
+    // The screen slides from `fromGrid` to the live one (drawn by Game.Slide).
     function startTransition(fromGrid, dx, dy) {
-        Game.world.overworldTransition = {
-            fromGrid: fromGrid,
-            toGrid: Game.world.grid,
-            direction: {x: dx, y: dy},
-            startTime: Date.now(),
-            duration: TRANSITION_MS
-        };
+        Game.Events.emit('world.slid', {fromGrid, toGrid: Game.world.grid, direction: {x: dx, y: dy}});
     }
 
     function playerPos() {
@@ -422,7 +416,6 @@ Game.Chunks = (function() {
 
             startTransition(fromGrid, dx, dy);
             Game.Vision.update(Game.world.playerEid);
-            Game.Events.emit('world.enterForest', {depth: depth(), key: key});
             addMessage(depth() === 1 ? 'You push into the trees...' : 'You push deeper into the forest...');
             return true;
         },
@@ -451,7 +444,6 @@ Game.Chunks = (function() {
 
             startTransition(fromGrid, wdx, wdy);
             Game.Vision.update(Game.world.playerEid);
-            Game.Events.emit('world.enterShore', {depth: depth(), key: key});
             addMessage("You head down to the water's edge.");
             return true;
         },
@@ -524,7 +516,6 @@ Game.Chunks = (function() {
             p.y = ty;
             startTransition(fromGrid, dx, dy);
             Game.Vision.update(Game.world.playerEid);
-            Game.Events.emit('world.exitForest', {depth: depth()});
             addMessage(leftShore ? 'You head back up from the shore.'
                 : depth() === 0 ? 'You emerge from the forest.' : 'The trees thin out a little.');
             return true;

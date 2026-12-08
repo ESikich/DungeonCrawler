@@ -997,7 +997,6 @@ function testFallFoliage() {
             // Trees know which grid they belong to.
             if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
-            Game.world.overworldTransition = null;
             Game.Places.showOverworld({x: 0, y: 0});
             const grid = Game.world.grid;
             let tx = -1, ty = -1;
@@ -1023,23 +1022,21 @@ function testFallFoliage() {
             const before = genesOf(Game.world.grid);
             p.x = W - 1; p.y = crossY;
             Game.Turn.move(Game.world.playerEid, W, crossY);
-            const slide = Game.world.overworldTransition;
+            const slide = Game.Slide.current();
             const slideOk = !!slide && slide.fromGrid.place && slide.toGrid.place &&
                 JSON.stringify(genesOf(slide.fromGrid)) === JSON.stringify(before) &&
                 JSON.stringify(genesOf(slide.toGrid)) === JSON.stringify(genesOf(Game.world.grid)) &&
                 genesOf(slide.fromGrid).every(g => g !== null);
-            Game.world.overworldTransition = null;
 
             // Into a forest chunk: the slide's far side is the chunk, with its own place.
             const g2 = Game.world.grid;
             g2[8][12] = Game.Tile.tree(); g2[8][11] = Game.Tile.grass();
             p.x = 11; p.y = 8;
             Game.Turn.move(Game.world.playerEid, 12, 8);
-            const fslide = Game.world.overworldTransition;
+            const fslide = Game.Slide.current();
             const forestOk = !!fslide && fslide.toGrid.place && fslide.toGrid.place.kind === 'forest' &&
                 fslide.fromGrid.place && fslide.fromGrid.place.kind === 'overworld' &&
                 JSON.stringify(genesOf(fslide.toGrid)) === JSON.stringify(genesOf(Game.world.grid));
-            Game.world.overworldTransition = null;
             Game.world.chunkPath = [];
             Game.Places.showOverworld({x: 0, y: 0});
 
