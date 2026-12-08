@@ -447,9 +447,14 @@ Game.Fishing = (function() {
 
     function factors(sp, env, h, pressure, rig) {
         const where = h.ocean ? 'ocean' : 'lake';
-        const water = tempAtDepth(env.water[where], h.depth, h.ocean);
+        // The water where the bait is: on the bottom, or as far down as it
+        // rides (rig.feet: under a bobber, or a lure's running depth; over
+        // deep water in summer, that's the warm water above the cold).
+        const bottomWater = tempAtDepth(env.water[where], h.depth, h.ocean);
+        const water = rig && rig.feet !== undefined
+            ? tempAtDepth(env.water[where], Math.min(h.depth, rig.feet / FEET_PER_DEPTH), h.ocean) : bottomWater;
         const iced = env.iced && !h.ocean;
-        const weedVigor = 0.4 + 0.6 * smooth((water - 42) / 28);
+        const weedVigor = 0.4 + 0.6 * smooth((bottomWater - 42) / 28);   // weeds grow on the bottom
 
         const near = h.around.length ? h.around.reduce((sum, l) => sum + layerScore(sp, l, weedVigor), 0) / h.around.length : sp.habitat.open;
         // Cover beside open water (weed lines, the edge of a rock pile) and

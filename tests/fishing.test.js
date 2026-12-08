@@ -798,6 +798,18 @@ function testTackle() {
             Game.Draw = realDraw;
             out.rendered = rendered;
             // A bobber fishes only where it lands, and doesn't reach as far as a lure.
+            // A bobber fishes the warm water a few feet down; a bottom rig the cold water under it (deep, in July).
+            const july = F.environment(300 * 1440 + 12 * 60);
+            const spotAt = depth => ({layers: ['open'], around: [], depth, ocean: false, edge: 0, steep: 0});
+            const tempFor = (rig, depth) => F.rates(july, spotAt(depth), 0, T.RIG[rig]).find(x => x.id === 'bluegill').factors.temp;
+            out.layers = {deepBobber: tempFor('bobber-worm', 8), deepBottom: tempFor('bottom-worm', 8),
+                shallowBobber: tempFor('bobber-worm', 1.5), shallowBottom: tempFor('bottom-worm', 1.5), surface: july.water.lake,
+                // a topwater plug on the surface over deep water vs in the shallows, for a largemouth (July dusk)
+                topwater: (() => {
+                    const dusk = F.environment(300 * 1440 + 21 * 60 + 15);
+                    const tw = depth => F.rates(dusk, spotAt(depth), 0, T.RIG.topwater).find(x => x.id === 'largemouth').factors.tackle;
+                    return {deep: tw(8), shallow: tw(1.5)};
+                })()};
             out.reach = {far: +far.d.toFixed(2), lure: F.rangeFor(T.RIG.spinner), bottom: F.rangeFor(T.RIG['bottom-worm']), bobber: F.rangeFor(T.RIG['bobber-worm']), jig: F.rangeFor(T.RIG.jig), bare: F.rangeFor(null)};
             T.state().rig = 'bobber-worm'; T.state().bait.worm = 3;
             out.bobberFar = F.startCast(far.x, far.y, biting(7), T.current()).reason;
@@ -856,6 +868,10 @@ function testTackle() {
     assert(r.lureBites.n >= 3 && r.lureBites.ok, 'a lure bite should come on a tile of the retrieve, with the lure over it: ' + JSON.stringify(r.lureBites));
     assert(r.rendered === 'ok', 'a lure on its retrieve should draw in every phase: ' + r.rendered);
     assert(r.bobberPlan === true, 'a bobber should fish only where it is cast, not a retrieve: ' + r.bobberPlan);
+    assert(r.layers.deepBobber > 2 * r.layers.deepBottom && Math.abs(r.layers.shallowBobber - r.layers.shallowBottom) < 1e-9,
+        'over deep summer water a bobber should fish the warm layer, the bottom rig the cold; in the shallows they match: ' + JSON.stringify(r.layers));
+    assert(r.layers.topwater.shallow > 0 && r.layers.topwater.deep >= 0.4 * r.layers.topwater.shallow,
+        'a topwater plug should fish the warm surface over deep water too (only the depth rule halves it): ' + JSON.stringify(r.layers.topwater));
     assert(r.reach.lure === 8 && r.reach.bottom === 6 && r.reach.bobber === 4 && r.reach.jig === 4 && r.reach.bare === 4, 'lures cast 8 tiles, bottom rigs 6, everything else 4: ' + JSON.stringify(r.reach));
     assert(r.reach.far <= 4 || r.bobberFar === 'range', 'a bobber should not reach where only a lure can: ' + JSON.stringify(r.reach) + ' ' + r.bobberFar);
     assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));

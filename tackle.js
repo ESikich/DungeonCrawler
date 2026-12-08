@@ -43,12 +43,15 @@ Game.Tackle = (function() {
     };
 
     // What goes on the line. `offer` is what the fish sees (see LIKES).
+    // `feet`: how far down the bait rides (under a bobber, or where a lure
+    // runs on the retrieve), for the water temperature it's fished in;
+    // without it, on the bottom (bottom rigs and jigs).
     const RIGS = [
-        {id: 'bobber-worm', method: 'bobber', bait: 'worm', offer: 'worm', name: 'Bobber + worm',
+        {id: 'bobber-worm', method: 'bobber', feet: 5, bait: 'worm', offer: 'worm', name: 'Bobber + worm',
             desc: 'A worm under a float. Panfish, perch and bullheads can\'t resist it.'},
-        {id: 'bobber-leech', method: 'bobber', bait: 'leech', offer: 'leech', name: 'Bobber + leech',
+        {id: 'bobber-leech', method: 'bobber', feet: 5, bait: 'leech', offer: 'leech', name: 'Bobber + leech',
             desc: 'A leech under a float: a walleye and smallmouth favourite.'},
-        {id: 'bobber-minnow', method: 'bobber', bait: 'minnow', offer: 'minnow', name: 'Bobber + minnow',
+        {id: 'bobber-minnow', method: 'bobber', feet: 5, bait: 'minnow', offer: 'minnow', name: 'Bobber + minnow',
             desc: 'A live minnow under a float, for crappie, walleye and pike.'},
         {id: 'bottom-worm', method: 'bottom', bait: 'worm', offer: 'worm', name: 'Bottom rig + worm',
             desc: 'A gob of worms on the bottom: bullheads, carp, suckers, sturgeon.'},
@@ -60,13 +63,13 @@ Game.Tackle = (function() {
             desc: 'A jig tipped with a minnow: the classic for walleye, and through the ice.'},
         {id: 'jig-leech', method: 'jig', lure: 'jig', bait: 'leech', offer: 'leech', name: 'Jig + leech',
             desc: 'A jig tipped with a leech, for summer walleye and smallmouth.'},
-        {id: 'spinner', method: 'cast', lure: 'spinner', offer: 'spinner', name: 'Spinner',
+        {id: 'spinner', method: 'cast', feet: 4, lure: 'spinner', offer: 'spinner', name: 'Spinner',
             desc: 'Flash and thump. Pike, bass and almost anything that hunts.'},
-        {id: 'spoon', method: 'cast', lure: 'spoon', offer: 'spoon', name: 'Spoon',
+        {id: 'spoon', method: 'cast', feet: 6, lure: 'spoon', offer: 'spoon', name: 'Spoon',
             desc: 'A wobbling spoon: pike, lake trout and salmon.'},
-        {id: 'crankbait', method: 'cast', lure: 'crankbait', offer: 'crankbait', name: 'Crankbait',
+        {id: 'crankbait', method: 'cast', feet: 8, lure: 'crankbait', offer: 'crankbait', name: 'Crankbait',
             desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
-        {id: 'topwater', method: 'cast', lure: 'topwater', offer: 'topwater', name: 'Topwater plug',
+        {id: 'topwater', method: 'cast', feet: 0, lure: 'topwater', offer: 'topwater', name: 'Topwater plug',
             desc: 'Walked across the surface. Explosive bass and pike strikes on calm, warm evenings.'}
     ];
     const RIG = Object.fromEntries(RIGS.map(r => [r.id, r]));
