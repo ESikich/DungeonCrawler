@@ -48,6 +48,7 @@ const {
     testItemCreation,
     testItemTaxonomy,
     testItemSpritesExist,
+    testGoldDropLeavesRegistryAlone,
     testSpawnTableFromCatalog,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
@@ -127,6 +128,7 @@ testCombatDamageEvent();
 testItemCreation();
 testItemTaxonomy();
 testItemSpritesExist();
+testGoldDropLeavesRegistryAlone();
 testSpawnTableFromCatalog();
 testNewItemEffects();
 testEffectsAddUpAndWearOff();

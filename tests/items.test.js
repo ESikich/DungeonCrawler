@@ -548,6 +548,25 @@ function testEffectsAddUpAndWearOff() {
 // Every sprite an item names is a file in assets/sprites ('lure.x' in
 // lures/, the rest in items/), and every fish has its pack and
 // catch-screen art (fish/, fishLarge/), loaded by the renderer.
+// A monster's gold drop writes its amount on its own pile, not on the
+// registered gold item every drop is made from.
+function testGoldDropLeavesRegistryAlone() {
+    const result = run(`(function() {
+        const before = JSON.stringify(Game.Items.dataFor('gold'));
+        const loot = {drops: [{type: 'gold', chance: 1, amount: [7, 7]}]};
+        const eid = Game.ECS.createEntity();
+        Game.ECS.addComponent(eid, 'position', {x: 2, y: 2});
+        Game.ECS.addComponent(eid, 'lootTable', loot);
+        const random = Math.random;
+        Math.random = () => 0;   // drops are capped at 95%: make sure this one drops
+        try { Game.Items.dropLoot(eid); } finally { Math.random = random; }
+        const piles = Game.ECS.getEntitiesWith(['item', 'position']).map(e => Game.ECS.getComponent(e, 'item')).filter(i => i.kind === 'gold');
+        return JSON.stringify({same: JSON.stringify(Game.Items.dataFor('gold')) === before, pile: piles.some(p => p.amount >= 7 && /Gold$/.test(p.name))});
+    })()`);
+    const r = JSON.parse(result);
+    assert(r.same && r.pile, 'a gold drop should make its own pile and leave the registered gold item unchanged: ' + result);
+}
+
 function testItemSpritesExist() {
     const result = run(`JSON.stringify({
         sprites: Object.values(Game.Items.registry).map(d => d.sprite).filter(Boolean),
@@ -572,6 +591,7 @@ function cookedAndFish(species) {
 }
 
 module.exports = {
+    testGoldDropLeavesRegistryAlone,
     testItemSpritesExist,
     testSpawnTableFromCatalog,
     testCombatDamageEvent,

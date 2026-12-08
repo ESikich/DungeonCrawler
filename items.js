@@ -686,9 +686,8 @@ Game.Items = (function() {
                 if (drop.type === 'gold') {
                     let amount = randInt(drop.amount[0], drop.amount[1]);
                     amount = Math.floor(amount * (1 + Math.abs(Game.state.floor) * 0.2));
-                    const goldData = Game.Items.dataFor('gold');
-                    goldData.amount = amount;
-                    goldData.name = amount + ' Gold';
+                    // A copy: the amount goes on this pile, not on the registered gold.
+                    const goldData = Object.assign({}, Game.Items.dataFor('gold'), {amount, name: amount + ' Gold'});
                     Game.Items.createFromData(goldData, pos.x, pos.y);
                 } else {
                     Game.Items.create(drop.type, pos.x, pos.y);
