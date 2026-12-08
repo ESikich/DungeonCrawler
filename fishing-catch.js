@@ -19,7 +19,14 @@ Object.assign(Game.Fishing, (function() {
     const {RANGE, MAX_WAIT, BY_ID, GUIDE, whenItBites, isWater, environment, habitatAt, rates,
         pressureHere, addPressure, rollSize, bignessOf, landChance} = Game.Fishing;
 
-    const LAND_MINUTES = 8;       // landing a fish, unhooking it and baiting up again
+    // Landing a fish, unhooking it and baiting up again: longer the farther
+    // out it was hooked (about 8 minutes at 3 tiles, 11 at a lure's full reach).
+    const LAND_BASE_MINUTES = 6;
+    const LAND_MINUTES_PER_TILE = 0.6;
+    /** Minutes to land a fish hooked `tiles` from the angler. */
+    function landMinutes(tiles) {
+        return Math.max(1, Math.round(LAND_BASE_MINUTES + LAND_MINUTES_PER_TILE * tiles));
+    }
     const LOST_MINUTES = 3;       // baiting up again after one gets away
     // Cleaning a fish: minutes = 3 + 4·√lb, times how fiddly the kind is
     // (pike and muskie have Y-bones to cut around; bullheads and burbot are
@@ -136,8 +143,9 @@ Object.assign(Game.Fishing, (function() {
         return {isNew, best: best && !isNew};
     }
 
-    function inRange(px, py, x, y) {
-        return Math.hypot(x - px, y - py) <= RANGE + 1e-9;
+    /** Whether (x, y) is within `range` tiles of (px, py) (default RANGE; see rangeFor for each rig). */
+    function inRange(px, py, x, y, range = RANGE) {
+        return Math.hypot(x - px, y - py) <= range + 1e-9;
     }
 
     /**
@@ -145,13 +153,18 @@ Object.assign(Game.Fishing, (function() {
      * drawn from the odds there now. {ok: false, reason} when it can't be
      * done, else {ok: true, x, y, wait (minutes, Infinity for none), sp,
      * size}. Nothing happens to the clock yet.
+     *
+     * A casting lure fishes its retrieve (plan.retrieve, see
+     * Game.Fishing.retrieveFrom): the odds are those along the way, and a
+     * bite or snag happens on one tile of it (plan.at), at a minute the lure
+     * is there.
      */
     function planCast(x, y, rng, rig = null) {
         const eid = Game.world.playerEid;
         const p = Game.ECS.getComponent(eid, 'position');
         const grid = Game.world.grid;
         const h = habitatAt(grid, x, y);
-        if (!p || !inRange(p.x, p.y, x, y)) return {ok: false, reason: 'range'};
+        if (!p || !inRange(p.x, p.y, x, y, Game.Fishing.rangeFor(rig))) return {ok: false, reason: 'range'};
         if (!h) return {ok: false, reason: 'land'};
         const env = environment();
         if (env.thunder > 0.3) {
@@ -166,25 +179,73 @@ Object.assign(Game.Fishing, (function() {
                 return {ok: false, reason: 'rig', why: u.why};
             }
         }
-        const list = rates(env, h, pressureHere(env.t, x, y), rig);
+        const retrieve = Game.Fishing.fishesRetrieve(rig) ? Game.Fishing.retrieveFrom(grid, p.x, p.y, x, y) : null;
+        const along = retrieve ? Game.Fishing.retrieveRates(env, retrieve, (tx, ty) => pressureHere(env.t, tx, ty), rig) : null;
+        const list = along ? along.list : rates(env, h, pressureHere(env.t, x, y), rig);
         const perHour = list.reduce((sum, s) => sum + s.rate, 0);
         const wait = perHour > 0 ? -Math.log(Math.max(1e-9, rng())) / perHour * 60 : Infinity;
         addMessage(iced ? 'You chip a hole in the ice and drop your line...'
             : rig ? 'You cast your ' + rig.name.toLowerCase() + '...' : 'You cast your line...');
-        // Snags: somewhere in the wait, rocks and weeds may catch the line first.
-        let snagAt = null;
-        if (rig && rng() < Game.Tackle.snagChance(rig, h)) snagAt = 1 + Math.floor(rng() * Math.min(MAX_WAIT, wait) * 0.999);
-        if (snagAt !== null && snagAt < Math.min(MAX_WAIT, wait)) return {ok: true, x, y, t: env.t, h, rig, snagAt, wait: snagAt, rng};
-        if (wait > MAX_WAIT) return {ok: true, x, y, t: env.t, h, rig, wait: Infinity};
-        // Which fish: by its share of the bites.
-        let pick = rng() * perHour;
-        let chosen = list[list.length - 1];
-        for (const s of list) {
-            pick -= s.rate;
-            if (pick <= 0) { chosen = s; break; }
+        const base = {ok: true, x, y, t: env.t, h, rig, retrieve};
+        // Snags: somewhere in the wait, rocks and weeds may catch the line
+        // first (along a retrieve: on one of its tiles, the snaggier the likelier).
+        const snagOdds = !rig ? 0 : retrieve ? Game.Fishing.retrieveSnagChance(rig, retrieve) : Game.Tackle.snagChance(rig, h);
+        const before = Math.min(MAX_WAIT, wait);
+        if (snagOdds && rng() < snagOdds) {
+            let snagAt = 1 + Math.floor(rng() * before * 0.999), at = null;
+            if (retrieve) {
+                at = pickWeighted(retrieve.tiles, tile => tile.w * Game.Tackle.snagChance(rig, tile.h), rng);
+                snagAt = Game.Fishing.minuteOnTile(retrieve, at, snagAt, before);
+            }
+            if (snagAt !== null && snagAt < before) {
+                const tile = retrieve ? retrieve.tiles[at] : null;
+                return Object.assign(base, {snagAt, wait: snagAt, rng, at: tile ? {x: tile.x, y: tile.y, i: at} : null, h: tile ? tile.h : h});
+            }
         }
-        const sp = BY_ID[chosen.id];
-        return {ok: true, x, y, t: env.t, h, rig, wait: Math.max(1, Math.round(wait)), sp, size: rollSize(sp, rng)};
+        if (wait > MAX_WAIT) return Object.assign(base, {wait: Infinity});
+        // Which fish: by its share of the bites.
+        const sp = BY_ID[list[pickWeighted(list, s => s.rate, rng)].id];
+        if (!retrieve) {
+            return Object.assign(base, {wait: Math.max(1, Math.round(wait)), sp, size: rollSize(sp, rng),
+                land: landMinutes(Math.hypot(x - p.x, y - p.y))});
+        }
+        // Along a retrieve: on which tile (by how much it bites there, and
+        // how long the lure spends there), at the nearest minute it's there.
+        const rateOn = tileList => (tileList.find(s => s.id === sp.id) || {rate: 0}).rate;
+        const at = pickWeighted(retrieve.tiles, (tile, i) => tile.w * rateOn(along.perTile[i]), rng);
+        const minute = Game.Fishing.minuteOnTile(retrieve, at, Math.max(1, wait), MAX_WAIT);
+        if (minute === null) return Object.assign(base, {wait: Infinity});
+        const tile = retrieve.tiles[at];
+        const lure = Game.Fishing.lureAt(retrieve, minute);   // where it is when it's hit
+        return Object.assign(base, {wait: minute, sp, size: rollSize(sp, rng), at: {x: tile.x, y: tile.y, i: at}, h: tile.h,
+            land: landMinutes(Math.hypot(lure.x - p.x, lure.y - p.y))});
+    }
+
+    /** Index of an entry of `list` drawn by `weight(entry, i)`. */
+    function pickWeighted(list, weight, rng) {
+        const w = list.map(weight);
+        let pick = rng() * w.reduce((a, b) => a + b, 0);
+        for (let i = 0; i < list.length; i++) {
+            pick -= w[i];
+            if (pick <= 0 && w[i] > 0) return i;
+        }
+        for (let i = list.length - 1; i >= 0; i--) if (w[i] > 0) return i;
+        return list.length - 1;
+    }
+
+    /**
+     * Fishing pressure from the cast `plan`: on the tile a fish bit on (or
+     * the one aimed at); with nothing biting along a retrieve, spread along it.
+     */
+    function pressPlan(plan, amount) {
+        const r = plan.retrieve;
+        if (plan.at || !r) {
+            const at = plan.at || plan;
+            addPressure(plan.t, at.x, at.y, amount);
+            return;
+        }
+        const weight = r.tiles.reduce((sum, tile) => sum + tile.w, 0);
+        for (const tile of r.tiles) addPressure(plan.t, tile.x, tile.y, amount * tile.w / weight);
     }
 
     /** The line snagged after plan.snagAt minutes (the clock already ran): maybe lost tackle. */
@@ -203,7 +264,7 @@ Object.assign(Game.Fishing, (function() {
 
     /** A cast that waited MAX_WAIT minutes for nothing (the clock already ran). */
     function noBite(plan) {
-        addPressure(plan.t, plan.x, plan.y, 0.1);
+        pressPlan(plan, 0.1);
         addMessage(MAX_WAIT + ' minutes pass without a bite.');
         return {ok: true, waited: MAX_WAIT, bite: false};
     }
@@ -214,7 +275,7 @@ Object.assign(Game.Fishing, (function() {
      */
     function lostBite(plan, how) {
         const {sp, size} = plan;
-        addPressure(plan.t, plan.x, plan.y, 0.4);
+        pressPlan(plan, 0.4);
         Game.Clock.advance(LOST_MINUTES);
         const when = 'After ' + plan.wait + ' minute' + (plan.wait === 1 ? '' : 's') + ', a bite! ';
         const text = how || (bignessOf(sp, size) > 0.6 ? 'Something big pulls hard... and it gets away.' : 'It shakes the hook and gets away.');
@@ -229,8 +290,8 @@ Object.assign(Game.Fishing, (function() {
      */
     function landBite(plan, runClock) {
         const {sp, size} = plan;
-        addPressure(plan.t, plan.x, plan.y, 1);
-        if (runClock) Game.Clock.advance(LAND_MINUTES);
+        pressPlan(plan, 1);
+        if (runClock) Game.Clock.advance(plan.land);
         const eid = Game.world.playerEid;
         const item = fishItem(sp, size);
         const record = logCatch(sp, size);
@@ -378,9 +439,9 @@ Object.assign(Game.Fishing, (function() {
         if (f.phase === 'reel') {
             f.reeled = (f.reeled || 0);
             f.carry += dt * REEL_MINUTES_PER_SECOND;
-            const step = Math.min(Math.floor(f.carry), LAND_MINUTES - f.reeled);
+            const step = Math.min(Math.floor(f.carry), f.plan.land - f.reeled);
             if (step > 0) { Game.Clock.advance(step); f.reeled += step; f.carry -= step; }
-            if (f.reeled < LAND_MINUTES) return 'reel';
+            if (f.reeled < f.plan.land) return 'reel';
             return finish(f, landBite(f.plan, false));
         }
         return 'done';
@@ -407,7 +468,7 @@ Object.assign(Game.Fishing, (function() {
     /** Reel in before a bite: the time waited is spent, and the spot rests a little. */
     function reelIn(f) {
         if (!f || f.phase !== 'wait') return false;
-        addPressure(f.plan.t, f.plan.x, f.plan.y, 0.1 * f.waited / MAX_WAIT);
+        pressPlan(f.plan, 0.1 * f.waited / MAX_WAIT);
         addMessage('You reel in after ' + f.waited + ' minute' + (f.waited === 1 ? '' : 's') + '.');
         finish(f, {ok: true, waited: f.waited, bite: false, reeledIn: true});
         return true;
@@ -629,7 +690,7 @@ Object.assign(Game.Fishing, (function() {
     }
 
     return {
-        LAND_MINUTES, LOST_MINUTES, SERVING_LB, CLEAN_MINUTES_PER_SECOND, WAIT_MINUTES_PER_SECOND, HOOKSET,
+        landMinutes, LOST_MINUTES, SERVING_LB, CLEAN_MINUTES_PER_SECOND, WAIT_MINUTES_PER_SECOND, HOOKSET,
         weightText, cleanMinutes, fishItem, addFillets, eatFillets, inRange, startTarget,
         cast, hooksetFor, startCast, updateFishing, setHook, reelIn, decide, catchCard,
         stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning

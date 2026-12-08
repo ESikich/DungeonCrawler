@@ -25,6 +25,11 @@
 
     // --- Aiming a cast (target: the tile aimed at) ---
 
+    /** How far the rig tied on now can be cast (tiles). */
+    function aimRange() {
+        return Game.Fishing.rangeFor(Game.Tackle.current());
+    }
+
     // The fishing pole, used at the shore (see Game.Items), starts aiming.
     Game.Events.on('fishing.aimStarted', e => Screens.open('cast', {target: e.target}));
 
@@ -36,6 +41,7 @@
 
         input(key, e) {
             e.preventDefault();
+            this.keepAimInRange();
             const step = Keys.direction(key);
             if (step) this.moveAim(step[0], step[1]);
             else if (Keys.isConfirm(key, e)) this.confirm();
@@ -43,15 +49,34 @@
             else if (Keys.is(key, 't') && Game.Tackle.owned()) Screens.open('tackle');
         },
 
-        /** Move the aim a tile, within range of the player. */
+        /** Move the aim a tile, within range of the player (for what's tied on). */
         moveAim(dx, dy) {
             const c = this.target;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             if (!c || !p) return;
             const x = c.x + dx, y = c.y + dy;
-            if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) return;
+            if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y, aimRange())) return;
             c.x = x;
             c.y = y;
+        },
+
+        /** After changing to a rig that doesn't cast as far: pull the aim back in toward the player. */
+        keepAimInRange() {
+            const c = this.target;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            if (!c || !p) return;
+            const R = aimRange(), F = Game.Fishing;
+            if (F.inRange(p.x, p.y, c.x, c.y, R)) return;
+            // Along the same line: the farthest water in range, or failing that the farthest tile.
+            const dx = c.x - p.x, dy = c.y - p.y;
+            let fallback = null;
+            for (let k = 32; k >= 0; k--) {
+                const x = p.x + Math.round(dx * k / 32), y = p.y + Math.round(dy * k / 32);
+                if (!F.inRange(p.x, p.y, x, y, R)) continue;
+                if (inBounds(x, y) && Tile.isWater(Game.world.grid[y][x])) { c.x = x; c.y = y; return; }
+                if (!fallback) fallback = {x, y};
+            }
+            if (fallback) { c.x = fallback.x; c.y = fallback.y; }
         },
 
         /** Cast: it plays out in real time on the 'fishing' screen (the wait, the bite, reeling in). */
@@ -75,6 +100,7 @@
 
         render(context) {
             bind(context);
+            this.keepAimInRange();   // (back from the tackle box with a shorter rig)
             renderCastOverlay(this.target, Game.world.playerEid);
         }
     });
@@ -303,11 +329,11 @@
         const grid = Game.world.grid;
         const origin = Game.Draw.gridOrigin(grid);
         const T = Game.config.TILE_SIZE;
-        const R = Game.Fishing.RANGE;
+        const R = aimRange();
         ctx.save();
         for (let y = p.y - R; y <= p.y + R; y++) {
             for (let x = p.x - R; x <= p.x + R; x++) {
-                if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y)) continue;
+                if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y, R)) continue;
                 const t = grid[y][x];
                 if (!Tile.isWater(t)) continue;
                 ctx.fillStyle = 'rgba(255,255,255,0.10)';
@@ -510,11 +536,17 @@
         const T = Game.config.TILE_SIZE;
         const now = Date.now();
         ctx.save();
+        const px = origin.x + (p.x + 0.5) * T, py = origin.y + (p.y + 0.5) * T;
+        if (f.plan.retrieve) {
+            renderRetrieve(f, origin, T, px, py, now);
+            renderFishingPanel(f, now);
+            ctx.restore();
+            return;
+        }
         // The line and the bobber: it bobs while waiting, dips on a bite, and comes in while reeling.
         let bx = origin.x + (cast.x + 0.5) * T, by = origin.y + (cast.y + 0.5) * T;
-        const px = origin.x + (p.x + 0.5) * T, py = origin.y + (p.y + 0.5) * T;
         if (f.phase === 'reel') {
-            const t = Math.min(1, ((f.reeled || 0) + f.carry) / Game.Fishing.LAND_MINUTES);
+            const t = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
             bx += (px - bx) * t * 0.85; by += (py - by) * t * 0.85;
         }
         const bob = f.phase === 'wait' ? Math.sin(now / 350) * 1.5 : f.phase === 'bite' ? 3 + Math.sin(now / 60) * 2 : 0;
@@ -538,8 +570,83 @@
             ctx.arc(bx, by + 2, 9 + (now / 40) % 8, 0, Math.PI * 2);
             ctx.stroke();
         }
+        renderFishingPanel(f, now);
+        ctx.restore();
+    }
 
-        // The panel.
+    // Lure colours, by what's tied on.
+    const LURE_COLORS = {spinner: '#dde4ee', spoon: '#f2c94c', crankbait: '#ff9a3c', topwater: '#8fe36b'};
+
+    // A casting lure on its retrieve (see Game.Fishing.lureAt): it splashes
+    // down where it was aimed, settles, comes back across the water with a
+    // wake, lifts out at the shore and is cast again; a bite stops it where
+    // it is, and a fish on comes in from there.
+    function renderRetrieve(f, origin, T, px, py, now) {
+        const F = Game.Fishing, r = f.plan.retrieve;
+        const toScreen = q => ({x: origin.x + (q.x + 0.5) * T, y: origin.y + (q.y + 0.5) * T});
+        const minute = f.phase === 'wait' ? f.waited + f.carry : f.plan.wait;
+        const lure = F.lureAt(r, minute);
+        let at = toScreen(lure), lift = 0;
+        if (f.phase === 'wait' && lure.flight !== null) lift = Math.sin(Math.PI * lure.flight) * T * 0.9;
+        if (f.phase === 'reel') {
+            const t = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
+            at = {x: at.x + (px - at.x) * t * 0.85, y: at.y + (py - at.y) * t * 0.85};
+        }
+        // The line: slack in the air, tight in the water.
+        ctx.strokeStyle = f.phase === 'wait' ? 'rgba(240,240,220,0.6)' : 'rgba(255,255,240,0.95)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo((px + at.x) / 2, (py + at.y) / 2 - lift * 0.6, at.x, at.y - lift);
+        ctx.stroke();
+        if (f.phase === 'wait' && lure.flight === null) {
+            const since = ((minute % r.period) + r.period) % r.period;
+            if (since < 1.2) {
+                // Splashdown.
+                ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - since / 1.2)})`;
+                ctx.beginPath();
+                ctx.arc(at.x, at.y, 3 + since * 9, 0, Math.PI * 2);
+                ctx.stroke();
+            } else if (lure.tile !== 0 || since >= 1.5) {
+                // A wake, spreading back the way it came.
+                const dx = at.x - px, dy = at.y - py, len = Math.hypot(dx, dy) || 1;
+                const ux = dx / len, uy = dy / len;
+                ctx.strokeStyle = 'rgba(220,240,255,0.45)';
+                ctx.beginPath();
+                ctx.moveTo(at.x + (ux * 10 - uy * 5), at.y + (uy * 10 + ux * 5));
+                ctx.lineTo(at.x, at.y);
+                ctx.lineTo(at.x + (ux * 10 + uy * 5), at.y + (uy * 10 - ux * 5));
+                ctx.stroke();
+            }
+        }
+        // The lure: a glint that flickers as it turns.
+        const color = LURE_COLORS[f.plan.rig && f.plan.rig.lure] || '#ddd';
+        const flicker = f.phase === 'wait' && lure.flight === null ? 0.6 + 0.4 * Math.abs(Math.sin(now / 90)) : 1;
+        ctx.globalAlpha = flicker;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(at.x, at.y - lift - 4);
+        ctx.lineTo(at.x + 3, at.y - lift);
+        ctx.lineTo(at.x, at.y - lift + 4);
+        ctx.lineTo(at.x - 3, at.y - lift);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (f.phase === 'bite') {
+            // The strike: boils on the surface where it hit.
+            for (const k of [0, 0.5]) {
+                const phase = ((now / 500) + k) % 1;
+                ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - phase)})`;
+                ctx.beginPath();
+                ctx.arc(at.x, at.y, 5 + phase * 14, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+    }
+
+    // The panel along the bottom of the view: waiting, the hook set, or reeling in.
+    function renderFishingPanel(f, now) {
+        ctx.save();
         const W = 520, H = 92;
         const x0 = Math.round((canvas.width - W) / 2), y0 = Game.config.SCREEN_PIXEL_HEIGHT - H - 12;
         ctx.fillStyle = 'rgba(10,25,45,0.9)';
@@ -588,7 +695,7 @@
             ctx.font = '18px monospace';
             ctx.fillStyle = '#cde';
             ctx.fillText('Fish on! Reeling it in' + dots, canvas.width / 2, y0 + 20);
-            const share = Math.min(1, ((f.reeled || 0) + f.carry) / Game.Fishing.LAND_MINUTES);
+            const share = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(barX, barY + 4, barW, 8);
             ctx.fillStyle = 'rgba(90,200,120,0.85)';

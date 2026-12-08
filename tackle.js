@@ -94,9 +94,13 @@ Game.Tackle = (function() {
         sucker:     {worm: 1.5, leech: 0.2, minnow: 0.05, plastic: 0.05, spinner: 0.01, spoon: 0.01, crankbait: 0.01, topwater: 0.01}
     };
 
-    // Who feeds where: on the bottom, suspended up in the water, or hunting.
+    // Who feeds where: on the bottom (FEEDERS root along it; the rest of
+    // BOTTOM keep near it but come up for a bait), suspended up in the water,
+    // picking at whatever's going (sunfish, on the bottom as well), or hunting.
     const BOTTOM = new Set(['walleye', 'burbot', 'bullhead', 'sturgeon', 'carp', 'sucker', 'laketrout', 'perch']);
-    const SUSPENDED = new Set(['crappie', 'cisco', 'bluegill', 'pumpkinseed']);
+    const FEEDERS = new Set(['bullhead', 'carp', 'sucker', 'sturgeon', 'burbot']);
+    const SUSPENDED = new Set(['crappie', 'cisco']);
+    const SUNFISH = new Set(['bluegill', 'pumpkinseed']);
     const HUNTERS = new Set(['pike', 'muskie', 'largemouth', 'smallmouth', 'rockbass', 'coho', 'chinook', 'laketrout']);
 
     const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
@@ -147,13 +151,19 @@ Game.Tackle = (function() {
         const weedy = h.layers.some(k => k === 'weeds' || k === 'lilyPad');
         const structure = Game.Fishing.structureOf(h);
         if (rig.method === 'bobber') {
-            // Set shallow: bottom feeders in deep water swim under it.
+            // Set shallow: bottom fish in deep water swim under it, and the
+            // ones that root along the bottom seldom come up to it.
             if (feet > 12 && BOTTOM.has(sp.id)) f *= 0.35;
+            if (FEEDERS.has(sp.id)) f *= 0.6;
             if (iced) f *= 0.8;   // a tip-up or a deadstick
+            else f *= 1 - 0.35 * env.night;   // a float is hard to watch in the dark
         } else if (rig.method === 'bottom') {
-            f *= BOTTOM.has(sp.id) ? 1.5 : SUSPENDED.has(sp.id) ? 0.4 : 0.8;
-            if (weedy) f *= 0.5;   // the bait sinks out of sight in the weeds
+            f *= FEEDERS.has(sp.id) ? 1.5 : BOTTOM.has(sp.id) ? 1.1 : SUNFISH.has(sp.id) ? 0.8 : SUSPENDED.has(sp.id) ? 0.4 : 0.8;
+            if (weedy) f *= 0.6;   // the bait sinks out of sight in the weeds
             if (iced) f *= 0.6;
+            // Night: bullheads, walleye and carp work the bottom of the
+            // shallows, and a bite comes up the line to the rod tip.
+            else f *= 1 + 0.5 * env.night;
         } else if (rig.method === 'jig') {
             f *= 1 + 0.8 * structure;            // worked down a drop-off
             if (water < 50) f *= 1.3;            // slow and close: what cold fish take

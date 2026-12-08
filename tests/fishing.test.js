@@ -441,7 +441,10 @@ function testFishing() {
             rt.strike = run.phase === 'reel' ? 'hooked' : run.phase;
             rt.reel = runUntil('done');
             const landed = Game.Screens.find('catch');
-            rt.afterReel = {mode: Game.Screens.name(), took: Game.Clock.totalMinutes() - t0 - plannedWait, caught: !!landed && landed.catch === run.result.catch};
+            rt.afterReel = {mode: Game.Screens.name(), took: Game.Clock.totalMinutes() - t0 - plannedWait, land: run.plan.land,
+                expect: F.landMinutes(Math.hypot(water.x - Game.ECS.getComponent(Game.world.playerEid, 'position').x, water.y - Game.ECS.getComponent(Game.world.playerEid, 'position').y)),
+                caught: !!landed && landed.catch === run.result.catch};
+            rt.landTimes = [0, 3, 8].map(d => F.landMinutes(d));
             landed.catch.page = 'choice';
             press('r');
             rt.backToCast = Game.Screens.name();
@@ -583,7 +586,7 @@ function testFishing() {
     assert(r.catchState.mode === 'catch' && r.catchState.page === 'guide' && /^New fish/.test(r.guide.title)
         && ['Where and when', 'Eating', 'Minnesota rules'].every(h => r.guide.headings.includes(h)) && /Season|limit/i.test(r.guide.text),
         'the first of a kind should open a field guide page: where and how, eating, and the rules (got ' + JSON.stringify(r.guide) + ')');
-    assert(r.waited >= 1 + 8 && r.waited <= 30 + 8, 'waiting for a bite, and landing the fish, should run the clock (got ' + r.waited + ' min)');
+    assert(r.waited >= 1 + 6 && r.waited <= 30 + 11, 'waiting for a bite, and landing the fish, should run the clock (got ' + r.waited + ' min)');
     assert(r.log[r.caught.species] && r.log[r.caught.species].caught === 1, 'a first catch should be logged');
     const entry = r.log[r.caught.species];
     assert(entry && Number.isFinite(entry.bestAt) && Number.isFinite(entry.firstAt) && Number.isFinite(entry.lastAt), 'the log should record when fish were caught');
@@ -601,7 +604,8 @@ function testFishing() {
     const rt = r.realtime;
     assert(rt.mode === 'fishing' && rt.partWait === 1 && rt.bite === 'bite' && rt.waited,
         'a cast should wait in real time for its bite: ' + JSON.stringify(rt));
-    assert(rt.strike === 'hooked' && rt.reel === 'done' && rt.afterReel.mode === 'catch' && rt.afterReel.caught && rt.afterReel.took === 8,
+    assert(rt.strike === 'hooked' && rt.reel === 'done' && rt.afterReel.mode === 'catch' && rt.afterReel.caught && rt.afterReel.took === rt.afterReel.land && rt.afterReel.land === rt.afterReel.expect
+        && rt.landTimes.join() === '6,8,11',
         'striking in the zone should hook the fish and reel it in: ' + JSON.stringify(rt));
     assert(rt.backToCast === 'cast', 'after the catch, back to aiming');
     assert(rt.miss === 'missed' && rt.afterMiss.mode === 'cast' && !rt.afterMiss.fishing && !rt.afterMiss.catch,
@@ -726,9 +730,83 @@ function testTackle() {
             out.outOfBait = {ok: r2.ok, reason: r2.reason};
             // A snag breaks off a lure.
             T.state().rig = 'spinner'; T.state().lures.spinner = 1;
-            const snagRng = seq([0.02, 0.0, 0.0, 0.9]);   // a long wait, it snags, a minute in, and doesn't come free
+            const snagRng = seq([0.02, 0.0, 0.0, 0.5, 0.9]);   // a long wait, it snags, a minute in, on some tile, and doesn't come free
             const r3 = F.cast(water.x, water.y, snagRng, T.current());
             out.snag = {snag: r3.snag, spinners: T.state().lures.spinner};
+            // A casting lure fishes its retrieve: the tiles from where it lands back toward the angler.
+            const me = Game.ECS.getComponent(eid, 'position');
+            const far = (() => {   // the water tile a lure can reach farthest from the angler
+                let best = null;
+                const R = F.LURE_RANGE;
+                for (let y = me.y - R; y <= me.y + R; y++) for (let x = me.x - R; x <= me.x + R; x++) {
+                    if (!Game.Util.inBounds(x, y) || !F.inRange(me.x, me.y, x, y, R) || !F.habitatAt(Game.world.grid, x, y)) continue;
+                    const d = Math.hypot(x - me.x, y - me.y);
+                    if (!best || d > best.d) best = {x, y, d};
+                }
+                return best;
+            })();
+            const rt = F.retrieveFrom(Game.world.grid, me.x, me.y, far.x, far.y);
+            const steps = rt.tiles.map((t, i) => i && Math.max(Math.abs(t.x - rt.tiles[i - 1].x), Math.abs(t.y - rt.tiles[i - 1].y)));
+            out.retrieve = {n: rt.tiles.length, first: rt.tiles[0].x === far.x && rt.tiles[0].y === far.y, w0: rt.tiles[0].w,
+                adjacent: steps.slice(1).every(s => s === 1), period: rt.period,
+                water: rt.tiles.every(t => F.habitatAt(Game.world.grid, t.x, t.y)),
+                notMe: rt.tiles.every(t => t.x !== me.x || t.y !== me.y)};
+            // Where the lure is matches the minutes each tile is fished (what the odds use).
+            let mismatches = 0;
+            for (let m = 0; m < rt.period * 2; m += 0.05) {
+                const l = F.lureAt(rt, m), tau = m % rt.period;
+                const owner = rt.tiles.findIndex((t, i) => { const [a, b] = F.occupancy(rt, i); return tau >= a && tau < b; });
+                if (l.tile !== owner) mismatches++;
+            }
+            out.lureMismatches = mismatches;
+            // A spinner's bite happens on a tile of the retrieve, at a minute the lure is over it.
+            Game.Weather.force = 0;
+            T.state().lures.spinner = 3;
+            const bites = [];
+            // A bite every time (a quick wait, no snag), then seeded draws for the fish, the tile and its size.
+            const biting = seed => { let n = 0, s = seed; return () => n++ === 0 ? 0.999 : n === 2 ? 0.99 : (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; };
+            for (let k = 0; k < 40; k++) {
+                const run = F.startCast(far.x, far.y, biting(k + 1), T.current());
+                if (!run.ok || !run.plan.sp) continue;
+                const l = F.lureAt(run.plan.retrieve, run.plan.wait);
+                bites.push({onTile: l.tile === run.plan.at.i, inPath: !!run.plan.retrieve.tiles[run.plan.at.i]});
+                if (bites.length >= 10) break;
+            }
+            out.lureBites = {n: bites.length, ok: bites.every(b => b.onTile && b.inPath)};
+            // The retrieve draws through every part of it (settling, coming in, in the air), the bite and reeling in.
+            const drawn = [];
+            const ctx = new Proxy({canvas: {width: 960, height: 640}}, {
+                get: (o, k) => k in o ? o[k] : (...a) => { if (k === 'moveTo' || k === 'arc') drawn.push(a.map(Number).every(Number.isFinite)); },
+                set: (o, k, v) => { o[k] = v; return true; }
+            });
+            let rendered = 'none';
+            const realDraw = Game.Draw;
+            Game.Draw = Object.assign({}, realDraw, {gridOrigin: () => ({x: 0, y: 0})});   // (headless: no renderer to place the grid)
+            try {
+                const lureRun = (() => { for (let k = 0; k < 40; k++) { const r = F.startCast(far.x, far.y, biting(100 + k), T.current()); if (r.ok && r.plan.sp) return r; } return null; })();
+                if (lureRun) {
+                    Game.Screens.open('fishing', {run: lureRun, target: {x: far.x, y: far.y}});
+                    const screen = Game.Screens.find('fishing');
+                    for (let m = 0; m < lureRun.plan.retrieve.period; m += 0.25) { lureRun.waited = Math.floor(m); lureRun.carry = m % 1; screen.render(ctx); }
+                    lureRun.phase = 'bite'; lureRun.hook = F.hooksetFor(lureRun.plan.sp, lureRun.plan.size); screen.render(ctx);
+                    lureRun.phase = 'reel'; lureRun.reeled = 4; lureRun.carry = 0; screen.render(ctx);
+                    lureRun.phase = 'done'; Game.Screens.find('fishing').closeIfDone();
+                    if (Game.Screens.has('catch')) Game.Screens.close('catch');
+                    rendered = drawn.length > 0 && drawn.every(Boolean) ? 'ok' : 'bad coordinates';
+                }
+            } catch (e) { rendered = String(e && e.stack || e); }
+            Game.Draw = realDraw;
+            out.rendered = rendered;
+            // A bobber fishes only where it lands, and doesn't reach as far as a lure.
+            out.reach = {far: +far.d.toFixed(2), lure: F.rangeFor(T.RIG.spinner), bottom: F.rangeFor(T.RIG['bottom-worm']), bobber: F.rangeFor(T.RIG['bobber-worm']), jig: F.rangeFor(T.RIG.jig), bare: F.rangeFor(null)};
+            T.state().rig = 'bobber-worm'; T.state().bait.worm = 3;
+            out.bobberFar = F.startCast(far.x, far.y, biting(7), T.current()).reason;
+            let near = null;
+            for (let y = me.y - F.RANGE; y <= me.y + F.RANGE && !near; y++) for (let x = me.x - F.RANGE; x <= me.x + F.RANGE && !near; x++) {
+                if (Game.Util.inBounds(x, y) && F.inRange(me.x, me.y, x, y) && F.habitatAt(Game.world.grid, x, y)) near = {x, y};
+            }
+            out.bobberPlan = near ? (r => r.ok ? !r.plan.retrieve : r.reason)(F.startCast(near.x, near.y, biting(8), T.current())) : 'n/a';
+            T.state().rig = 'spinner';
             // Gathering: worms in the grass near the shore (in September).
             const pos = Game.ECS.getComponent(eid, 'position');
             Game.world.grid[pos.y][pos.x] = Game.Tile.darkGrass();
@@ -771,6 +849,15 @@ function testTackle() {
     assert(/last worm/.test(r.lastNote), 'spending the last worm should say so: ' + r.lastNote);
     assert(!r.outOfBait.ok && r.outOfBait.reason === 'rig', 'with no worms left, the rig should not cast');
     assert(r.snag.snag && r.snag.spinners === 0, 'a snag that does not come free should lose the spinner: ' + JSON.stringify(r.snag));
+    const rt = r.retrieve;
+    assert(rt.n >= 1 && rt.first && rt.w0 === 1.5 && rt.adjacent && rt.water && rt.notMe,
+        'a retrieve should run over water from the landing tile, tile by tile, toward the angler: ' + JSON.stringify(rt));
+    assert(r.lureMismatches === 0, 'the lure should be over each tile exactly when that tile is fished: ' + r.lureMismatches + ' mismatches');
+    assert(r.lureBites.n >= 3 && r.lureBites.ok, 'a lure bite should come on a tile of the retrieve, with the lure over it: ' + JSON.stringify(r.lureBites));
+    assert(r.rendered === 'ok', 'a lure on its retrieve should draw in every phase: ' + r.rendered);
+    assert(r.bobberPlan === true, 'a bobber should fish only where it is cast, not a retrieve: ' + r.bobberPlan);
+    assert(r.reach.lure === 8 && r.reach.bottom === 6 && r.reach.bobber === 4 && r.reach.jig === 4 && r.reach.bare === 4, 'lures cast 8 tiles, bottom rigs 6, everything else 4: ' + JSON.stringify(r.reach));
+    assert(r.reach.far <= 4 || r.bobberFar === 'range', 'a bobber should not reach where only a lure can: ' + JSON.stringify(r.reach) + ' ' + r.bobberFar);
     assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));
     assert(r.gathered.res && r.gathered.took === r.gathered.minutes && r.gathered.more, 'gathering should take its time: ' + JSON.stringify(r.gathered));
     assert(r.gatherOnce, 'a finished gathering should not pay out again');

@@ -83,6 +83,38 @@ const TARGETS = {
         'good vs bad summer daytime moments (90th/10th)': [5, 12],
         'good vs bad spots, same moment (90th/10th)': [4, 10]
     },
+    // Casting lures fish the water they're reeled back through (lake, summer
+    // and fall days). The path shouldn't change what lures catch on the whole,
+    // but where it runs should matter, if less than where it lands: cast onto
+    // open water, a retrieve back through weeds (pike) or past rocks (bass)
+    // should carry some of what that cover is worth on a single tile. Measured
+    // as log(retrieve ratio) / log(single-tile ratio): 0 the path counts for
+    // nothing, 1 as much as landing in it. Dragging through rocks should snag
+    // more than landing on them with clear water behind.
+    // A worm on the bottom against one under a bobber (summer lake, from
+    // shore). By day the bobber does a bit better: sunfish and perch come up
+    // to it, and a bottom bait is lost in the weeds. On a clean, shallow
+    // bottom it's about even; in deep water a float set shallow fishes over
+    // the perch and walleye, and the bottom rig does much better. At night the bottom rig is the way to fish: bullheads,
+    // walleye and carp feed along the bottom, and a float is hard to watch.
+    // Bottom feeders (bullhead, carp, sucker, sturgeon, burbot) make up much
+    // more of what it catches.
+    bottom: {
+        'bottom rig vs bobber (worms), by day': [0.6, 0.9],
+        'bottom rig vs bobber (worms), shallow clean bottom by day': [0.85, 1.3],
+        'bottom rig vs bobber (worms), deeper than 12 ft by day': [1.3, 3],
+        'bottom rig vs bobber (worms), at night': [1.3, 2.5],
+        'share of bottom feeders, bottom rig + worm': [0.20, 0.45],
+        'share of bottom feeders, bobber + worm': [0.03, 0.15]
+    },
+    lures: {
+        'lures along the retrieve vs the landing tile alone': [0.8, 1.2],
+        'pike on a spinner: weeds on the way back (share of a tile)': [0.3, 0.9],
+        'bass on a crankbait: rocks on the way back (share of a tile)': [0.3, 0.9],
+        // Snags per cast (30 minutes of casting); about 70% of them lose the lure.
+        'snags per cast with a spinner': [0.03, 0.10],
+        'snags: retrieved mostly over rocks vs landing on rocks alone': [1.2, 3]
+    },
     // Fishing trips with the real cast rules (a cast waits up to 30 minutes;
     // fish caught from a shore make it slower for a while). Fish landed per
     // trip, on average, and the share of trips that land nothing.
@@ -140,15 +172,18 @@ function simulate(opts) {
                 Game.Areas.enterShore(1, 0, kind === 'lake' ? Game.Tile.water() : Game.Tile.ocean());
                 const g = Game.world.grid;
                 const me = Game.ECS.getComponent(eid, 'position');
-                const spots = [];
-                for (let y = me.y - F.RANGE; y <= me.y + F.RANGE; y++) {
-                    for (let x = me.x - F.RANGE; x <= me.x + F.RANGE; x++) {
-                        if (!Game.Util.inBounds(x, y) || !F.inRange(me.x, me.y, x, y)) continue;
+                // Where a bait can be cast (RANGE), and a casting lure (LURE_RANGE, with its retrieve from here).
+                const spots = [], lureSpots = [];
+                for (let y = me.y - F.LURE_RANGE; y <= me.y + F.LURE_RANGE; y++) {
+                    for (let x = me.x - F.LURE_RANGE; x <= me.x + F.LURE_RANGE; x++) {
+                        if (!Game.Util.inBounds(x, y) || !F.inRange(me.x, me.y, x, y, F.LURE_RANGE)) continue;
                         const h = F.habitatAt(g, x, y);
-                        if (h) spots.push(Object.assign(h, {x, y}));
+                        if (!h) continue;
+                        lureSpots.push(Object.assign({}, h, {x, y, d: Math.hypot(x - me.x, y - me.y), retrieve: F.retrieveFrom(g, me.x, me.y, x, y)}));
+                        if (F.inRange(me.x, me.y, x, y)) spots.push(Object.assign(h, {x, y}));
                     }
                 }
-                if (spots.length) shores.push({kind, spots});
+                if (spots.length) shores.push({kind, spots, lureSpots, from: {x: me.x, y: me.y}});
                 Game.Turn.move(eid, -1, me.y);
             }
         }
@@ -336,7 +371,7 @@ function fishTrips(opts) {
             const size = F.rollSize(sp, rng);
             const landed = rng() < F.landChance(sp, size);
             press(landed ? 1 : 0.4);
-            t += landed ? F.LAND_MINUTES : F.LOST_MINUTES;
+            t += landed ? F.landMinutes(Math.hypot(spot.x - shore.from.x, spot.y - shore.from.y)) : F.LOST_MINUTES;
             if (landed) {
                 const rule = R.verdict(sp.id, size.inches, Game.Astro.date(Math.floor(t / 1440)), tally);
                 if (rule.keep) R.count(sp.id, size.inches, tally);
@@ -510,12 +545,22 @@ const rigReport = vm.runInContext(`(function(seed, samples) {
             if (env.thunder > 0.3) continue;
             const shore = shores[Math.floor(rng() * shores.length)];
             const spot = shore.spots[Math.floor(rng() * shore.spots.length)];
+            // Each rig from anywhere in its own reach (the same draw, so a longer reach adds spots farther out).
+            const u = rng();
+            const reach = shore.reach || (shore.reach = {});
+            const spotFor = r => {
+                const R = F.rangeFor(r);
+                const list = reach[R] || (reach[R] = shore.lureSpots.filter(x => x.d <= R + 1e-9));
+                return list[Math.floor(u * list.length)];
+            };
             const total = l => l.reduce((a, x) => a + x.rate, 0);
             sum.bare += total(F.rates(env, spot, 0));
             let top = 0;
             for (const r of T.RIGS) {
                 if (env.iced && r.method === 'cast') continue;
-                const l = F.rates(env, spot, 0, r);
+                // Casting lures fish their retrieve, as in play, from anywhere in their own (longer) reach.
+                const at = F.rangeFor(r) === F.RANGE ? spot : spotFor(r);
+                const l = F.fishesRetrieve(r) ? F.retrieveRates(env, at.retrieve, () => 0, r).list : F.rates(env, at, 0, r);
                 const tot = total(l);
                 sum[r.id] += tot; top = Math.max(top, tot);
                 for (const x of l) mix[r.id][x.id] = (mix[r.id][x.id] || 0) + x.rate;
@@ -531,8 +576,130 @@ const rigReport = vm.runInContext(`(function(seed, samples) {
     }
     return out;
 })(${opts.seed + 99}, ${quick ? 1500 : 5000})`, context);
+// Casting lures on their retrieves: what the path is worth.
+// The bottom rig against a bobber.
+const bottomReport = vm.runInContext(`(function(seed, samples) {
+    const F = Game.Fishing, T = Game.Tackle;
+    let s = seed >>> 0;
+    const rng = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    const shores = globalThis.__simShores.filter(x => x.kind === 'lake');
+    const seeds = globalThis.__simWeatherSeeds;
+    const total = l => l.reduce((a, x) => a + x.rate, 0);
+    const FEEDERS = ['bullhead', 'carp', 'sucker', 'sturgeon', 'burbot'];
+    const feeders = l => l.filter(x => FEEDERS.includes(x.id)).reduce((a, x) => a + x.rate, 0);
+    const acc = {};
+    const add = (k, v) => { acc[k] = (acc[k] || 0) + v; };
+    const bob = T.RIG['bobber-worm'], bot = T.RIG['bottom-worm'];
+    const clean = h => !h.layers.some(k => k === 'weeds' || k === 'lilyPad' || k === 'reeds');
+    for (let i = 0; i < samples; i++) {
+        Game.world.overworldSeed = seeds[i % seeds.length];
+        const day = 283 + Math.floor(rng() * 77);   // mid-June to the end of August
+        const env = F.environment(day * 1440 + Math.floor(rng() * 1440));
+        if (env.thunder > 0.3) continue;
+        const shore = shores[Math.floor(rng() * shores.length)];
+        const spot = shore.spots[Math.floor(rng() * shore.spots.length)];
+        const far = shore.lureSpots.filter(x => x.d <= F.BOTTOM_RANGE + 1e-9);
+        const botSpot = far[Math.floor(rng() * far.length)];
+        const lb = F.rates(env, spot, 0, bob), lt = F.rates(env, botSpot, 0, bot);
+        const when = env.day > 0.9 ? 'day' : env.night > 0.9 ? 'night' : null;
+        if (when) { add(when + 'Bob', total(lb)); add(when + 'Bot', total(lt)); }
+        const feet = spot.depth * F.FEET_PER_DEPTH;
+        if (when === 'day' && clean(spot) && feet <= 12) { add('cleanBob', total(lb)); add('cleanBot', total(F.rates(env, spot, 0, bot))); }
+        if (when === 'day' && feet > 12) { add('deepBob', total(lb)); add('deepBot', total(F.rates(env, spot, 0, bot))); }
+        add('allBob', total(lb)); add('allBot', total(lt)); add('feedBob', feeders(lb)); add('feedBot', feeders(lt));
+    }
+    return {
+        'bottom rig vs bobber (worms), by day': acc.dayBot / acc.dayBob,
+        'bottom rig vs bobber (worms), shallow clean bottom by day': acc.cleanBot / acc.cleanBob,
+        'bottom rig vs bobber (worms), deeper than 12 ft by day': acc.deepBot / acc.deepBob,
+        'bottom rig vs bobber (worms), at night': acc.nightBot / acc.nightBob,
+        'share of bottom feeders, bottom rig + worm': acc.feedBot / acc.allBot,
+        'share of bottom feeders, bobber + worm': acc.feedBob / acc.allBob
+    };
+})(${opts.seed + 13}, ${quick ? 3000 : 10000})`, context);
+out.push('', 'Bottom rig against a bobber (lake summer; the bobber within ' + 4 + ' tiles, the bottom rig within 6):');
+for (const [name, range] of Object.entries(TARGETS.bottom)) line(name, bottomReport[name], range);
+
+const lureReport = vm.runInContext(`(function(seed, samples) {
+    const F = Game.Fishing, T = Game.Tackle;
+    let s = seed >>> 0;
+    const rng = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    const shores = globalThis.__simShores.filter(x => x.kind === 'lake');
+    const seeds = globalThis.__simWeatherSeeds;
+    const total = l => l.reduce((a, x) => a + x.rate, 0);
+    const rateOf = (l, id) => { const e = l.find(x => x.id === id); return e ? e.rate : 0; };
+    const acc = {};
+    const add = (k, v) => { const a = acc[k] || (acc[k] = {sum: 0, n: 0}); a.sum += v; a.n++; };
+    // What kind of water a retrieve crosses (by the time spent over each tile).
+    const share = (r, test) => r.tiles.reduce((a, t) => a + (test(t.h) ? t.w : 0), 0) / r.tiles.reduce((a, t) => a + t.w, 0);
+    const open = h => h.layers.length === 1 && h.layers[0] === 'open';
+    const weedy = h => h.layers.some(k => k === 'weeds' || k === 'lilyPad');
+    const rocky = h => h.layers.includes('rock');
+    const lures = T.RIGS.filter(r => r.method === 'cast');
+    const spinner = T.RIG.spinner, crank = T.RIG.crankbait;
+    for (let i = 0; i < samples; i++) {
+        Game.world.overworldSeed = seeds[i % seeds.length];
+        // Summer and fall days (days since September 6).
+        const day = rng() < 0.5 ? Math.floor(rng() * 45) : 283 + Math.floor(rng() * 77);
+        const env = F.environment(day * 1440 + (6 + Math.floor(rng() * 14)) * 60);
+        if (env.thunder > 0.3 || env.iced) continue;
+        const shore = shores[Math.floor(rng() * shores.length)];
+        const spot = shore.lureSpots[Math.floor(rng() * shore.lureSpots.length)];
+        const r = spot.retrieve;
+        for (const rig of lures) {
+            add('path', total(F.retrieveRates(env, r, () => 0, rig).list));
+            add('landing', total(F.rates(env, spot, 0, rig)));
+        }
+        // Cast onto open water: what the way back through cover is worth,
+        // against open water all the way.
+        if (r.tiles.length >= 2 && open(r.tiles[0].h)) {
+            const rest = r.tiles.slice(1).map(t => t.h);
+            const clear = rest.every(open);
+            const pike = rateOf(F.retrieveRates(env, r, () => 0, spinner).list, 'pike');
+            const bass = (l => rateOf(l, 'largemouth') + rateOf(l, 'smallmouth'))(F.retrieveRates(env, r, () => 0, crank).list);
+            if (clear) { add('pikeClear', pike); add('bassClear', bass); }
+            if (rest.some(weedy)) add('pikeWeeds', pike);
+            if (rest.some(rocky)) add('bassRock', bass);
+        }
+        // The same on single tiles, for reference: a retrieve should water it down.
+        const tilePike = rateOf(F.rates(env, spot, 0, spinner), 'pike');
+        const tileBass = (l => rateOf(l, 'largemouth') + rateOf(l, 'smallmouth'))(F.rates(env, spot, 0, crank));
+        if (open(spot)) { add('pikeOpenTile', tilePike); add('bassOpenTile', tileBass); }
+        if (weedy(spot)) add('pikeWeedTile', tilePike);
+        if (rocky(spot)) add('bassRockTile', tileBass);
+        add('snag', F.retrieveSnagChance(spinner, r));
+        add('snagLanding', T.snagChance(spinner, spot));
+        // Mostly over rocks, against a cast onto rocks with clear water behind.
+        if (share(r, rocky) >= 0.6) add('snagAcross', F.retrieveSnagChance(spinner, r));
+        if (rocky(spot) && r.tiles.length >= 3 && r.tiles.slice(1).every(t => !rocky(t.h))) add('snagOnto', F.retrieveSnagChance(spinner, r));
+    }
+    const m = k => acc[k] ? acc[k].sum / acc[k].n : NaN;
+    const n = k => acc[k] ? acc[k].n : 0;
+    return {
+        values: {
+            'lures along the retrieve vs the landing tile alone': m('path') / m('landing'),
+            'pike on a spinner: weeds on the way back (share of a tile)':
+                Math.log(m('pikeWeeds') / m('pikeClear')) / Math.log(m('pikeWeedTile') / m('pikeOpenTile')),
+            'bass on a crankbait: rocks on the way back (share of a tile)':
+                Math.log(m('bassRock') / m('bassClear')) / Math.log(m('bassRockTile') / m('bassOpenTile')),
+            'snags per cast with a spinner': m('snag'),
+            'snags: retrieved mostly over rocks vs landing on rocks alone': m('snagAcross') / m('snagOnto')
+        },
+        notes: 'samples cast onto open water: back through weeds ' + n('pikeWeeds') + ', past rocks ' + n('bassRock') + ', open all the way ' + n('pikeClear')
+            + '; mostly rocks ' + n('snagAcross') + ', onto rocks ' + n('snagOnto')
+            + '; pike weeds vs open ' + (m('pikeWeeds') / m('pikeClear')).toFixed(2) + ' along the retrieve, '
+            + (m('pikeWeedTile') / m('pikeOpenTile')).toFixed(2) + ' on a tile; bass rocks vs open ' + (m('bassRock') / m('bassClear')).toFixed(2)
+            + ' along the retrieve, ' + (m('bassRockTile') / m('bassOpenTile')).toFixed(2) + ' on a tile'
+            + '; spinner snags landing-tile only ' + (100 * m('snagLanding')).toFixed(1) + '%'
+    };
+})(${opts.seed + 7}, ${quick ? 1500 : 5000})`, context);
+out.push('', 'Casting lures on the retrieve (lake, summer and fall days):');
+for (const [name, range] of Object.entries(TARGETS.lures)) line(name, lureReport.values[name], range);
+out.push('         ' + lureReport.notes);
+
+const ranges = vm.runInContext('({bait: Game.Fishing.RANGE, bottom: Game.Fishing.BOTTOM_RANGE, lure: Game.Fishing.LURE_RANGE})', context);
 for (const [season, r] of Object.entries(rigReport)) {
-    out.push('', `Tackle, lake ${season} (bites/hour on the same spots and moments; bare hook ${fmt(r.bare)}, best rig each moment ${fmt(r.best)}):`);
+    out.push('', `Tackle, lake ${season} (bites/hour at the same moments, on spots in reach: ${ranges.bait} tiles, bottom rigs ${ranges.bottom}, casting lures ${ranges.lure} on their retrieves; bare hook ${fmt(r.bare)}, best rig each moment ${fmt(r.best)}):`);
     for (const rig of r.rigs) {
         if (rig.perHour === 0) continue;
         out.push(`  ${rig.name.padEnd(22)} ${fmt(rig.perHour).padStart(5)}  x${(rig.perHour / r.bare).toFixed(2)}   ${rig.top}`);

@@ -2,7 +2,8 @@
  *  Fishing - what bites, where and when.
  *
  *  In a shore chunk (Game.Areas.enterShore) the fishing pole casts to a
- *  tile up to RANGE away. A cast waits up to MAX_WAIT game minutes for a
+ *  tile up to RANGE away (BOTTOM_RANGE for a bottom rig, LURE_RANGE for a casting lure, which fishes the
+ *  water it's reeled back through: see retrieveFrom). A cast waits up to MAX_WAIT game minutes for a
  *  bite; the better the odds, the sooner one comes. Each species has a bite
  *  rate (bites per hour) that multiplies together:
  *
@@ -47,7 +48,9 @@ Game.Fishing = (function() {
     const {clamp} = Game.Util;
     const {Tile} = Game;
 
-    const RANGE = 4;              // tiles, as the crow flies
+    const RANGE = 4;              // tiles, as the crow flies: a bobber, a jig or a bare hook
+    const BOTTOM_RANGE = 6;       // a bottom rig: the sinker lobs it out to deeper water
+    const LURE_RANGE = 8;         // a casting lure, made to be thrown and reeled back (see rangeFor)
     const MAX_WAIT = 30;          // game minutes a cast waits for a bite
     const FEET_PER_DEPTH = 3;
     const RATE_SCALE = 0.30;      // overall bites per hour, tuned so a good spot at a good time bites in minutes
@@ -520,13 +523,141 @@ Game.Fishing = (function() {
         const h = habitatAt(Game.world.grid, x, y);
         if (!h) return null;
         env = env || environment();
-        const list = rates(env, h, pressureHere(env.t, x, y), rig || null);
+        const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const r = fishesRetrieve(rig) && p ? retrieveFrom(Game.world.grid, p.x, p.y, x, y) : null;
+        const list = r ? retrieveRates(env, r, (tx, ty) => pressureHere(env.t, tx, ty), rig).list
+            : rates(env, h, pressureHere(env.t, x, y), rig || null);
         const perHour = list.reduce((sum, s) => sum + s.rate, 0);
         return {
             spot: describeSpot(h), habitat: h, perHour,
             biteChance: 1 - Math.exp(-perHour * MAX_WAIT / 60),
             species: list.map(s => ({id: s.id, name: s.name, share: s.rate / perHour, rate: s.rate}))
         };
+    }
+
+    // --- The retrieve: a casting lure fishes the water it's reeled back through ---
+    // A lure lands on the tile aimed at, settles there a moment, then comes
+    // back tile by tile toward the angler, lifts out at the shore and flies
+    // out again, over and over through the wait. The odds and the animation
+    // read the same timeline (lureAt, occupancy), so a fish bites on the tile
+    // the lure is crossing at that moment. Minutes within one retrieve:
+    //   [0, PAUSE)                    settling on the landing tile
+    //   [PAUSE, PAUSE + n·TILE)       coming back, a tile every TILE minutes
+    //   then FLIGHT                   lifted out and cast again
+    // So the landing tile is fished for PAUSE + TILE/2 and each other tile for
+    // TILE (see occupancy); the last half tile, at the angler's feet, is not.
+
+    const RETRIEVE_TILE = 1.5;     // minutes to bring the lure across a tile
+    const RETRIEVE_PAUSE = 1.5;    // minutes it settles where it lands (the first look a fish gets)
+    const RETRIEVE_FLIGHT = 1;     // minutes to lift it out and cast again
+
+    /**
+     * The retrieve of a lure cast from (px, py) to (x, y) of `grid`: the
+     * water tiles it crosses coming back, from where it lands toward the
+     * angler, ending where the water does (the shore, or a point or island in
+     * the way) or at the angler's own tile. {tiles: [{x, y, h, w}] (w: its
+     * share of the time fished, in tiles), end: {x, y} (where it lifts out),
+     * period (minutes)}, or null when (x, y) isn't water.
+     */
+    function retrieveFrom(grid, px, py, x, y) {
+        if (!habitatAt(grid, x, y)) return null;
+        const tiles = [];
+        const seen = new Set();
+        const dist = Math.hypot(px - x, py - y);
+        const steps = Math.max(1, Math.ceil(dist * 8));
+        let end = {x: px, y: py};
+        for (let s = 0; s <= steps; s++) {
+            const tx = Math.round(x + (px - x) * s / steps), ty = Math.round(y + (py - y) * s / steps);
+            const k = tx + ',' + ty;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            if (tx === px && ty === py && tiles.length) break;   // (wading, it may be cast at the angler's feet)
+            const h = habitatAt(grid, tx, ty);
+            if (!h) { end = {x: tx, y: ty}; break; }
+            tiles.push({x: tx, y: ty, h, w: 1});
+        }
+        tiles[0].w = (RETRIEVE_PAUSE + RETRIEVE_TILE / 2) / RETRIEVE_TILE;
+        return {tiles, end, period: RETRIEVE_PAUSE + tiles.length * RETRIEVE_TILE + RETRIEVE_FLIGHT};
+    }
+
+    /** The minutes [from, to) of each retrieve that the lure spends over tile `i` of `r`. */
+    function occupancy(r, i) {
+        return i === 0 ? [0, RETRIEVE_PAUSE + RETRIEVE_TILE / 2]
+            : [RETRIEVE_PAUSE + (i - 0.5) * RETRIEVE_TILE, RETRIEVE_PAUSE + (i + 0.5) * RETRIEVE_TILE];
+    }
+
+    /**
+     * Where the lure of retrieve `r` is `minute` minutes after it first
+     * lands: {x, y} (in tiles, between tile centres), `tile` (the index of
+     * the tile it's fishing, -1 when none), and `flight` (0-1 while it's in
+     * the air between casts, else null).
+     */
+    function lureAt(r, minute) {
+        const n = r.tiles.length;
+        const start = r.tiles[0], end = r.end;
+        const tau = ((minute % r.period) + r.period) % r.period;
+        if (tau < RETRIEVE_PAUSE) return {x: start.x, y: start.y, tile: 0, flight: null};
+        const s = (tau - RETRIEVE_PAUSE) / RETRIEVE_TILE;
+        if (s < n) {
+            // Straight in, at an even pace: the tiles it's over are for the odds, not the path drawn.
+            const f = s / n, near = Math.round(s);
+            return {x: start.x + (end.x - start.x) * f, y: start.y + (end.y - start.y) * f, tile: near < n ? near : -1, flight: null};
+        }
+        const t = (tau - RETRIEVE_PAUSE - n * RETRIEVE_TILE) / RETRIEVE_FLIGHT;
+        return {x: end.x + (start.x - end.x) * t, y: end.y + (start.y - end.y) * t, tile: -1, flight: t};
+    }
+
+    /**
+     * The whole minute nearest `want` (from 1 to `limit`) at which the lure
+     * of `r` is over tile `i`, or null if there's none. A bite or snag drawn
+     * for that tile happens then, so it's where the lure is when it does.
+     */
+    function minuteOnTile(r, i, want, limit) {
+        const [a, b] = occupancy(r, i);
+        let best = null;
+        for (let k = Math.max(0, Math.floor(want / r.period) - 1); k * r.period <= limit; k++) {
+            for (let m = Math.ceil(k * r.period + a); m < k * r.period + b; m++) {
+                if (m < 1 || m > limit) continue;
+                if (best === null || Math.abs(m - want) < Math.abs(best - want)) best = m;
+            }
+            if (best !== null && k * r.period > want) break;
+        }
+        return best;
+    }
+
+    /**
+     * Bites per hour along retrieve `r` in conditions `env`: each tile's
+     * rates (rates(), with `pressureOf(x, y)` there) averaged by the time the
+     * lure spends over it. {list (per species, sorted, as rates() gives),
+     * perTile (each tile's list)}.
+     */
+    function retrieveRates(env, r, pressureOf, rig) {
+        const perTile = r.tiles.map(tile => rates(env, tile.h, pressureOf(tile.x, tile.y), rig));
+        const weight = r.tiles.reduce((sum, tile) => sum + tile.w, 0);
+        const byId = {};
+        perTile.forEach((list, i) => {
+            for (const s of list) {
+                const e = byId[s.id] || (byId[s.id] = {id: s.id, name: s.name, rate: 0});
+                e.rate += s.rate * r.tiles[i].w / weight;
+            }
+        });
+        return {list: Object.values(byId).sort((a, b) => b.rate - a.rate), perTile};
+    }
+
+    /** The chance a cast with `rig` snags somewhere along retrieve `r`: each tile's, by the time spent over it. */
+    function retrieveSnagChance(rig, r) {
+        const weight = r.tiles.reduce((sum, tile) => sum + tile.w, 0);
+        return r.tiles.reduce((sum, tile) => sum + tile.w * Game.Tackle.snagChance(rig, tile.h), 0) / weight;
+    }
+
+    /** Whether `rig` fishes the retrieve rather than the one tile it's cast to (casting lures). */
+    function fishesRetrieve(rig) {
+        return !!rig && rig.method === 'cast';
+    }
+
+    /** How far (tiles) `rig` can be cast: casting lures farthest, then a weighted bottom rig, then the rest. */
+    function rangeFor(rig) {
+        return fishesRetrieve(rig) ? LURE_RANGE : rig && rig.method === 'bottom' ? BOTTOM_RANGE : RANGE;
     }
 
     // --- Fishing pressure ---
@@ -607,8 +738,9 @@ Game.Fishing = (function() {
     }
 
     return {
-        RANGE, MAX_WAIT, FEET_PER_DEPTH, SPECIES, BY_ID, GUIDE, whenItBites, isWater,
+        RANGE, BOTTOM_RANGE, LURE_RANGE, rangeFor, MAX_WAIT, FEET_PER_DEPTH, SPECIES, BY_ID, GUIDE, whenItBites, isWater,
         waterTemp, isIced, environment, habitatAt, describeSpot, structureOf, rates, odds,
+        retrieveFrom, occupancy, lureAt, minuteOnTile, retrieveRates, retrieveSnagChance, fishesRetrieve,
         pressureHere, pressureAt, addPressure,
         rollSize, standardWeight, bignessOf, landChance
     };
