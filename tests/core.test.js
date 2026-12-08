@@ -205,7 +205,7 @@ function testOnlyAreasKnowsWhereThePlayerIs() {
     // and shore chunks (Game.Chunks) or reads Game.state.area.
     const allowed = new Set(['areas.js', 'chunks.js', 'globals.js']);
     const offenders = browserScripts.filter(file => !allowed.has(file) &&
-        /Game\.Forest|state\.area/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
+        /Game\.Chunks\b|state\.area\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Chunks or Game.state.area: ' + offenders.join(', '));
 }
 

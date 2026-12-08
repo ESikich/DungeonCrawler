@@ -157,22 +157,23 @@ Game.VisualEffects = (function() {
                 colorPulses.delete(entityId);
             },
             
-            getColor(entityId, fallbackColor) {
-                const pulse = colorPulses.get(entityId);
-                if (!pulse) return fallbackColor;
-                
-                if (pulse.duration && (Date.now() - pulse.startTime) > pulse.duration) {
+            /**
+             * The colour to draw `entityId` in now: a passing pulse if one is
+             * running, else its standing `glow` (the entity's glow component:
+             * {color, speed, intensity, phase}), else fallbackColor.
+             */
+            getColor(entityId, fallbackColor, glow = null) {
+                let pulse = colorPulses.get(entityId);
+                if (pulse && pulse.duration && (Date.now() - pulse.startTime) > pulse.duration) {
                     this.remove(entityId);
-                    return fallbackColor;
+                    pulse = null;
                 }
-                
-                const time = Date.now() * pulse.speed;
-                const pulseFactor = 0.9 + Math.sin(time + pulse.phase) * pulse.intensity * 0.4;
-                
-                const pulsedColor = pulse.baseColor.map(c => 
-                    Math.floor(Math.min(255, c * pulseFactor))
-                );
-                
+                if (!pulse && !glow) return fallbackColor;
+
+                const base = pulse ? pulse.baseColor : parseColor(glow.color);
+                const {speed, intensity, phase = 0} = pulse || glow;
+                const pulseFactor = 0.9 + Math.sin(Date.now() * speed + phase) * intensity * 0.4;
+                const pulsedColor = base.map(c => Math.floor(Math.min(255, c * pulseFactor)));
                 return `rgb(${pulsedColor.join(',')})`;
             },
             

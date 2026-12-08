@@ -497,7 +497,7 @@ Game.Renderer = (function() {
             const screenY = pos.y * Game.config.TILE_SIZE + offset.y;
             const pulsedColor = desc.glyph === '@'
                 ? desc.color
-                : (Game.VisualEffects.ColorPulse.getColor(eid, desc.color) || desc.color);
+                : (Game.VisualEffects.ColorPulse.getColor(eid, desc.color, Game.ECS.getComponent(eid, 'glow')) || desc.color);
             const color = parseColor(pulsedColor);
 
             if (desc.glyph === '@') {

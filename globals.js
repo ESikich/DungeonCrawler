@@ -78,13 +78,10 @@ const Game = {
             overworldTransition: null,
             overworldSeed: Math.floor(Math.random() * 1000000000),
             chunkPath: [],          // the forest or shore chunks the player is inside, outermost first
-            dungeons: {},
+            dungeons: {},           // the dungeons found so far, by id (see Game.Dungeons)
             activeDungeonId: null,
-            rooms: [],
             playerEid: null,
-            messages: [],
-            stairsPos: { x: null, y: null },
-            dungeonEntrancePos: { x: null, y: null }
+            messages: []
         };
     },
 

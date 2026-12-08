@@ -172,6 +172,36 @@ function testNewItemEffects() {
     assert(result.xpMultiplier > 1, 'Scholar Relic should increase XP multiplier');
 }
 
+function testGlowSurvivesLeavingAPlace() {
+    // A glow is the entity's own 'glow' component, so it goes with the
+    // entity when the place is left and comes back (with a new entity id).
+    const result = run(`
+        (function() {
+            const rareType = Object.keys(Game.Items.registry).find(k => Game.Items.registry[k].rarity === 'rare');
+            const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const item = Game.Items.create(rareType, ppos.x, ppos.y);
+            const troll = Game.Monsters.createFromData(Game.Monsters.dataFor('troll'), ppos.x, ppos.y);
+            const slime = Game.Monsters.createFromData(Game.Monsters.dataFor('slime'), ppos.x, ppos.y);
+            const before = [item, troll, slime].map(e => Game.ECS.getComponent(e, 'glow'));
+
+            Game.Areas.savePlace();
+            Game.Areas.showPlace(Game.Areas.placeKey());
+            const named = name => Game.ECS.getEntitiesWith(['descriptor'])
+                .find(e => e !== Game.world.playerEid && Game.ECS.getComponent(e, 'descriptor').name === name);
+            const after = [Game.Items.registry[rareType].name, 'Cave Troll', 'Green Slime']
+                .map(name => named(name)).map(e => e && Game.ECS.getComponent(e, 'glow'));
+            Game.Areas.clearNonPlayerEntities();
+            return {before, after, newIds: named('Cave Troll') !== troll};
+        })();
+    `);
+
+    const [item, troll, slime] = result.before;
+    assert(item && Number.isFinite(item.phase) && troll && troll.color === 'red' && slime === null,
+        'rare items and glowing monsters should get a glow component, others none: ' + JSON.stringify(result.before));
+    assert(JSON.stringify(result.after) === JSON.stringify(result.before),
+        'glows should come back with the place: ' + JSON.stringify(result));
+}
+
 function testMonsterCreatedEvent() {
     const result = run(`
         (function() {
@@ -517,6 +547,7 @@ module.exports = {
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
     testMonsterCreatedEvent,
+    testGlowSurvivesLeavingAPlace,
     testStartBedrollReachable,
     testBedroll
 };

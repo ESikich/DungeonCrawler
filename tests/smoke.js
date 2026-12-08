@@ -44,6 +44,7 @@ const {
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
     testMonsterCreatedEvent,
+    testGlowSurvivesLeavingAPlace,
     testFallFoliage,
     testStartBedrollReachable,
     testBedroll,
@@ -113,5 +114,6 @@ testFishingRules();
 testShoreTime();
 testTackle();
 testMonsterCreatedEvent();
+testGlowSurvivesLeavingAPlace();
 
 console.log('Smoke tests passed');

@@ -995,7 +995,7 @@ function testFallFoliage() {
             const genesA = F.genes(10, 20, 10, 20), genesB = F.genes(10, 20, 10, 20);
 
             // Trees know which grid they belong to.
-            if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
+            if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});

@@ -621,6 +621,13 @@ Game.Items = (function() {
         };
     }
 
+    // Rare and epic items on the ground glow in their own colour (a 'glow'
+    // component, so it stays with the item when the place is left and come back to).
+    const RARITY_GLOW = {
+        rare: {speed: 0.0015, intensity: 0.2},
+        epic: {speed: 0.002, intensity: 0.3}
+    };
+
     /**
      * Create an item entity from item data
      */
@@ -630,6 +637,8 @@ Game.Items = (function() {
         Game.ECS.addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
         Game.ECS.addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite});
         Game.ECS.addComponent(eid, 'blocker', {passable: true});
+        const glow = RARITY_GLOW[data.rarity];
+        if (glow) Game.ECS.addComponent(eid, 'glow', {color: data.color, ...glow, phase: Math.random() * Math.PI * 2});
 
         Game.Events.emit('item.created', {
             entityId: eid,
@@ -649,12 +658,13 @@ Game.Items = (function() {
     }
 
     /**
-     * Spawn items randomly in rooms, avoiding the player position
+     * Spawn items randomly in the rooms of `level` ({rooms}: a new dungeon
+     * floor), avoiding the player position
      */
-    function spawnItemsAvoiding(px, py) {
-        for (let i = 0; i < Game.world.rooms.length; i++) {
+    function spawnItemsAvoiding(px, py, level) {
+        for (let i = 0; i < level.rooms.length; i++) {
             if (Math.random() < 0.5) {
-                const r = Game.world.rooms[i];
+                const r = level.rooms[i];
                 const x = randInt(r.x, r.x + r.width - 1);
                 const y = randInt(r.y, r.y + r.height - 1);
                 if (x === px && y === py) continue;

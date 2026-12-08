@@ -24,6 +24,7 @@ const browserScripts = [
     'combat.js',
     'turn.js',
     'areas.js',
+    'dungeons.js',
     'water-features.js',
     'fishing-rules.js',
     'tackle.js',

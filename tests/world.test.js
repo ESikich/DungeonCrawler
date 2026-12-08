@@ -6,19 +6,17 @@ function testGeneratedDungeon() {
         const playerPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
         const playerHealth = Game.ECS.getComponent(Game.world.playerEid, 'health');
         ({
-            rooms: Game.world.rooms.length,
             gridRows: Game.world.grid.length,
             gridCols: Game.world.grid[0] ? Game.world.grid[0].length : 0,
             playerEid: Game.world.playerEid,
             playerWalkable: playerPos ? Game.world.grid[playerPos.y][playerPos.x].walkable : false,
             playerHp: playerHealth ? playerHealth.hp : 0,
             area: Game.Areas.where(),
-            entranceX: Game.world.dungeonEntrancePos.x,
-            entranceY: Game.world.dungeonEntrancePos.y
+            entranceX: Game.Dungeons.entranceHere().x,
+            entranceY: Game.Dungeons.entranceHere().y
         });
     `);
 
-    assert(result.rooms > 0, 'overworld generation should create at least one region');
     assert(result.gridRows === 17, 'dungeon grid should have expected row count');
     assert(result.gridCols === 25, 'dungeon grid should have expected column count');
     assert(Number.isInteger(result.playerEid), 'player entity should be created');
@@ -83,7 +81,7 @@ function testStairsReachable() {
     const reachable = run(`
         (function() {
             const playerPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const target = Game.world.dungeonEntrancePos;
+            const target = Game.Dungeons.entranceHere();
             const seen = new Set();
             const queue = [{x: playerPos.x, y: playerPos.y}];
             let head = 0;
@@ -157,7 +155,7 @@ function testOverworldMapToggle() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
 
             const map = Game.Screens.open('map');
@@ -189,10 +187,10 @@ function testOverworldMapToggle() {
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
             const refused = Game.Screens.open('map') === null;
             const blockedInDungeon = refused && Game.Screens.is('game');
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
 
             return {openedInOverworld, savedCurrentSection, pannedEast, startedSmoothPan, clampedEast, clampedWest, closed, blockedInDungeon};
         })();
@@ -213,17 +211,17 @@ function testDungeonEntryAndExit() {
         (function() {
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
             const dungeonPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const entryTile = Game.world.grid[dungeonPos.y][dungeonPos.x];
             const inDungeon = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
             const hasUpStairs = entryTile && entryTile.glyph === '<';
-            const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
+            const hasDownStairs = !!Game.Dungeons.downStairs();
 
-            Game.Areas.exitDungeon({x: 1, y: 0});
+            Game.Dungeons.exit({x: 1, y: 0});
             const overworldPos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const returnTile = Game.world.grid[overworldPos.y][overworldPos.x];
-            const entrance = Game.world.dungeonEntrancePos;
+            const entrance = Game.Dungeons.entranceHere();
 
             return {
                 inDungeon,
@@ -238,10 +236,10 @@ function testDungeonEntryAndExit() {
         })();
     `);
 
-    assert(result.inDungeon, 'enterDungeon should move the player to dungeon floor -1');
+    assert(result.inDungeon, 'Dungeons.enter() should move the player to dungeon floor -1');
     assert(result.hasUpStairs, 'dungeon entry tile should become an up stair');
     assert(result.hasDownStairs, 'dungeon should still place down stairs');
-    assert(result.area === 'overworld' && result.floor === 0, 'exitDungeon should return to the overworld');
+    assert(result.area === 'overworld' && result.floor === 0, 'Dungeons.exit() should return to the overworld');
     assert(result.returnedWalkable, 'player should return to a walkable overworld tile');
     assert(result.returnedOppositeExitSide, 'player should return on the side matching their stair approach direction');
 }
@@ -251,7 +249,7 @@ function testDungeonBacktrackingAndPersistence() {
         (function() {
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
 
             let marker = null;
             for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1 && !marker; y++) {
@@ -289,11 +287,13 @@ function testDungeonBacktrackingAndPersistence() {
             moved.x = spot.x; moved.y = spot.y;
             const firstGrid = Game.world.grid;
 
-            Game.Areas.nextLevel();
+            Game.Dungeons.descend();
             const reachedLowerFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -2;
 
-            Game.Areas.previousLevel();
+            Game.Dungeons.climb();
             const returnedToFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
+            const upTo = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const arrivedOnDownStairs = Game.world.grid[upTo.y][upTo.x].kind === 'downStairs';
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 1 &&
                 markerTile.color[1] === 2 && markerTile.color[2] === 3;
@@ -304,11 +304,12 @@ function testDungeonBacktrackingAndPersistence() {
             const monstersKept = after.length === Math.max(0, before.length - 1) && (!moved ||
                 after.some(e => { const q = Game.ECS.getComponent(e, 'position'); return q.x === spot.x && q.y === spot.y; }));
 
-            Game.Areas.previousLevel();
+            Game.Dungeons.climb();
 
             return {
                 reachedLowerFloor,
                 returnedToFirstFloor,
+                arrivedOnDownStairs,
                 markerPersisted,
                 sameGrid,
                 monstersKept,
@@ -319,19 +320,20 @@ function testDungeonBacktrackingAndPersistence() {
         })();
     `);
 
-    assert(result.reachedLowerFloor, 'nextLevel should descend to floor -2');
-    assert(result.returnedToFirstFloor, 'previousLevel from floor -2 should return to floor -1');
+    assert(result.reachedLowerFloor, 'Dungeons.descend() should descend to floor -2');
+    assert(result.returnedToFirstFloor, 'Dungeons.climb() from floor -2 should return to floor -1');
+    assert(result.arrivedOnDownStairs, 'climbing back up should arrive on the down stairs of the floor above');
     assert(result.markerPersisted, 'returning to a dungeon floor should restore the existing layout');
     assert(result.sameGrid, 'a dungeon floor should come back as its own grid, not a copy');
     assert(result.monstersKept, 'the monsters on a dungeon floor should come back as they were left (' + result.hadMonsters + ' before)');
-    assert(result.finalArea === 'overworld' && result.finalFloor === 0, 'previousLevel from floor -1 should exit to the overworld');
+    assert(result.finalArea === 'overworld' && result.finalFloor === 0, 'Dungeons.climb() from floor -1 should exit to the overworld');
 }
 
 function testDungeonMaxDepthMatchesEntryLevel() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
 
             let section = null;
@@ -348,20 +350,20 @@ function testDungeonMaxDepthMatchesEntryLevel() {
 
             Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            p.x = Game.world.dungeonEntrancePos.x;
-            p.y = Game.world.dungeonEntrancePos.y;
+            p.x = Game.Dungeons.entranceHere().x;
+            p.y = Game.Dungeons.entranceHere().y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Areas.enterDungeon();
-            const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
-            Game.Areas.nextLevel();
+            Game.Dungeons.enter();
+            const hasDownStairs = !!Game.Dungeons.downStairs();
+            Game.Dungeons.descend();
 
             const stoppedAtFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
-            const activeDungeon = Game.Areas.getActiveDungeon();
+            const activeDungeon = Game.Dungeons.active();
             const maxDepth = activeDungeon ? activeDungeon.maxDepth : null;
 
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
             return {foundSection: true, stoppedAtFirstFloor, maxDepth, hasDownStairs};
         })();
     `);
@@ -376,7 +378,7 @@ function testDungeonStairsRespectMaxDepth() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
 
             let section = null;
@@ -393,12 +395,12 @@ function testDungeonStairsRespectMaxDepth() {
 
             Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            p.x = Game.world.dungeonEntrancePos.x;
-            p.y = Game.world.dungeonEntrancePos.y;
+            p.x = Game.Dungeons.entranceHere().x;
+            p.y = Game.Dungeons.entranceHere().y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
 
             const stairs = {x: p.x + 1, y: p.y};
             Game.world.grid[stairs.y][stairs.x] = Game.Tile.stairs();
@@ -414,7 +416,7 @@ function testDungeonStairsRespectMaxDepth() {
             const stillActiveDungeon = Game.Areas.where() === 'dungeon' &&
                 Game.world.activeDungeonId === section.x + ',' + section.y;
 
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
             return {foundSection: true, beforeFloor, afterFloor, stillActiveDungeon};
         })();
     `);
@@ -429,7 +431,7 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
 
             let section = null;
@@ -446,25 +448,25 @@ function testOldDungeonDepthDoesNotIncreaseAfterLevelUp() {
 
             Game.Areas.loadOverworldSection(section);
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            p.x = Game.world.dungeonEntrancePos.x;
-            p.y = Game.world.dungeonEntrancePos.y;
+            p.x = Game.Dungeons.entranceHere().x;
+            p.y = Game.Dungeons.entranceHere().y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = 1;
-            Game.Areas.enterDungeon();
-            const firstEntryMaxDepth = Game.Areas.getActiveDungeon().maxDepth;
-            Game.Areas.exitDungeon();
+            Game.Dungeons.enter();
+            const firstEntryMaxDepth = Game.Dungeons.active().maxDepth;
+            Game.Dungeons.exit();
 
-            p.x = Game.world.dungeonEntrancePos.x;
-            p.y = Game.world.dungeonEntrancePos.y;
+            p.x = Game.Dungeons.entranceHere().x;
+            p.y = Game.Dungeons.entranceHere().y;
             prog.level = 2;
-            Game.Areas.enterDungeon();
-            const secondEntryMaxDepth = Game.Areas.getActiveDungeon().maxDepth;
-            const hasDownStairs = Number.isInteger(Game.world.stairsPos.x) && Number.isInteger(Game.world.stairsPos.y);
-            Game.Areas.nextLevel();
+            Game.Dungeons.enter();
+            const secondEntryMaxDepth = Game.Dungeons.active().maxDepth;
+            const hasDownStairs = !!Game.Dungeons.downStairs();
+            Game.Dungeons.descend();
             const stayedOnFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
 
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
             return {foundSection: true, firstEntryMaxDepth, secondEntryMaxDepth, hasDownStairs, stayedOnFirstFloor};
         })();
     `);
@@ -480,7 +482,7 @@ function testAdditionalDungeonEntrancePersistence() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
 
             let section = null;
@@ -495,14 +497,14 @@ function testAdditionalDungeonEntrancePersistence() {
             if (!section) return {foundSection: false};
 
             Game.Areas.loadOverworldSection(section);
-            const entrance = Game.world.dungeonEntrancePos;
+            const entrance = Game.Dungeons.entranceHere();
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = entrance.x;
             p.y = entrance.y;
 
             const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
             prog.level = Math.max(prog.level, 2);
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
             const dungeonId = Game.world.activeDungeonId;
 
             let marker = null;
@@ -517,19 +519,19 @@ function testAdditionalDungeonEntrancePersistence() {
                 }
             }
 
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
             const returnedToSection = Game.world.overworldSection.x === section.x &&
                 Game.world.overworldSection.y === section.y;
 
             p.x = entrance.x;
             p.y = entrance.y;
-            Game.Areas.enterDungeon();
+            Game.Dungeons.enter();
             const markerTile = marker ? Game.world.grid[marker.y][marker.x] : null;
             const markerPersisted = markerTile && markerTile.color[0] === 9 &&
                 markerTile.color[1] === 8 && markerTile.color[2] === 7;
             const reenteredSameDungeon = Game.world.activeDungeonId === dungeonId;
 
-            Game.Areas.exitDungeon();
+            Game.Dungeons.exit();
 
             return {
                 foundSection: true,
@@ -550,7 +552,7 @@ function testOverworldSectionTravelAndPersistence() {
     const result = run(`
         (function() {
             if (!Game.Areas.outdoors()) {
-                Game.Areas.exitDungeon();
+                Game.Dungeons.exit();
             }
             // Walking into a tree at a section edge enters the forest, so make
             // sure the crossing points are open ground for this test.
@@ -631,7 +633,7 @@ function testScreenSeams() {
             const saved = {
                 seed: Game.world.overworldSeed, places: Game.world.places, edges: Game.world.overworldEdges,
                 grid: Game.world.grid, section: Game.world.overworldSection, area: Game.Areas.where(),
-                dungeons: Game.world.dungeons, rooms: Game.world.rooms
+                dungeons: Game.world.dungeons
             };
             const blocked = (t) => t.kind === 'tree' || t.kind === 'rock';
             const around = [];
@@ -674,7 +676,7 @@ function testScreenSeams() {
             }
             Game.world.overworldSeed = saved.seed; Game.world.places = saved.places; Game.world.overworldEdges = saved.edges;
             Game.world.grid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
-            Game.world.dungeons = saved.dungeons; Game.world.rooms = saved.rooms;
+            Game.world.dungeons = saved.dungeons;
             return {mismatches, pairs, matchedBlocked, sameEitherOrder,
                 outcomes: [Game.OverworldGen.seamOutcome('tree', 'open', 0.1), Game.OverworldGen.seamOutcome('open', 'tree', 0.1), Game.OverworldGen.seamOutcome('tree', 'open', 0.9),
                     Game.OverworldGen.seamOutcome('open', 'rock', 0.9), Game.OverworldGen.seamOutcome('tree', 'fixed', 0.1), Game.OverworldGen.seamOutcome('rock', 'tree', 0.5)]};
@@ -691,7 +693,7 @@ function testScreenSeams() {
 function testForestChunks() {
     const result = run(`
         (function() {
-            if (!Game.Areas.outdoors()) Game.Areas.exitDungeon();
+            if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
             Game.world.overworldTransition = null;
             Game.Areas.loadOverworldSection({x: 0, y: 0});

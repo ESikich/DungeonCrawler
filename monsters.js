@@ -164,6 +164,7 @@ Game.Monsters = (function() {
 
         'goblin': {
             name: 'Goblin', glyph: 'g', color: 'brown', sprite: 'goblin',
+            glow: {color: 'green', speed: 0.001, intensity: 0.08},
             health: {hp: 12, maxHp: 12},
             stats: {strength: 6, agility: 12, accuracy: 7, evasion: 6},
             behavior: 'chase',
@@ -194,6 +195,7 @@ Game.Monsters = (function() {
 
         'berserker': {
             name: 'Berserker', glyph: 'B', color: 'red', sprite: 'berserker',
+            glow: {color: 'red', speed: 0.002, intensity: 0.15},
             health: {hp: 35, maxHp: 35},
             stats: {strength: 16, agility: 6, accuracy: 9, evasion: 2},
             behavior: 'aggressive',
@@ -286,7 +288,7 @@ Game.Monsters = (function() {
     // Example of how easy it is to add new monsters:
     registerMonster('skeleton', Object.assign(
         MonsterHelpers.meleeMonster('Skeleton Warrior', 18, 10, 7, 6, 3, 'S', 'white', 10),
-        {sprite: 'skeletonWarrior'}
+        {sprite: 'skeletonWarrior', glow: {color: 'cyan', speed: 0.0015, intensity: 0.1}}
     ));
     registerMonster('spider', Object.assign(
         MonsterHelpers.cautiousMonster('Giant Spider', 10, 6, 14, 8, 9, 'x', 'purple', 6),
@@ -294,7 +296,7 @@ Game.Monsters = (function() {
     ));
     registerMonster('troll', Object.assign(
         MonsterHelpers.meleeMonster('Cave Troll', 45, 18, 4, 10, 1, 'T', 'green', 25, 0.9),
-        {sprite: 'caveTroll'}
+        {sprite: 'caveTroll', glow: {color: 'red', speed: 0.002, intensity: 0.15}}
     ));
 
     /**
@@ -386,6 +388,8 @@ Game.Monsters = (function() {
                 ecs.addComponent(eid, componentType, JSON.parse(JSON.stringify(componentData)));
             }
         }
+        const glow = ecs.getComponent(eid, 'glow');
+        if (glow) glow.phase = Math.random() * Math.PI * 2;
 
         Game.Events.emit('monster.created', {
             entityId: eid,
@@ -403,9 +407,10 @@ Game.Monsters = (function() {
     }
 
     /**
-     * NEW: Monster spawning function that uses the modular system
+     * Spawn monsters in the rooms of `level` ({rooms}: a new dungeon floor),
+     * avoiding the player position
      */
-    function spawnMonstersModular(px, py, world = Game.world, ecs = Game.ECS, customMonsterPool = null) {
+    function spawnMonstersModular(px, py, level, ecs = Game.ECS, customMonsterPool = null) {
         // Define monster pools based on current floor for variety
         const floor = Math.abs(Game.state.floor);
         let monsterPool;
@@ -436,13 +441,13 @@ Game.Monsters = (function() {
         }
 
         // Spawn more monsters on deeper floors
-        const baseMonsterCount = Math.min(world.rooms.length, 6);
+        const baseMonsterCount = Math.min(level.rooms.length, 6);
         const extraMonsters = Math.floor(floor / 3); // +1 monster every 3 floors
-        const totalMonsters = Math.min(baseMonsterCount + extraMonsters, world.rooms.length);
+        const totalMonsters = Math.min(baseMonsterCount + extraMonsters, level.rooms.length);
 
         for (let i = 0; i < totalMonsters; i++) {
             if (Math.random() < 0.7) {
-                const r = world.rooms[i];
+                const r = level.rooms[i];
                 const x = randInt(r.x, r.x + r.width - 1);
                 const y = randInt(r.y, r.y + r.height - 1);
                 if (x === px && y === py) continue;

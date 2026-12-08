@@ -294,7 +294,7 @@ Game.Perf = (function() {
             teardown: stopSliding,
             ablate: ['shadows']},
         {name: 'dungeon', note: 'first dungeon floor: vision/lighting layer, no sky',
-            setup() { newGame(1234); setWeather({force: 0, cover: 0}); Game.Areas.enterDungeon(); },
+            setup() { newGame(1234); setWeather({force: 0, cover: 0}); Game.Dungeons.enter(); },
             ablate: ['lighting', 'crt']}
     ];
 

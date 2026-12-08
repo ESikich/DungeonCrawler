@@ -112,29 +112,8 @@ Game.Events.on('item.pickedUp', function(event) {
     }
 });
 
-Game.Events.on('item.created', function(event) {
-    const item = event.item || {};
-    if (event.rarity === 'epic') {
-        Game.VFX.pulse(event.entityId, item.color, 0.002, 0.3);
-    } else if (event.rarity === 'rare') {
-        Game.VFX.pulse(event.entityId, item.color, 0.0015, 0.2);
-    }
-});
-
-Game.Events.on('monster.created', function(event) {
-    const desc = event.descriptor;
-    if (!desc) return;
-
-    if (desc.name.toLowerCase().includes('berserker') ||
-        desc.name.toLowerCase().includes('troll')) {
-        Game.VFX.pulse(event.entityId, 'red', 0.002, 0.15);
-    } else if (desc.name.toLowerCase().includes('skeleton') ||
-               desc.name.toLowerCase().includes('wraith')) {
-        Game.VFX.pulse(event.entityId, 'cyan', 0.0015, 0.1);
-    } else if (desc.glyph === 'g') {
-        Game.VFX.pulse(event.entityId, 'green', 0.001, 0.08);
-    }
-});
+// Rare items and some monsters glow while they're about: that's their
+// 'glow' component (see Game.Items and Game.Monsters), drawn by the renderer.
 
 Game.Events.on('world.descendStart', function() {
     Game.VFX.shake(6, 500);
