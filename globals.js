@@ -41,6 +41,7 @@ const Game = {
             sunsetWarnedDay: null, // the day the "sun is getting low" warning was last given
             fishingPoleGiven: false, // left on the shore during the first night's sleep
             stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
+            tiredness: Game.Tiredness.fresh(), // how worn out the player is (see Game.Tiredness)
             tackle: Game.Tackle.fresh(), // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)

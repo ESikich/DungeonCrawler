@@ -1,6 +1,7 @@
 /** =========================
  *  Camping: the bedroll's rules (sleep through the night by water and a
- *  tree or rock; shelter under a tree from a storm), healing while asleep,
+ *  tree or rock; shelter under a tree from a storm; nap under a tree when
+ *  sleepy), collapsing from tiredness (Game.Tiredness), healing while asleep,
  *  waking up, the warning that night is coming, and what turns up around
  *  camp (the start bedroll, the first night's fishing pole). The clock
  *  side of sleeping is Game.Clock.
@@ -12,9 +13,10 @@ Game.Camp = (function() {
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    // The bedroll does two things. At night, camped by water and a tree or
+    // The bedroll does three things. At night, camped by water and a tree or
     // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter
-    // under a tree until it clears (or night falls).
+    // under a tree until it clears (or night falls). In fair daylight, when
+    // sleepy, nap under a tree for a while.
     function useBedroll(playerEid) {
         if (!Game.Areas.outdoors()) {
             addMessage("You can't camp down here! Head back outside.");
@@ -24,9 +26,14 @@ Game.Camp = (function() {
         const spot = pos ? campSiteAt(pos.x, pos.y) : {tree: false, rock: false, water: false};
         const night = Game.Clock.isNight();
         const stormy = !night && Game.Weather.isStormy();
+        const nap = !night && !stormy;
 
-        if (!night && !stormy) {
-            addMessage("It's still daytime! Your bedroll is for nighttime, or for hiding from storms.");
+        if (nap && !Game.Tiredness.canNap()) {
+            addMessage("It's still daytime, and you're not sleepy! Your bedroll is for nighttime, for hiding from storms, or for a nap when you're sleepy.");
+            return false;
+        }
+        if (nap && !spot.tree) {
+            addMessage('Stand right next to a TREE to take a nap in its shade!');
             return false;
         }
         if (night && !(spot.water && (spot.tree || spot.rock))) {
@@ -40,25 +47,46 @@ Game.Camp = (function() {
             addMessage('Stand right next to a TREE to take shelter from the ' + (what === 'mix' ? 'sleet' : what) + '!');
             return false;
         }
+        if (monsterInSight(playerEid)) {
+            addMessage('Too dangerous! Monsters are close by.');
+            return false;
+        }
+        const kind = night ? 'night' : (stormy ? 'shelter' : 'nap');
+        addMessage(night ? 'You roll out your bedroll and snuggle in...'
+            : stormy ? 'You curl up under the tree and wait for the storm to pass...'
+                : 'You lie down in the shade for a nap...');
+        startSleeping(playerEid, kind, kind === 'nap' ? Game.Tiredness.NAP_MINUTES : undefined);
+        return true;
+    }
+
+    /** Whether a living monster is in the player's sight. */
+    function monsterInSight(playerEid) {
         const vision = Game.ECS.getComponent(playerEid, 'vision');
-        const threat = Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
+        return Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
             const p = Game.ECS.getComponent(eid, 'position');
             const hp = Game.ECS.getComponent(eid, 'health');
             return (!hp || hp.hp > 0) && (!vision || vision.visible.has(p.x + ',' + p.y));
         });
-        if (threat) {
-            addMessage('Too dangerous! Monsters are close by.');
-            return false;
-        }
-        const kind = night ? 'night' : 'shelter';
-        const minutes = Game.Clock.startSleep(Date.now(), kind);
+    }
+
+    /**
+     * Fall asleep (kind 'night', 'shelter', 'nap' or 'collapse'; see
+     * Game.Clock.startSleep), for `minutes` if given. Returns the minutes.
+     */
+    function startSleeping(playerEid, kind, minutes) {
+        minutes = Game.Clock.startSleep(Date.now(), kind, minutes);
         const hp = Game.ECS.getComponent(playerEid, 'health');
         Game.state.sleep.missingHp = hp ? Math.max(0, Game.Effects.maxHp(playerEid) - hp.hp) : 0;
         Game.state.sleep.healed = 0;
-        addMessage(night ? 'You roll out your bedroll and snuggle in...'
-            : 'You curl up under the tree and wait for the storm to pass...');
+        Game.Tiredness.startRest(Game.state.sleep);
         Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
-        return true;
+        return minutes;
+    }
+
+    /** Too tired to stay awake: fall asleep right here, anywhere, for a few hours. */
+    function collapse(playerEid) {
+        addMessage("You can't keep your eyes open... You fall asleep right where you are!");
+        return startSleeping(playerEid, 'collapse', Game.Tiredness.COLLAPSE_MINUTES);
     }
 
     /**
@@ -95,6 +123,9 @@ Game.Camp = (function() {
             return 'Good spot to wait out the storm!';
         }
         if (spot.water && (spot.tree || spot.rock)) return 'Good camping spot!';
+        if (spot.tree && !Game.Clock.isNight() && !Game.Weather.isStormy() && Game.Tiredness.canNap()) {
+            return 'Good spot for a nap!';
+        }
         return null;
     }
 
@@ -130,8 +161,18 @@ Game.Camp = (function() {
         }
     }
 
-    /** When a bedroll sleep ends (kind 'night' or 'shelter'). */
+    /** When a sleep ends (kind 'night', 'shelter', 'nap' or 'collapse'). */
     function wakeUp(kind, playerEid, sleep) {
+        if (kind === 'nap') {
+            addMessage(Game.Tiredness.canNap()
+                ? 'You wake up from your nap. Still a little sleepy.'
+                : 'You wake up from your nap feeling refreshed!');
+            return;
+        }
+        if (kind === 'collapse') {
+            addMessage('You wake up on the ground, stiff and still tired. Find a real camping spot!');
+            return;
+        }
         if (kind === 'shelter') {
             addMessage(Game.Clock.isNight()
                 ? "It's getting dark! Time to find a camping spot."
@@ -144,6 +185,7 @@ Game.Camp = (function() {
         addMessage(healed > 0
             ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
             : 'Good morning! You made it through the night.');
+        if (Game.Tiredness.canNap()) addMessage("You didn't get much sleep. You're still tired.");
         if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
     }
 
@@ -243,6 +285,8 @@ Game.Camp = (function() {
 
     return {
         useBedroll,
+        monsterInSight,
+        collapse,
         checkSunsetWarning,
         campSiteAt,
         campHint,

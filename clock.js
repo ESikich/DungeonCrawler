@@ -64,14 +64,15 @@
         /**
          * Minutes one turn takes where the player is. In a forest each level is
          * the inside of one tile of the level above, so a step there is that
-         * tile's time split across the chunk's width (Game.Areas.timeScale):
-         * crossing a level-1 chunk takes as long as one overworld step.
+         * tile's time split across the chunk's width (Game.Areas.timeScale),
+         * and slowed by how thick the forest is (Game.Areas.thickness):
+         * crossing a level-1 chunk takes as long as two overworld steps.
          */
         minutesPerTurn() {
             const where = Game.Areas.where();
             if (where === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
             if (where === 'shore') return this.shoreStepMinutes();
-            return this.MINUTES_PER_TURN * Game.Areas.timeScale();
+            return this.MINUTES_PER_TURN * Game.Areas.timeScale() * Game.Areas.thickness();
         },
 
         // At a shore, a step takes as long as the ground it lands on: sand is
@@ -198,10 +199,11 @@
 
         /**
          * Start sleeping (now = real ms): kind 'night' sleeps until dawn, kind
-         * 'shelter' waits out bad weather. Returns the minutes it will skip.
+         * 'shelter' waits out bad weather; any kind sleeps `minutes` if given
+         * (a nap, collapsing). Returns the minutes it will skip.
          */
-        startSleep(now = Date.now(), kind = 'night') {
-            const minutes = kind === 'shelter' ? this.minutesUntilWeatherClears() : this.minutesUntilMorning();
+        startSleep(now = Date.now(), kind = 'night', minutes) {
+            if (!(minutes >= 0)) minutes = kind === 'shelter' ? this.minutesUntilWeatherClears() : this.minutesUntilMorning();
             const from = this.totalMinutes();
             Game.state.sleep = {kind, from, to: from + minutes, startMs: now, durationMs: this.SLEEP_SECONDS * 1000};
             this._realtimeCarry = 0;

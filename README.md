@@ -23,12 +23,28 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 - `Esc`: open menu or close inventory
 - `` ` `` (backquote): weather and date dev panel
 
-A bedroll lies near the start; picking it up shows a short welcome, and the rules below are learned from the messages when you try to use it. It has two uses, from the inventory:
+A bedroll lies near the start; picking it up shows a short welcome, and the rules below are learned from the messages when you try to use it. It has three uses, from the inventory:
 
 - **Camp at night:** standing next to water and a tree or rock (any of the 8 surrounding tiles), sleep until dawn. Health rises steadily while you sleep: 8 hours heals half the health you were missing at bedtime (rounded up). Shorter sleeps heal less and longer ones more, so long winter nights heal more.
 - **Shelter from a storm:** in the day, in rain, snow or thunder, standing next to a tree is enough; rest until the weather clears, or until nightfall at the latest.
+- **Nap:** in fair daylight, when you're at least sleepy, standing next to a tree; sleep for 90 minutes.
 
-Either way the clock fast-forwards over 5 seconds and you can't act until it's done. It can't be used with an enemy in sight or underground, and you keep it after use. While you carry it, a badge in the corner tells you when you're standing in a spot where it works, and half an hour before sunset you're warned that night is coming.
+Each way the clock fast-forwards over 5 seconds and you can't act until it's done. It can't be used with an enemy in sight or underground, and you keep it after use. While you carry it, a badge in the corner tells you when you're standing in a spot where it works, and half an hour before sunset you're warned that night is coming.
+
+## Tiredness
+
+Tiredness (`tiredness.js`) runs from 0 (rested) to 100 and builds with game time awake, 3 an hour, so it follows the clock wherever you are: a dungeon step (1 minute) costs a fifth of an overworld step (5 minutes). Walking turns count 1.3×, attacking 2×. Being tired slows walking and fighting (waiting isn't slowed): each step takes longer on the clock, so it also tires you more. Outdoors the weather speeds it up: cold below 50 °F (+0.02 per degree, plus +0.01 per mph of wind over 10), heat over 80 °F (+0.03 per degree), and +0.25 in rain or snow unless you're next to a tree, at most 2.5× in all.
+
+| Level | Stage | Effect |
+|---|---|---|
+| 40 | Sleepy | Shown under the health and level bars; yawns every hour or two; you can nap; steps take 1.1× as long |
+| 65 | Tired | Sight −1 at night and underground; steps take 1.25× as long |
+| 85 | Exhausted | Sight −2; steps take 1.5× as long; a chance each turn to nod off and lose it, (level − 85) × 0.08% per game minute, not again for 50 minutes |
+| 100 | Collapse | You fall asleep where you stand for 4 hours (not with a monster in sight) |
+
+Sleep takes it off per hour: 15 camping at night, 10 napping, 8 sheltering from a storm or collapsed. Extra sleep isn't banked; a short night leaves you partly tired. A mild first day exploring ends just sleepy at sunset.
+
+Forests get thicker as you go down: each level, a step takes twice as long as the chunk's scale alone would give (`Game.Areas.FOREST_THICKNESS`), so crossing a level-1 chunk takes as long as two overworld steps. The real-time clock isn't affected.
 
 ## Validate
 

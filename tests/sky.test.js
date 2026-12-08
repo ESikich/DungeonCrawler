@@ -88,7 +88,8 @@ function testDayNightClock() {
             Game.state.area = 'dungeon'; C.advance(); const dungeonTurn = Game.state.timeMinutes - 12 * 60;
             Game.state.area = 'outdoors'; C.advance(); const outdoorTurn = Game.state.timeMinutes - 12 * 60 - dungeonTurn;
 
-            // In a level-1 forest, crossing the chunk (its width in steps) takes one overworld step.
+            // In a level-1 forest, crossing the chunk (its width in steps) takes two overworld steps:
+            // the inside of a tree is thicker going (Game.Areas.FOREST_THICKNESS).
             const savedPath = Game.world.chunkPath;
             Game.world.chunkPath = [{key: 'smoke', treeX: 0, treeY: 0}];
             at(0, 12 * 60); C._stepCarry = 0;
@@ -188,9 +189,9 @@ function testDayNightClock() {
     assert(rt.tickNight === 23 * 60, 'at night the clock should not run in real time outdoors');
     assert(rt.tickBelowHalf === 23 * 60 && rt.tickNightBelow === 23 * 60 + 1,
         `underground the clock should run at true real time (a minute per minute), at night too (got ${JSON.stringify(rt)})`);
-    assert(result.forestAlmost === 4 && result.forestCrossed === 5,
-        `crossing a level-1 forest chunk should take one overworld step, 5 minutes (got ${result.forestAlmost}, ${result.forestCrossed})`);
-    assert(Math.abs(result.forest2Step - 5 / result.width1 / 13) < 1e-9, 'a level-2 forest step should be a level-1 step split across 13');
+    assert(result.forestAlmost === 9 && result.forestCrossed === 10,
+        `crossing a level-1 forest chunk should take two overworld steps, 10 minutes (got ${result.forestAlmost}, ${result.forestCrossed})`);
+    assert(Math.abs(result.forest2Step - 5 * 4 / result.width1 / 13) < 1e-9, 'a level-2 forest step should be twice a level-1 step split across 13');
     assert(result.forestTickAlmost === 0 && result.forestTick === 1,
         `in a level-1 forest the real-time clock should slow by the chunk width (got ${result.forestTickAlmost}, ${result.forestTick})`);
     assert(Math.abs(result.forest2Scale - 1 / result.width1 / 13) < 1e-12, 'time should slow again at forest level 2');

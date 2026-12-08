@@ -10,10 +10,6 @@ Game.HUD = (function() {
         padding: 20,
         columnGap: 22,
 
-        bars: {
-            height: 20
-        },
-
         maxMessages: 4,
         messageLifetime: 5000
     };
@@ -134,57 +130,94 @@ Game.HUD = (function() {
         ctx.restore();
     }
 
+    // The vitals column: a row each for health and level, label on the left,
+    // bar in the middle, value on the right; then a row for how the player
+    // is (tired, and the effects on them).
+    const VITALS = {
+        labelWidth: 46,
+        valueWidth: 100,
+        barHeight: 16,
+        rowGap: 32,           // from one row's top to the next
+        chipHeight: 22,
+        chipGap: 5,
+        chipPad: 5            // each side of a chip's text
+    };
+
+    // The colour of each stage of tiredness (Game.Tiredness).
+    const TIRED_COLORS = {sleepy: '#ec6', tired: '#f94', exhausted: '#f55'};
+
+    // Where a vitals row's bar is (and the health bar, for the low-health glow).
+    function barRect(x, y, width) {
+        return {x: x + VITALS.labelWidth, y: y + 2, w: width - VITALS.labelWidth - VITALS.valueWidth, h: VITALS.barHeight};
+    }
+
+    function renderVitalRow(ctx, x, y, width, label, fill, value, colors) {
+        ctx.font = '16px "Share Tech Mono", monospace';
+        ctx.fillStyle = COLORS.textDim;
+        ctx.fillText(label, x, y + 2);
+        const bar = barRect(x, y, width);
+        drawBar(ctx, bar.x, bar.y, bar.w, bar.h, fill, colors.bg, colors.fill);
+        ctx.save();
+        ctx.textAlign = 'right';
+        ctx.font = '20px "Share Tech Mono", monospace';
+        ctx.fillStyle = colors.value;
+        ctx.fillText(value, x + width, y);
+        ctx.restore();
+    }
+
+    // A small boxed label; returns its width.
+    function drawChip(ctx, text, x, y, color) {
+        ctx.font = '15px "Share Tech Mono", monospace';
+        const w = Math.ceil(ctx.measureText(text).width) + VITALS.chipPad * 2;
+        const h = VITALS.chipHeight;
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        ctx.fillStyle = color;
+        ctx.fillText(text, x + VITALS.chipPad, y + 4);
+        return w;
+    }
+
     const Sections = {
-        renderMeters(ctx, x, y, width, components) {
+        renderVitals(ctx, x, y, width, components) {
             const hp = components.health;
             if (!hp) return;
-            const meterGap = 18;
-            const meterWidth = Math.floor((width - meterGap) / 2);
-            const xpX = x + meterWidth + meterGap;
-
-            ctx.font = '16px "Share Tech Mono", monospace';
-            ctx.fillStyle = COLORS.textDim;
-            ctx.fillText('HEALTH', x, y);
-
-            ctx.font = '28px "Share Tech Mono", monospace';
             const maxHp = components.maxHp;
-            ctx.fillStyle = getHealthColor(hp.hp, maxHp);
-            ctx.fillText(`${hp.hp}/${maxHp}`, x, y + 18);
-
-            const barY = y + 58;
-            const fillPercent = maxHp > 0 ? hp.hp / maxHp : 0;
-            const fillColor = getHealthColor(hp.hp, maxHp);
-            drawBar(ctx, x, barY, meterWidth, CONFIG.bars.height, fillPercent, COLORS.healthBg, fillColor);
+            const hpColor = getHealthColor(hp.hp, maxHp);
+            renderVitalRow(ctx, x, y, width, 'HP', maxHp > 0 ? hp.hp / maxHp : 0, `${hp.hp}/${maxHp}`,
+                {bg: COLORS.healthBg, fill: hpColor, value: hpColor});
 
             const prog = components.progress;
             if (prog) {
-                ctx.font = '16px "Share Tech Mono", monospace';
-                ctx.fillStyle = COLORS.textDim;
-                ctx.fillText(`LEVEL ${prog.level}`, xpX, y);
-
-                ctx.font = '28px "Share Tech Mono", monospace';
-                ctx.fillStyle = COLORS.info;
-                ctx.fillText(`XP ${prog.xp}/${prog.next}`, xpX, y + 18);
-
-                const xpFillPercent = Math.min(1, prog.xp / Math.max(1, prog.next));
-                drawBar(ctx, xpX, barY, meterWidth, CONFIG.bars.height, xpFillPercent, COLORS.xpBg, COLORS.xpFill);
+                renderVitalRow(ctx, x, y + VITALS.rowGap, width, `LV${prog.level}`,
+                    Math.min(1, prog.xp / Math.max(1, prog.next)), `${prog.xp}/${prog.next} XP`,
+                    {bg: COLORS.xpBg, fill: COLORS.xpFill, value: COLORS.info});
             }
+            this.renderConditions(ctx, x, y + VITALS.rowGap * 2 + 2, width, components);
         },
 
-        renderStatus(ctx, x, y, width, components) {
-            const effects = components.effects;
-            if (effects.length === 0) return 0;
-
-            const statusText = effects.slice(0, 2).join('  ');
-
-            ctx.font = '16px "Share Tech Mono", monospace';
-            ctx.fillStyle = COLORS.status;
-            ctx.fillText('STATUS', x, y);
-
-            ctx.font = '22px "Share Tech Mono", monospace';
-            ctx.fillStyle = COLORS.status;
-            ctx.fillText(fitText(ctx, statusText, width), x, y + 30);
-            return 56;
+        // Tiredness (a word, in its stage's colour), then the effects as
+        // chips, as many as fit, and how many more.
+        renderConditions(ctx, x, y, width, components) {
+            const chips = [];
+            if (components.tired) chips.push({text: components.tired.tag, color: TIRED_COLORS[components.tired.key] || COLORS.text});
+            // 'SPD (12t)' reads as 'SPD 12' on a chip: the turns left.
+            for (const label of components.effects) chips.push({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status});
+            ctx.font = '15px "Share Tech Mono", monospace';
+            const more = n => '+' + n;
+            let cx = x;
+            for (let i = 0; i < chips.length; i++) {
+                const w = Math.ceil(ctx.measureText(chips[i].text).width) + VITALS.chipPad * 2;
+                const left = chips.length - i - 1;
+                const reserve = left > 0 ? Math.ceil(ctx.measureText(more(left)).width) + VITALS.chipPad * 2 + VITALS.chipGap : 0;
+                if (cx + w + reserve > x + width) {
+                    drawChip(ctx, more(chips.length - i), cx, y, COLORS.textDim);
+                    return;
+                }
+                cx += drawChip(ctx, chips[i].text, cx, y, chips[i].color) + VITALS.chipGap;
+            }
         },
 
         renderClock(ctx, rightX, y) {
@@ -298,7 +331,7 @@ Game.HUD = (function() {
 
             const contentWidth = canvasWidth - CONFIG.padding * 2;
             const gap = CONFIG.columnGap;
-            const meterWidth = Math.floor(contentWidth * 0.34);
+            const meterWidth = Math.floor(contentWidth * 0.4);
             const infoWidth = contentWidth - meterWidth - gap;
             const meterX = CONFIG.padding;
             const infoX = meterX + meterWidth + gap;
@@ -320,24 +353,21 @@ Game.HUD = (function() {
             ctx.lineTo(canvasWidth - CONFIG.padding, controlsY - 12);
             ctx.stroke();
 
-            Sections.renderMeters(ctx, meterX, contentY, meterWidth - 8, components);
-            const statusHeight = Sections.renderStatus(ctx, infoX, contentY, infoWidth, components);
-            const updatesY = contentY + statusHeight;
-            Sections.renderUpdates(ctx, infoX, updatesY, infoWidth, Game.world.messages, controlsY - 16);
+            Sections.renderVitals(ctx, meterX, contentY, meterWidth - 8, components);
+            Sections.renderUpdates(ctx, infoX, contentY, infoWidth, Game.world.messages, controlsY - 16);
             Sections.renderClock(ctx, infoX + infoWidth, contentY);
             Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
 
             if (components.health && components.health.hp / components.maxHp < 0.3) {
                 const pulse = 0.55 + Math.sin(Date.now() * 0.004) * 0.25;
-                const healthMeterWidth = Math.floor((meterWidth - 8 - 18) / 2);
-                const barY = contentY + 58;
+                const bar = barRect(meterX, contentY, meterWidth - 8);
 
                 ctx.save();
                 ctx.shadowColor = '#ff4444';
                 ctx.shadowBlur = 4 * pulse;
                 ctx.strokeStyle = `rgba(255, 68, 68, ${pulse * 0.5})`;
                 ctx.lineWidth = 2;
-                ctx.strokeRect(meterX - 2, barY - 2, healthMeterWidth + 4, CONFIG.bars.height + 4);
+                ctx.strokeRect(bar.x - 2, bar.y - 2, bar.w + 4, bar.h + 4);
                 ctx.restore();
             }
             
@@ -355,7 +385,8 @@ Game.HUD = (function() {
                 inventory: Game.ECS.getComponent(playerEid, 'inventory'),
                 progress: Game.ECS.getComponent(playerEid, 'progress'),
                 maxHp: Game.Effects.maxHp(playerEid),
-                effects: Game.Effects.labels(playerEid, true)
+                effects: Game.Effects.labels(playerEid, true),
+                tired: Game.Tiredness.tag() ? {tag: Game.Tiredness.tag(), key: Game.Tiredness.stage().key} : null
             };
         },
         

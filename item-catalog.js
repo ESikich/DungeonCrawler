@@ -262,7 +262,7 @@
             color: 'green',
             sprite: 'bedroll',
             rarity: 'common',
-            desc: 'Sleep safely through the night, or rest until a storm passes.',
+            desc: 'Sleep safely through the night, rest until a storm passes, or nap when sleepy.',
             // A general welcome only: the rules (where you can camp, when it
             // works) are learned from the messages when you try to use it.
             notice: {

@@ -106,7 +106,16 @@ Game.Turn = (function() {
         // player gets another action before the monsters move.
         process() {
             playerAttacked = false;
+            const playerEid = Game.world.playerEid;
+            const pos = Game.ECS.getComponent(playerEid, 'position');
+            const from = pos ? pos.x + ',' + pos.y : null;
+            // The time since the last turn was spent resting; an exhausted
+            // player may nod off and lose this action.
+            Game.Tiredness.update('rest');
+            if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn())) moves = moves.filter(m => m.eid !== playerEid);
             processMoves();
+            const moved = !!pos && pos.x + ',' + pos.y !== from;
+            const activity = playerAttacked ? 'fight' : (moved ? 'walk' : 'rest');
 
             if (Game.Effects.has(Game.world.playerEid, 'speed')) {
                 speedActions++;
@@ -126,7 +135,9 @@ Game.Turn = (function() {
             Game.Effects.tick(Game.world.playerEid);
             changedArea = false;
             Game.state.turnCount++;
-            Game.Clock.advance();
+            // A tired player is slower: their steps take longer.
+            Game.Clock.advance(Game.Clock.minutesPerTurn() * Game.Tiredness.stepFactor(activity));
+            Game.Tiredness.afterTime(activity, playerEid);
             Game.Weather.afterTurn();
             return false;
         }

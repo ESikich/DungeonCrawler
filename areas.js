@@ -62,6 +62,19 @@
             return scale;
         },
 
+        // Each forest level down is thicker: a step takes this many times
+        // longer than plain scale would give, compounding by level.
+        FOREST_THICKNESS: 2,
+
+        /**
+         * How much longer a step takes for how thick the forest is (1 on an
+         * overworld screen): crossing a chunk takes as long as this many steps
+         * on the level above. Time itself (the real-time clock) isn't slowed.
+         */
+        thickness() {
+            return Math.pow(this.FOREST_THICKNESS, this.depth());
+        },
+
         /**
          * Walk into the forest inside the tree at (treeX, treeY), moving in
          * direction (dx, dy). Returns true if the player went in.

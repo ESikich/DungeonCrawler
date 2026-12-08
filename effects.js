@@ -199,10 +199,10 @@ Game.Effects = (function() {
         /** `eid`'s maximum health with its effects (its health component holds the base). */
         maxHp,
 
-        /** How far `eid` sees: the radius where it is (its vision component) with its effects. */
+        /** How far `eid` sees: the radius where it is (its vision component) with its effects, less tiredness (Game.Tiredness). */
         visionRadius(eid) {
             const v = Game.ECS.getComponent(eid, 'vision');
-            return v ? v.radius + bonus(eid, 'vision') : 0;
+            return v ? Math.max(1, v.radius + bonus(eid, 'vision') - Game.Tiredness.visionPenalty(eid)) : 0;
         },
 
         /** Labels for what's on `eid`, as 'Strength +5 (12t)', or short ('STR +5 (12t)'). */

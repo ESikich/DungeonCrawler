@@ -49,6 +49,8 @@
                 const where = Game.Areas.where();
                 Game.Clock.tick(dt, where === 'dungeon' || where === 'shore');
             }
+            // Standing about tires you too, and you can drop where you stand.
+            if (Game.world.playerEid) Game.Tiredness.afterTime('rest', Game.world.playerEid);
         },
 
         input(key, e) {
@@ -279,6 +281,7 @@
             const playerEid = Game.world.playerEid;
             const woke = Game.Clock.updateSleep(now);
             Game.Camp.healWhileSleeping(sleep, playerEid);
+            Game.Tiredness.restWhileSleeping(sleep);
             Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
@@ -655,7 +658,7 @@
         const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
         ctx.font = '28px monospace';
         ctx.fillStyle = `rgba(200,210,255,${fade})`;
-        const label = sleep.kind === 'shelter' ? 'Waiting out the storm' : 'Sleeping';
+        const label = {shelter: 'Waiting out the storm', nap: 'Napping', collapse: 'Out cold'}[sleep.kind] || 'Sleeping';
         ctx.fillText(label + dots.padEnd(3, ' '), canvas.width / 2, y - 12);
         ctx.font = '18px monospace';
         ctx.fillStyle = `rgba(255,230,170,${fade})`;

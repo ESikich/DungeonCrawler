@@ -59,13 +59,15 @@ const {
     testFishing,
     testShoreTime,
     testTackle,
-    testFishingRules
+    testFishingRules,
+    testTiredness
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
     require('./sky.test'),
     require('./items.test'),
-    require('./fishing.test')
+    require('./fishing.test'),
+    require('./tiredness.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -115,6 +117,7 @@ testSpawnTableFromCatalog();
 testNewItemEffects();
 testEffectsAddUpAndWearOff();
 testBedroll();
+testTiredness();
 testStartBedrollReachable();
 testFishingPoleDelivery();
 testShoreChunks();

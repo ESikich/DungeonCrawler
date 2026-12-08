@@ -20,6 +20,7 @@ const browserScripts = [
     'items.js',
     'item-catalog.js',
     'camp.js',
+    'tiredness.js',
     'monsters.js',
     'vision.js',
     'combat.js',
