@@ -3,8 +3,8 @@
  *  ground beside the player that they pick (see buildAt), from deadwood gathered off nearby trees, when it isn't
  *  raining or snowing. A fire burns a couple of hours (faster in rain or
  *  snow) and more wood keeps it going. Next to one, raw fish fillets cook
- *  (see Game.Fishing.cookFillets); near one, the cold doesn't tire you or
- *  make you hungry; at night it lights up the dark (drawn by the
+ *  (see Game.Fishing.cookFillets); near one it's warmer, and wet clothes
+ *  dry faster (see Game.BodyHeat); at night it lights up the dark (drawn by the
  *  renderer). Nobody walks into a fire.
  *
  *  Building a fire, putting wood on it and cooking take a while: each is
@@ -32,7 +32,8 @@ Game.Campfire = (function() {
     const MAX_MINUTES = 240;         // the most a fire can have left
     const WET_BURN = 3;              // in rain or snow a fire burns this many times as fast
     const WOOD_RANGE = 4;            // a tree within this many steps gives deadwood
-    const WARM_RANGE = 2;            // steps from a fire that it keeps the cold off
+    // Degrees (°F) a fire adds to how warm it feels (Game.BodyHeat), by steps away: 1, 2, 3, 4.
+    const FIRE_WARMTH = [0, 35, 25, 12, 5];
     const COOK_RANGE = 1;            // cooking: right next to it
     const LOW_MINUTES = 20;          // a fire this close to out burns low
     const OUT_SAY_MINUTES = 10;      // burned out longer ago than this (while away): gone without a word
@@ -64,9 +65,15 @@ Game.Campfire = (function() {
         return best;
     }
 
-    /** Whether a fire keeps the cold off at (x, y). */
-    function warmAt(x, y) {
-        return !!nearest(x, y, WARM_RANGE);
+    /** Degrees (°F) the warmest fire adds at (x, y), counting only fires still burning at game minute `t` (default now). */
+    function warmthAt(x, y, t = Game.Clock.preciseMinutes()) {
+        let best = 0;
+        for (const f of fires()) {
+            if (!(f.fire.until > t)) continue;
+            const d = Math.max(Math.abs(f.x - x), Math.abs(f.y - y));
+            if (d < FIRE_WARMTH.length) best = Math.max(best, FIRE_WARMTH[d]);
+        }
+        return best;
     }
 
     /** The fire right next to the player (to cook on, or feed), or null. */
@@ -311,12 +318,12 @@ Game.Campfire = (function() {
     }
 
     return {
-        BUILD_MINUTES, FEED_MINUTES, BURN_MINUTES, MAX_MINUTES, WET_BURN, WOOD_RANGE, WARM_RANGE, COOK_RANGE, LIGHT_RADIUS,
+        BUILD_MINUTES, FEED_MINUTES, BURN_MINUTES, MAX_MINUTES, WET_BURN, WOOD_RANGE, FIRE_WARMTH, COOK_RANGE, LIGHT_RADIUS,
         MINUTES_PER_SECOND,
         cookMinutes,
         fires,
         nearest,
-        warmAt,
+        warmthAt,
         besidePlayer,
         minutesLeft,
         burningLow,

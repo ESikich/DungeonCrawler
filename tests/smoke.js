@@ -65,7 +65,9 @@ const {
     testTiredness,
     testAngler,
     testHunger,
-    testFirstDungeonTinderbox
+    testFirstDungeonTinderbox,
+    testBodyHeat,
+    testWaders
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -74,7 +76,8 @@ const {
     require('./fishing.test'),
     require('./tiredness.test'),
     require('./angler.test'),
-    require('./hunger.test')
+    require('./hunger.test'),
+    require('./body-heat.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -138,6 +141,8 @@ testTackle();
 testAngler();
 testHunger();
 testFirstDungeonTinderbox();
+testBodyHeat();
+testWaders();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
 

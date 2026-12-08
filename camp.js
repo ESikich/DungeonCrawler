@@ -82,6 +82,7 @@ Game.Camp = (function() {
         Game.state.sleep.healShare = Game.Hunger.sleepHealShare();
         Game.Tiredness.startRest(Game.state.sleep);
         Game.Hunger.startRest(Game.state.sleep);
+        Game.BodyHeat.startRest(Game.state.sleep);
         Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
         return minutes;
     }
@@ -197,6 +198,8 @@ Game.Camp = (function() {
             addMessage(sleep.healShare > 0 ? 'You were too hungry to rest well.' : 'Your empty stomach kept you from resting.');
         }
         if (Game.Hunger.stage().from >= 60) addMessage('You wake up hungry. Find something to eat!');
+        const chilled = Game.BodyHeat.wakeNote();
+        if (chilled) addMessage(chilled);
         if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
     }
 

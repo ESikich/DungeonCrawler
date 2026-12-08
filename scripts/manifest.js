@@ -24,6 +24,8 @@ const browserScripts = [
     'tiredness.js',
     'hunger.js',
     'campfire.js',
+    'body-heat.js',
+    'waders.js',
     'monsters.js',
     'vision.js',
     'combat.js',

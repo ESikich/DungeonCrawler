@@ -45,7 +45,7 @@
     // time is up, so a quick tap isn't lost.
     let pendingStep = null;
     let lastMoveAt = -Infinity;
-    const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.STEP_MS && !Game.Slide.active();
+    const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.stepMs(Game.world.playerEid) && !Game.Slide.active();
     function makeMove(step) {
         Game.Controller.handleMove(step[0], step[1]);
         // A move off the edge slides the screen over: that holds the next one.
@@ -67,6 +67,7 @@
             // Standing about tires you too, and you can drop where you stand;
             // and you get hungry, and fires burn down.
             if (Game.world.playerEid) {
+                Game.BodyHeat.afterTime('rest');
                 Game.Tiredness.afterTime('rest', Game.world.playerEid);
                 Game.Hunger.afterTime('rest');
                 Game.Campfire.update();
@@ -313,6 +314,7 @@
             Game.Camp.healWhileSleeping(sleep, playerEid);
             Game.Tiredness.restWhileSleeping(sleep);
             Game.Hunger.whileSleeping(sleep);
+            Game.BodyHeat.whileSleeping(sleep);
             Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
@@ -581,7 +583,7 @@
                 const item = inventory.items[i];
                 const rarityColor = Game.Draw.rarityColor(item.rarity);
                 ctx.fillStyle = rarityColor;
-                ctx.fillText(`${(i + 1)}. ${item.name || 'Item'}`, panelX + 24, itemY);
+                ctx.fillText(`${(i + 1)}. ${item.name || 'Item'}${item.worn ? ' (worn)' : ''}`, panelX + 24, itemY);
             }
             
             // Why the selected item couldn't be used just now, where the

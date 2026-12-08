@@ -2,8 +2,7 @@
  *  Hunger: how empty the player's stomach is, 0 (full) to 100 (starving).
  *  Like tiredness (Game.Tiredness) it builds with game time, so it follows
  *  the clock wherever the player is: faster walking or fighting, and
- *  outdoors in the cold unless they're warming up by a fire
- *  (Game.Campfire). Asleep it builds slowly. Eating takes it off (fish
+ *  when they're cold (Game.BodyHeat). Asleep it builds slowly. Eating takes it off (fish
  *  fillets, cooked or raw, and other food). Hungry, the player is weaker
  *  and sleep heals less; ravenous, sleep doesn't heal at all and they tire
  *  faster; starving, they lose health, though hunger alone never takes the
@@ -40,10 +39,6 @@ Game.Hunger = (function() {
         {key: 'starving', from: STARVING, strength: 3, sleepHeal: 0, tiring: 1.25, tag: 'STARVING',
             message: "You're starving! You're getting weaker by the minute."}
     ];
-
-    // Outdoors, below `below` °F and not warmed by a fire, hunger builds
-    // faster: +perDegree for each degree colder, at most `max` times.
-    const COLD = {below: 50, perDegree: 0.015, max: 1.5};
 
     // Starving: 1 HP lost for each minutesPerHp awake, never the last one;
     // said at most once every sayEveryMinutes.
@@ -98,19 +93,9 @@ Game.Hunger = (function() {
 
     // --- Building up ---
 
-    function playerPos() {
-        const eid = Game.world.playerEid;
-        return eid !== null && eid !== undefined ? Game.ECS.getComponent(eid, 'position') : null;
-    }
-
-    /** How much faster than usual hunger builds in the cold where the player is (1 underground, or by a fire). */
+    /** How much faster than usual hunger builds for being cold: shivering burns food (see Game.BodyHeat). */
     function coldFactor() {
-        if (Game.Areas.where() === 'dungeon') return 1;
-        const pos = playerPos();
-        if (pos && Game.Campfire.warmAt(pos.x, pos.y)) return 1;
-        const temp = Game.Weather.conditions().temp;
-        if (!(temp < COLD.below)) return 1;
-        return Math.min(COLD.max, 1 + (COLD.below - temp) * COLD.perDegree);
+        return Game.BodyHeat.hungerFactor();
     }
 
     /**
@@ -210,7 +195,7 @@ Game.Hunger = (function() {
     }
 
     return {
-        STAGES, ACTIVITY, COLD, STARVE, PER_MINUTE, ASLEEP_PER_MINUTE, START, STARVING, FULL, FISH_PER_LB,
+        STAGES, ACTIVITY, STARVE, PER_MINUTE, ASLEEP_PER_MINUTE, START, STARVING, FULL, FISH_PER_LB,
         fresh,
         level: () => state().level,
         setLevel,

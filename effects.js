@@ -190,11 +190,14 @@ Game.Effects = (function() {
 
         bonus,
 
-        /** `eid`'s stat `name` ('strength', 'accuracy', 'evasion', 'agility') with its effects, less what hunger takes (Game.Hunger). */
+        /**
+         * `eid`'s stat `name` ('strength', 'accuracy', 'evasion', 'agility') with its
+         * effects, less what hunger (Game.Hunger) and the cold or heat (Game.BodyHeat) take.
+         */
         stat(eid, name) {
             const stats = Game.ECS.getComponent(eid, 'stats');
             const hunger = name === 'strength' ? Game.Hunger.strengthPenalty(eid) : 0;
-            return (stats ? stats[name] || 0 : 0) + bonus(eid, name) - hunger;
+            return (stats ? stats[name] || 0 : 0) + bonus(eid, name) - hunger - Game.BodyHeat.statPenalty(eid, name);
         },
 
         /** `eid`'s maximum health with its effects (its health component holds the base). */

@@ -147,6 +147,10 @@ Game.HUD = (function() {
     const TIRED_COLORS = {sleepy: '#ec6', tired: '#f94', exhausted: '#f55'};
     // And of hunger (Game.Hunger); starving blinks.
     const HUNGER_COLORS = {peckish: '#ec6', hungry: '#f94', ravenous: '#f55', starving: '#f33'};
+    // Body heat (Game.BodyHeat): blues for the cold, the hunger colours for the heat.
+    const HEAT_COLORS = {chilly: '#9cf', cold: '#7af', freezing: '#69f', hypothermic: '#58f',
+        warm: '#ec6', hot: '#f94', overheated: '#f55', heatstroke: '#f33'};
+    const WET_COLORS = {damp: '#9bb', wet: '#7cc', soaked: '#5bd'};
 
     // Where a vitals row's bar is (and the health bar, for the low-health glow).
     function barRect(x, y, width) {
@@ -182,6 +186,14 @@ Game.HUD = (function() {
         return w;
     }
 
+    // How warm it feels to the player, after the thermometer, when it's
+    // out by 3°F or more (wind chill, sun, a fire, being wet; underground,
+    // the cave's own air): ' feels 22°'.
+    function feelsText() {
+        const feels = Math.round(Game.BodyHeat.feelsLike());
+        return Math.abs(feels - Game.Weather.conditions().temp) >= 3 ? ` feels ${feels}°` : '';
+    }
+
     const Sections = {
         renderVitals(ctx, x, y, width, components) {
             const hp = components.health;
@@ -200,7 +212,7 @@ Game.HUD = (function() {
             this.renderConditions(ctx, x, y + VITALS.rowGap * 2 + 2, width, components);
         },
 
-        // Tiredness and hunger (a word each, in its stage's colour), then
+        // Tiredness, hunger, body heat and wetness (a word each, in its stage's colour), then
         // the effects as chips, as many as fit, and how many more.
         renderConditions(ctx, x, y, width, components) {
             const chips = [];
@@ -209,6 +221,12 @@ Game.HUD = (function() {
                 const blink = components.hungry.key === 'starving' && Math.floor(Date.now() / 500) % 2;
                 chips.push({text: components.hungry.tag, color: blink ? '#922' : HUNGER_COLORS[components.hungry.key] || COLORS.text});
             }
+            if (components.heat) {
+                const k = components.heat.key;
+                const blink = (k === 'hypothermic' || k === 'heatstroke') && Math.floor(Date.now() / 500) % 2;
+                chips.push({text: components.heat.tag, color: blink ? (k === 'heatstroke' ? '#922' : '#239') : HEAT_COLORS[k] || COLORS.text});
+            }
+            if (components.wet) chips.push({text: components.wet.tag, color: WET_COLORS[components.wet.key] || COLORS.text});
             // 'SPD (12t)' reads as 'SPD 12' on a chip: the turns left.
             for (const label of components.effects) chips.push({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status});
             ctx.font = '15px "Share Tech Mono", monospace';
@@ -236,7 +254,7 @@ Game.HUD = (function() {
             ctx.fillText(label, rightX, y);
             // The temperature, the moon's current phase, then the date, left of the clock.
             let width = ctx.measureText(label).width;
-            const temp = Game.Weather.tempText();
+            const temp = Game.Weather.tempText() + feelsText();
             ctx.fillStyle = COLORS.textDim;
             ctx.fillText(temp, rightX - width - 12, y);
             width += ctx.measureText(temp).width + 12;
@@ -393,7 +411,9 @@ Game.HUD = (function() {
                 maxHp: Game.Effects.maxHp(playerEid),
                 effects: Game.Effects.labels(playerEid, true),
                 tired: Game.Tiredness.tag() ? {tag: Game.Tiredness.tag(), key: Game.Tiredness.stage().key} : null,
-                hungry: Game.Hunger.tag() ? {tag: Game.Hunger.tag(), key: Game.Hunger.stage().key} : null
+                hungry: Game.Hunger.tag() ? {tag: Game.Hunger.tag(), key: Game.Hunger.stage().key} : null,
+                heat: Game.BodyHeat.tag() ? {tag: Game.BodyHeat.tag(), key: Game.BodyHeat.stage().key} : null,
+                wet: Game.BodyHeat.wetTag() ? {tag: Game.BodyHeat.wetTag(), key: Game.BodyHeat.wetStage().key} : null
             };
         },
         

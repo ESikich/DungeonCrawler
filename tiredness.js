@@ -3,7 +3,7 @@
  *  It builds with game time awake, so it follows the clock wherever the
  *  player is (a dungeon step, a minute, costs a fifth of an overworld step,
  *  five minutes): faster walking or fighting, when ravenous (Game.Hunger),
- *  and outdoors in cold (unless by a campfire), wind, heat or rain. Sleep takes it off (see Game.Camp). It slows the player
+ *  and when cold, hot or wet (Game.BodyHeat). Sleep takes it off (see Game.Camp). It slows the player
  *  (each step takes longer); tired, they see less far at night and
  *  underground; exhausted, they nod off now and then; at 100 they fall
  *  asleep where they stand.
@@ -33,16 +33,6 @@ Game.Tiredness = (function() {
         {key: 'exhausted', from: 85, vision: 2, step: 1.5, tag: 'EXHAUSTED',
             message: "You're exhausted! You need to sleep, NOW."}
     ];
-
-    // Outdoors only (underground it's always 1). Temperatures in °F, wind in mph.
-    const WEATHER = {
-        comfyLow: 50, comfyHigh: 80,
-        coldPerDegree: 0.02,     // below comfyLow
-        windFrom: 10, windPerMph: 0.01,   // wind over windFrom, when it's cold
-        heatPerDegree: 0.03,     // above comfyHigh
-        wet: 0.25,               // rain or snow falling, not next to a tree
-        max: 2.5
-    };
 
     // Taken off per hour asleep, by kind of sleep (see Game.Clock.startSleep).
     const REST_PER_HOUR = {night: 15, shelter: 8, nap: 10, collapse: 8};
@@ -97,37 +87,12 @@ Game.Tiredness = (function() {
 
     // --- Building up ---
 
-    let weatherCache = {key: null, cold: 0, heat: 0};
-
     /**
-     * How much faster than usual tiredness builds in the weather where the
-     * player is (1 underground). A campfire nearby (Game.Campfire) keeps
-     * the cold off.
+     * How much faster than usual tiredness builds for being cold, hot or
+     * wet (see Game.BodyHeat).
      */
     function weatherFactor() {
-        if (Game.Areas.where() === 'dungeon') return 1;
-        const key = Game.Clock.totalMinutes() + '|' + Game.Weather.force + '|' + JSON.stringify(Game.Weather.overrides);
-        if (weatherCache.key !== key) {
-            const c = Game.Weather.conditions();
-            const W = WEATHER;
-            let cold = 0, heat = 0;
-            if (c.temp < W.comfyLow) {
-                cold = (W.comfyLow - c.temp) * W.coldPerDegree + Math.max(0, c.wind - W.windFrom) * W.windPerMph;
-            } else if (c.temp > W.comfyHigh) {
-                heat = (c.temp - W.comfyHigh) * W.heatPerDegree;
-            }
-            weatherCache = {key, cold, heat};
-        }
-        const pos = playerPos();
-        let factor = 1 + weatherCache.heat;
-        if (!(pos && Game.Campfire.warmAt(pos.x, pos.y))) factor += weatherCache.cold;
-        if (Game.Weather.precipType() !== null && !(pos && Game.Camp.campSiteAt(pos.x, pos.y).tree)) factor += WEATHER.wet;
-        return Math.min(WEATHER.max, factor);
-    }
-
-    function playerPos() {
-        const eid = Game.world.playerEid;
-        return eid !== null && eid !== undefined ? Game.ECS.getComponent(eid, 'position') : null;
+        return Game.BodyHeat.tiringFactor();
     }
 
     /**
@@ -141,7 +106,7 @@ Game.Tiredness = (function() {
         const gap = s.at === null ? 0 : now - s.at;
         s.at = now;
         if (Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
-        setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * weatherFactor() * Game.Hunger.tirednessFactor());
+        setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * weatherFactor() * Game.Hunger.tirednessFactor() * Game.Waders.tiringFactor(activity));
         if (s.stage > 0 && s.nextYawn !== null && now >= s.nextYawn) {
             addMessage(YAWNS[Math.floor(Math.random() * YAWNS.length)]);
             scheduleYawn(s);
@@ -224,7 +189,7 @@ Game.Tiredness = (function() {
     }
 
     return {
-        STAGES, ACTIVITY, WEATHER, REST_PER_HOUR, NOD, PER_MINUTE,
+        STAGES, ACTIVITY, REST_PER_HOUR, NOD, PER_MINUTE,
         NAP_MINUTES, COLLAPSE_MINUTES, COLLAPSE,
         fresh,
         level: () => state().level,

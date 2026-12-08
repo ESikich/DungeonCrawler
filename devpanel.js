@@ -274,8 +274,20 @@
             `system #${sim.cycle}: ${phaseName(sim.phase)} (${sim.phase.toFixed(2)})`,
             `sun ${hhmm(Game.Clock.sunrise())}–${hhmm(Game.Clock.sunset())}  moon ${Game.Clock.moonPhaseName().toLowerCase()}`,
             `normals: ${Math.round(Game.Climate.at(Game.Climate.HIGH, Game.Climate.dayOfYear(day)))}/${Math.round(Game.Climate.at(Game.Climate.LOW, Game.Climate.dayOfYear(day)))}°F`,
-            foliageLine()
+            foliageLine(),
+            bodyLine()
         ].join('\n');
+    }
+
+    // How warm it feels and why, where body heat is headed, and how wet the player is (Game.BodyHeat).
+    function bodyLine() {
+        const B = Game.BodyHeat;
+        if (!B || !Game.world.playerEid) return '';
+        const p = B.breakdown();
+        const r = v => (v >= 0 ? '+' : '') + Math.round(v);
+        const wetRate = B.wetRate(Game.Clock.preciseMinutes());
+        return `feels ${Math.round(p.feels)}°F = air ${Math.round(p.air)} chill ${r(p.chill)} heat ${r(p.heat)} sun ${r(p.sun)} fire ${r(p.fire)} wet ${r(p.wetChill)}\n`
+            + `body ${B.level().toFixed(0)} → ${B.targetFor(p.feels).toFixed(0)} (${B.stage().key})  wet ${B.wet().toFixed(0)} (${r(wetRate * 60)}/h)`;
     }
 
     // Trees on this screen by look, and how dormant the grass is.

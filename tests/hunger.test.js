@@ -37,16 +37,10 @@ function testHunger() {
             findPlayer();
             mild();
 
-            // --- The cold makes you hungry faster, unless you're by a fire ---
-            out.mildCold = H.coldFactor();
-            W.overrides.temp = 30;
-            out.cold = H.coldFactor();
-            W.overrides.temp = -40;
-            out.coldCapped = H.coldFactor();
-            Game.state.area = 'dungeon';
-            out.coldUnderground = H.coldFactor();
-            Game.state.area = 'outdoors';
-            mild();
+            // --- Being cold (Game.BodyHeat) makes you hungry faster ---
+            const coldAt = level => (Game.BodyHeat.setLevel(level, true), H.coldFactor());
+            out.coldFactors = [0, -30, -60, -80, -100, 80].map(coldAt);
+            coldAt(0);
 
             // --- What a step costs ---
             const stepCost = (activity = 'walk') => {
@@ -204,10 +198,10 @@ function testHunger() {
             out.fireBeside = !!fire && fire.x === pos.x + 1 && fire.y === pos.y;   // where it was put
             out.minutesLeft = fire && Math.round(Game.Campfire.minutesLeft(fire));
             out.beside = !!Game.Campfire.besidePlayer(eid);
-            // It keeps the cold off: no faster hunger, no cold in tiredness.
+            // It keeps the cold off: right beside it, 30°F in a 15 mph wind feels comfortable.
             W.overrides.temp = 30; W.overrides.wind = 15;
-            out.warmHunger = H.coldFactor();
-            out.warmTiredness = Game.Tiredness.weatherFactor();
+            out.fireWarmth = Game.Campfire.warmthAt(pos.x, pos.y);
+            out.warmTarget = Game.BodyHeat.targetFor(Game.BodyHeat.feelsLike());
             mild();
             // Feeding it: not while it's burning well (over 3 hours left).
             fire.fire.until = C.preciseMinutes() + 200;
@@ -290,8 +284,8 @@ function testHunger() {
 
     assert(result.fresh, 'a new run should start a little hungry (15), fed');
 
-    assert(near(result.mildCold, 1) && near(result.cold, 1.3) && near(result.coldCapped, 1.5) && near(result.coldUnderground, 1),
-        `the cold should make you hungry faster, 1.3x at 30°F, at most 1.5x, not underground: ${show}`);
+    assert(JSON.stringify(result.coldFactors) === JSON.stringify([1, 1.15, 1.3, 1.5, 1.5, 1]),
+        `being cold should make you hungry faster: 1.15x chilly, 1.3x cold, 1.5x freezing, not when hot: ${show}`);
 
     assert(near(result.overworldStep, 1.25 / 12 * 1.3) && near(result.overworldWait, 1.25 / 12) && near(result.overworldFight, 1.25 / 12 * 1.6),
         `an overworld step, wait and fight should cost 0.27 / 0.21 / 0.33: ${show}`);
@@ -331,7 +325,7 @@ function testHunger() {
     assert(result.waterRefused, `a fire shouldn't go on the water, and you get to pick again: ${show}`);
     assert(result.buildScreen && result.buildScreenClosed, `building should play out on its own screen, the fire lit at the end: ${show}`);
     assert(result.minutesLeft === 120 && result.beside, `a new fire burns 2 hours: ${show}`);
-    assert(near(result.warmHunger, 1) && near(result.warmTiredness, 1), `a fire should keep the cold off: ${show}`);
+    assert(result.fireWarmth === 35 && result.warmTarget === 0, `a fire should keep the cold off: ${show}`);
     assert(!result.feedFull && result.fed && result.fedLeft === 145, `feeding a low fire should add 2 hours (less the 5 minutes it takes): ${show}`);
     assert(result.blocked, `walking into the fire shouldn't work: ${show}`);
 

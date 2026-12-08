@@ -44,6 +44,7 @@ const Game = {
             stringer: null,         // the fish kept while fishing, {fish, row}: cleaned or let go when the pole goes away (screen 'stringer')
             tiredness: Game.Tiredness.fresh(), // how worn out the player is (see Game.Tiredness)
             hunger: Game.Hunger.fresh(),       // how hungry the player is (see Game.Hunger)
+            bodyHeat: Game.BodyHeat.fresh(),   // how warm and how wet the player is (see Game.BodyHeat)
             tackle: Game.Tackle.fresh(), // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)

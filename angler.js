@@ -1,7 +1,7 @@
 /** =========================
  *  The angler: Old Nils, who fishes from the shore wherever you do. Walk
  *  into him to talk. He gives fishing tips, sells bait, lures, a spare
- *  tackle box and coffee, and buys the fillets you've cleaned.
+ *  tackle box, waders and coffee, and buys the fillets you've cleaned.
  *
  *  His tips come from the same odds the fish follow (Game.Fishing): what
  *  bites best right now, on which rig and where in reach, then what the
@@ -470,7 +470,7 @@ Game.Angler = (function() {
 
     // What he sells: live bait by the half dozen (leeches only when the water's
     // warm enough to find them), lures one at a time, a spare tackle box or
-    // tinderbox while you have none, coffee, and a sandwich.
+    // tinderbox or waders while you have none, coffee, and a sandwich.
     const STOCK = [
         {id: 'worm', bait: 'worm', qty: 6, price: 4, name: 'Worms (6)', desc: 'Fat nightcrawlers. Panfish, perch, bullheads: everything eats a worm.'},
         {id: 'leech', bait: 'leech', qty: 6, price: 9, name: 'Leeches (6)', desc: 'Ribbon leeches, a walleye and smallmouth favourite.'},
@@ -481,6 +481,7 @@ Game.Angler = (function() {
         {id: 'crankbait', lure: 'crankbait', price: 15, name: 'Crankbait', desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
         {id: 'topwater', lure: 'topwater', price: 18, name: 'Topwater plug', desc: 'For calm, warm evenings. Bass and pike blow up on it.'},
         {id: 'tackleBox', item: 'tackleBox', price: 25, name: 'Tackle box', desc: 'His spare: hooks, bobbers, sinkers, two jigs, a spinner and some worms.'},
+        {id: 'waders', item: 'waders', price: 30, name: 'Waders', desc: 'His old chest waders. Walk the shallows and stay dry, but they\'re heavy going.'},
         {id: 'tinderbox', item: 'tinderbox', price: 10, name: 'Tinderbox', desc: 'Flint, steel and dry tinder, for a campfire to cook your catch.'},
         {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'},
         {id: 'sandwich', item: 'sandwich', price: 5, name: 'Sandwich', desc: 'Ham and cheese on rye, from his cooler. Fills you up.'}
@@ -498,6 +499,7 @@ Game.Angler = (function() {
         for (const s of STOCK) {
             if (s.item === 'tackleBox' && T.owned()) continue;
             if (s.item === 'tinderbox' && inv && inv.items.some(it => it.effect === 'fire')) continue;
+            if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
             else if (s.item && !room) { ok = false; why = 'your pack is full'; }
@@ -538,6 +540,7 @@ Game.Angler = (function() {
             : s.item === 'thermos' ? 'Careful, it\'s hot.'
             : s.item === 'sandwich' ? 'Made it this morning. Ham and cheese, nothing fancy.'
             : s.item === 'tinderbox' ? 'Keep it dry and it\'ll never let you down.'
+            : s.item === 'waders' ? 'Mind you don\'t go in over the top. They fill up quick.'
             : 'Take care of it. It\'s caught a lot of fish.';
         return {ok: true, say};
     }

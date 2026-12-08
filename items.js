@@ -770,6 +770,7 @@ Game.Items = (function() {
         const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
         if (!inv || !ppos || index < 0 || index >= inv.items.length) return false;
         const data = inv.items[index];
+        data.worn = false;   // worn gear (waders) comes off to be dropped
         Game.Items.createFromData(data, ppos.x, ppos.y);
         addMessage('Dropped ' + (data.name || 'item') + '.');
         inv.items.splice(index, 1);

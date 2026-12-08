@@ -27,25 +27,16 @@ function testTiredness() {
             const setRing = (make) => ring.forEach(([dx, dy]) => { grid[pos.y + dy][pos.x + dx] = make(); });
             setRing(Game.Tile.grass);
 
-            // --- The weather ---
+            // --- Cold, heat and wet (Game.BodyHeat) ---
             mild();
-            out.mild = T.weatherFactor();
-            W.overrides.temp = 30; W.overrides.wind = 15;
-            out.cold = T.weatherFactor();
-            W.overrides.temp = 95; W.overrides.wind = 5;
-            out.hot = T.weatherFactor();
-            W.overrides.temp = -40; W.overrides.wind = 40;
-            out.capped = T.weatherFactor();
-            mild(); W.force = 0.6;
-            out.rainOpen = T.weatherFactor();
-            grid[pos.y + ring[0][1]][pos.x + ring[0][0]] = Game.Tile.tree();
-            out.rainTree = T.weatherFactor();
-            setRing(Game.Tile.grass);
-            W.overrides.temp = 10;
-            Game.state.area = 'dungeon';
-            out.dungeonWeather = T.weatherFactor();
-            Game.state.area = 'outdoors';
-            mild();
+            const B = Game.BodyHeat;
+            const tiringAt = (level, wet = 0) => (B.setLevel(level, true), B.setWet(wet, true), T.weatherFactor());
+            out.comfortable = tiringAt(0);
+            out.cold = tiringAt(-60);
+            out.hot = tiringAt(60);
+            out.soaked = tiringAt(0, 80);
+            out.worst = tiringAt(-100, 100);
+            tiringAt(0);
 
             // --- What a step costs: it follows the clock wherever you are ---
             const stepCost = (activity = 'walk') => {
@@ -204,12 +195,10 @@ function testTiredness() {
 
     assert(result.fresh, 'a new run should start rested');
 
-    assert(near(result.mild, 1), `mild weather should not add tiredness (got ${result.mild})`);
-    assert(near(result.cold, 1.45), `30°F with a 15 mph wind should tire 1.45x (got ${result.cold})`);
-    assert(near(result.hot, 1.45), `95°F should tire 1.45x (got ${result.hot})`);
-    assert(near(result.capped, 2.5), `the weather should tire at most 2.5x (got ${result.capped})`);
-    assert(near(result.rainOpen, 1.25) && near(result.rainTree, 1), `rain should add 0.25 unless next to a tree: ${show}`);
-    assert(near(result.dungeonWeather, 1), 'the weather should not reach underground');
+    assert(near(result.comfortable, 1), `being comfortable should not add tiredness: ${show}`);
+    assert(near(result.cold, 1.3) && near(result.hot, 1.35), `being cold should tire 1.3x, hot 1.35x: ${show}`);
+    assert(near(result.soaked, 1.2), `being soaked should tire 1.2x: ${show}`);
+    assert(near(result.worst, 2.2), `hypothermic and soaked should tire 2.2x: ${show}`);
 
     assert(near(result.overworldStep, 0.325), `an overworld step should cost 0.325 (got ${result.overworldStep})`);
     assert(near(result.overworldWait, 0.25) && near(result.overworldFight, 0.5), `waiting and fighting turns: ${show}`);
