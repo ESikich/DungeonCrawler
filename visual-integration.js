@@ -32,63 +32,23 @@ Game.Events.on('player.healed', function(event) {
     if (event.position && event.amount > 0) {
         Game.VFX.heal(event.position.x, event.position.y, event.amount);
     }
-
-    if (event.source === 'item') {
-        Game.VFX.pulse(event.entityId, 'green', 0.006, 0.4, 2000);
-    }
 });
 
-Game.Events.on('player.levelUp', function(event) {
+Game.Events.on('player.levelUp', function() {
     Game.VFX.shake(4, 300);
-    Game.VFX.pulse(event.entityId, 'gold', 0.05, 0.6);
-    setTimeout(() => Game.VFX.stopPulse(event.entityId), 2000);
-});
-
-Game.Events.on('item.tempBoostApplied', function(event) {
-    const colors = {
-        speed: 'cyan',
-        strength: 'red',
-        light: 'yellow'
-    };
-    const speeds = {
-        speed: 0.008,
-        strength: 0.005,
-        light: 0.004
-    };
-    const intensities = {
-        speed: 0.5,
-        strength: 0.3,
-        light: 0.6
-    };
-    const color = colors[event.boostType] || 'white';
-
-    Game.VFX.pulse(
-        event.entityId,
-        color,
-        speeds[event.boostType] || 0.004,
-        intensities[event.boostType] || 0.4,
-        (event.turns || 1) * 5000
-    );
 });
 
 Game.Events.on('item.permanentBoostApplied', function(event) {
-    const colors = {
-        vision: 'blue',
-        health: 'green',
-        strength: 'red'
-    };
     const shakes = {
         vision: [3, 200],
         health: [2, 150],
         strength: [4, 250]
     };
-    const color = colors[event.boostType] || 'gold';
     const shake = shakes[event.boostType] || [3, 200];
 
     if (event.boostType === 'health' && event.position && event.amount) {
         Game.VFX.heal(event.position.x, event.position.y, event.amount);
     }
-    Game.VFX.pulse(event.entityId, color, 0.003, event.boostType === 'vision' ? 0.7 : 0.5, 4000);
     Game.VFX.shake(shake[0], shake[1]);
 });
 
@@ -112,16 +72,15 @@ Game.Events.on('item.pickedUp', function(event) {
     }
 });
 
-// Rare items and some monsters glow while they're about: that's their
-// 'glow' component (see Game.Items and Game.Monsters), drawn by the renderer.
+// Rare items glow while they're on the ground: that's their 'glow'
+// component (see Game.Items), drawn by the renderer.
 
 Game.Events.on('world.descendStart', function() {
     Game.VFX.shake(6, 500);
 });
 
-Game.Events.on('world.descended', function(event) {
+Game.Events.on('world.descended', function() {
     Game.VisualEffects.clear();
-    Game.VFX.pulse(event.playerId, 'yellow', 0.006, 0.4, 3000);
 });
 
 Game.Events.on('game.resetStart', function() {

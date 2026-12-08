@@ -495,10 +495,7 @@ Game.Renderer = (function() {
         renderEntity(eid, pos, desc, hp, offset = {x: 0, y: 0}) {
             const screenX = pos.x * Game.config.TILE_SIZE + offset.x;
             const screenY = pos.y * Game.config.TILE_SIZE + offset.y;
-            const pulsedColor = desc.glyph === '@'
-                ? desc.color
-                : (Game.VisualEffects.ColorPulse.getColor(eid, desc.color, Game.ECS.getComponent(eid, 'glow')) || desc.color);
-            const color = parseColor(pulsedColor);
+            const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
 
             if (desc.glyph === '@') {
                 ctx.fillStyle = 'rgb(0, 70, 32)';

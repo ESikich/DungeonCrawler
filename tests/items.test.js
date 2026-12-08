@@ -181,23 +181,22 @@ function testGlowSurvivesLeavingAPlace() {
             const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const item = Game.Items.create(rareType, ppos.x, ppos.y);
             const troll = Game.Monsters.createFromData(Game.Monsters.dataFor('troll'), ppos.x, ppos.y);
-            const slime = Game.Monsters.createFromData(Game.Monsters.dataFor('slime'), ppos.x, ppos.y);
-            const before = [item, troll, slime].map(e => Game.ECS.getComponent(e, 'glow'));
+            const before = [item, troll].map(e => Game.ECS.getComponent(e, 'glow'));
 
             Game.Areas.savePlace();
             Game.Areas.showPlace(Game.Areas.placeKey());
             const named = name => Game.ECS.getEntitiesWith(['descriptor'])
                 .find(e => e !== Game.world.playerEid && Game.ECS.getComponent(e, 'descriptor').name === name);
-            const after = [Game.Items.registry[rareType].name, 'Cave Troll', 'Green Slime']
+            const after = [Game.Items.registry[rareType].name, 'Cave Troll']
                 .map(name => named(name)).map(e => e && Game.ECS.getComponent(e, 'glow'));
             Game.Areas.clearNonPlayerEntities();
             return {before, after, newIds: named('Cave Troll') !== troll};
         })();
     `);
 
-    const [item, troll, slime] = result.before;
-    assert(item && Number.isFinite(item.phase) && troll && troll.color === 'red' && slime === null,
-        'rare items and glowing monsters should get a glow component, others none: ' + JSON.stringify(result.before));
+    const [item, troll] = result.before;
+    assert(item && Number.isFinite(item.phase) && troll === null,
+        'rare items should get a glow component, monsters none: ' + JSON.stringify(result.before));
     assert(JSON.stringify(result.after) === JSON.stringify(result.before),
         'glows should come back with the place: ' + JSON.stringify(result));
 }

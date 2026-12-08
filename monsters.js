@@ -164,7 +164,6 @@ Game.Monsters = (function() {
 
         'goblin': {
             name: 'Goblin', glyph: 'g', color: 'brown', sprite: 'goblin',
-            glow: {color: 'green', speed: 0.001, intensity: 0.08},
             health: {hp: 12, maxHp: 12},
             stats: {strength: 6, agility: 12, accuracy: 7, evasion: 6},
             behavior: 'chase',
@@ -195,7 +194,6 @@ Game.Monsters = (function() {
 
         'berserker': {
             name: 'Berserker', glyph: 'B', color: 'red', sprite: 'berserker',
-            glow: {color: 'red', speed: 0.002, intensity: 0.15},
             health: {hp: 35, maxHp: 35},
             stats: {strength: 16, agility: 6, accuracy: 9, evasion: 2},
             behavior: 'aggressive',
@@ -288,7 +286,7 @@ Game.Monsters = (function() {
     // Example of how easy it is to add new monsters:
     registerMonster('skeleton', Object.assign(
         MonsterHelpers.meleeMonster('Skeleton Warrior', 18, 10, 7, 6, 3, 'S', 'white', 10),
-        {sprite: 'skeletonWarrior', glow: {color: 'cyan', speed: 0.0015, intensity: 0.1}}
+        {sprite: 'skeletonWarrior'}
     ));
     registerMonster('spider', Object.assign(
         MonsterHelpers.cautiousMonster('Giant Spider', 10, 6, 14, 8, 9, 'x', 'purple', 6),
@@ -296,7 +294,7 @@ Game.Monsters = (function() {
     ));
     registerMonster('troll', Object.assign(
         MonsterHelpers.meleeMonster('Cave Troll', 45, 18, 4, 10, 1, 'T', 'green', 25, 0.9),
-        {sprite: 'caveTroll', glow: {color: 'red', speed: 0.002, intensity: 0.15}}
+        {sprite: 'caveTroll'}
     ));
 
     /**
@@ -388,8 +386,6 @@ Game.Monsters = (function() {
                 ecs.addComponent(eid, componentType, JSON.parse(JSON.stringify(componentData)));
             }
         }
-        const glow = ecs.getComponent(eid, 'glow');
-        if (glow) glow.phase = Math.random() * Math.PI * 2;
 
         Game.Events.emit('monster.created', {
             entityId: eid,

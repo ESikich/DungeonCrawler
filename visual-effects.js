@@ -1,6 +1,6 @@
 /** =========================
- *  Visual effects: the screen shake, floating damage numbers, colour
- *  pulses, health bars and explosions. They run on real time, once a frame
+ *  Visual effects: the screen shake, floating damage numbers, glowing
+ *  items, health bars and explosions. They run on real time, once a frame
  *  (update), apart from the game's turns; visual-integration.js starts them
  *  from gameplay events.
  *  ========================= */
@@ -12,7 +12,6 @@ Game.VisualEffects = (function() {
     // Private state
     let damageNumbers = [];
     let dungeonShakeData = null;
-    let colorPulses = new Map();
     let explosions = [];
     
     function updateDamageNumbers() {
@@ -140,45 +139,15 @@ Game.VisualEffects = (function() {
             }
         },
         
-        // Color Pulsing - uses Date.now() so it's frame-independent
-        ColorPulse: {
-            add(entityId, color, speed = 0.003, intensity = 0.4, duration = null) {
-                colorPulses.set(entityId, {
-                    baseColor: parseColor(color),
-                    speed: speed,
-                    intensity: intensity,
-                    phase: Math.random() * Math.PI * 2,
-                    startTime: Date.now(),
-                    duration: duration
-                });
-            },
-            
-            remove(entityId) {
-                colorPulses.delete(entityId);
-            },
-            
-            /**
-             * The colour to draw `entityId` in now: a passing pulse if one is
-             * running, else its standing `glow` (the entity's glow component:
-             * {color, speed, intensity, phase}), else fallbackColor.
-             */
-            getColor(entityId, fallbackColor, glow = null) {
-                let pulse = colorPulses.get(entityId);
-                if (pulse && pulse.duration && (Date.now() - pulse.startTime) > pulse.duration) {
-                    this.remove(entityId);
-                    pulse = null;
-                }
-                if (!pulse && !glow) return fallbackColor;
-
-                const base = pulse ? pulse.baseColor : parseColor(glow.color);
-                const {speed, intensity, phase = 0} = pulse || glow;
-                const pulseFactor = 0.9 + Math.sin(Date.now() * speed + phase) * intensity * 0.4;
-                const pulsedColor = base.map(c => Math.floor(Math.min(255, c * pulseFactor)));
-                return `rgb(${pulsedColor.join(',')})`;
-            },
-            
-            clear() {
-                colorPulses.clear();
+        // Glow: an entity's 'glow' component ({color, speed, intensity,
+        // phase}: rare items on the ground) throbs its colour, on real time.
+        Glow: {
+            /** The colour to draw an entity with `glow` in now (fallbackColor without one). */
+            color(glow, fallbackColor) {
+                if (!glow) return fallbackColor;
+                const factor = 0.9 + Math.sin(Date.now() * glow.speed + (glow.phase || 0)) * glow.intensity * 0.4;
+                const rgb = parseColor(glow.color).map(c => Math.floor(Math.min(255, c * factor)));
+                return `rgb(${rgb.join(',')})`;
             }
         },
         
@@ -308,7 +277,6 @@ Game.VisualEffects = (function() {
         // Clear all effects
         clear() {
             this.DamageNumbers.clear();
-            this.ColorPulse.clear();
             this.DungeonShake.stop();
             this.Explosions.clear();
         }
@@ -341,14 +309,6 @@ Game.VFX = {
         Game.VisualEffects.DamageNumbers.add(x, y, amount, 'critical');
     },
     
-    pulse(entityId, color, speed, intensity, durationMs) {
-        Game.VisualEffects.ColorPulse.add(entityId, color, speed, intensity, durationMs);
-    },
-    
-    stopPulse(entityId) {
-        Game.VisualEffects.ColorPulse.remove(entityId);
-    },
-
     explosion(x, y, radius) {
         Game.VisualEffects.Explosions.add(x, y, radius);
     },
