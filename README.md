@@ -46,7 +46,7 @@ Sleep takes it off per hour: 15 camping at night, 10 napping, 8 sheltering from 
 
 ## Hunger
 
-Hunger (`hunger.js`) runs from 0 (full) to 100 (starving). A run starts at 10. Like tiredness it follows the game clock: 3 an hour awake (walking 1.3×, fighting 1.6×) and 1 an hour asleep. Outdoors, cold below 50 °F speeds it up (+0.015 per degree, at most 2×) unless you're within 2 steps of a campfire.
+Hunger (`hunger.js`) runs from 0 (full) to 100 (starving). A run starts at 15. Like tiredness it follows the game clock: 1.25 an hour awake (walking 1.3×, fighting 1.6×) and 0.5 an hour asleep. Outdoors, cold below 50 °F speeds it up (+0.015 per degree, at most 1.5×) unless you're within 2 steps of a campfire.
 
 | Level | Stage | Effect |
 |---|---|---|
@@ -55,11 +55,11 @@ Hunger (`hunger.js`) runs from 0 (full) to 100 (starving). A run starts at 10. L
 | 80 | Ravenous | STR −2; sleep doesn't heal; tiredness builds 1.25× as fast |
 | 100 | Starving | STR −3; you lose 1 HP every 20 game minutes awake, but hunger alone never takes your last HP |
 
-A mild first day exploring ends peckish at sunset, and you wake up hungry, the morning the fishing pole turns up.
+A mild first day exploring ends still fed at sunset (about 32), and you wake up nearly peckish.
 
 Eating takes it off. You can't eat below 5.
 
-- **Fish fillets:** 40 per lb, a serving (8 oz) at a time, raw or cooked. A raw serving has a 15% chance to turn your stomach instead: −3 HP and no good done. Raw fish also heals only 60% as much as cooked.
+- **Fish fillets:** 120 per lb, a serving (4 oz, 30) at a time. Raw or cooked; a bluegill makes about 12, a bass about 55. A raw serving has a 15% chance to turn your stomach instead: −3 HP and no good done. Raw fish also heals only 60% as much as cooked.
 - **Trail Ration** (found in dungeons): 35, and +5 HP.
 - **Sandwich** (from Old Gus): 30, and +8 HP.
 

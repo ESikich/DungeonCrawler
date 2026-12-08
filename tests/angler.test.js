@@ -171,6 +171,8 @@ function testAngler() {
             for (let i = 0; i < 600; i++) { A.state().today = null; if (A.arrive()) present++; }
             out.share = present / 600;
             A.state().today = null;
+            // Clear skies: in a thunderstorm his greeting is a warning instead.
+            Game.Weather.force = 0;
             out.later = A.arrive(() => 0) && Game.Screens.reset('game') && (() => {
                 const gp2 = ECS.getComponent(A.find(), 'position');
                 p.x = out.spot.x - 1; p.y = out.spot.y;
@@ -179,6 +181,7 @@ function testAngler() {
                 const s2 = Game.Screens.find('angler');
                 return s2 ? {mode: s2.mode, say: s2.say} : null;
             })();
+            Game.Weather.force = null;
             Game.Screens.reset('game');
 
             // A shore in a forest is in the same area as the screen the forest is on.

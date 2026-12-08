@@ -629,9 +629,9 @@ function testFishing() {
     assert(rt.bigHarder, 'a big fish should be harder to hook');
     assert(rt.hook.width >= 0.08 && rt.hook.width <= 0.4 && rt.hook.speed > 0, 'the hook set should have a sensible zone and speed');
     assert(r.ate.healed === r.ate.expected && r.ate.healed > 0 && r.ate.value > 0 && Math.abs(r.ate.eaten - r.ate.serving) < 1e-9
-        && (r.ate.gone || r.ate.serving === 0.5), 'eating fillets should heal and use up a serving: ' + JSON.stringify(r.ate));
+        && (r.ate.gone || r.ate.serving === 0.25), 'eating fillets should heal and use up a serving: ' + JSON.stringify(r.ate));
     assert(r.merged.count === 2 && Math.abs(r.merged.lb - 1) < 1e-9 && r.merged.hp === r.merged.parts && /^Walleye fillets \(1\.0 lb\)$/.test(r.merged.name)
-        && r.merged.servings === 2 && r.merged.totalHeal === r.merged.hp,
+        && r.merged.servings === 4 && r.merged.totalHeal === r.merged.hp,
         'fillets should stack by kind, a running total of weight, eaten a serving at a time: ' + JSON.stringify(r.merged));
     assert(r.afterCancel === 'game', 'Esc should put the pole away');
     assert(r.sizesOk, 'fish lengths should stay within their species bounds, and weights near the standard weight for the length');

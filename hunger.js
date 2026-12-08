@@ -20,10 +20,10 @@ Game.Hunger = (function() {
 
     // --- Tunables ---
 
-    const PER_MINUTE = 3 / 60;                  // awake and resting: 3 an hour
-    const ASLEEP_PER_MINUTE = 1 / 60;           // asleep: 1 an hour
+    const PER_MINUTE = 1.25 / 60;               // awake and resting: 1.25 an hour
+    const ASLEEP_PER_MINUTE = 0.5 / 60;         // asleep: 0.5 an hour
     const ACTIVITY = {rest: 1, walk: 1.3, fight: 1.6};
-    const START = 10;                           // a new run: breakfast was a while ago
+    const START = 15;                           // a new run: breakfast was a while ago
     const STARVING = 100;
     const FULL = 5;                             // below this, too full to eat
 
@@ -43,14 +43,14 @@ Game.Hunger = (function() {
 
     // Outdoors, below `below` °F and not warmed by a fire, hunger builds
     // faster: +perDegree for each degree colder, at most `max` times.
-    const COLD = {below: 50, perDegree: 0.015, max: 2};
+    const COLD = {below: 50, perDegree: 0.015, max: 1.5};
 
     // Starving: 1 HP lost for each minutesPerHp awake, never the last one;
     // said at most once every sayEveryMinutes.
     const STARVE = {minutesPerHp: 20, sayEveryMinutes: 60};
 
     // How much eating takes off: fish fillets per lb (cooked or raw).
-    const FISH_PER_LB = 40;
+    const FISH_PER_LB = 120;           // a bluegill is about 12, a bass about 55
 
     const GROWL_MINUTES = [60, 150];   // between growls, while peckish or worse
     const GROWLS = ['Your stomach growls.', 'Your stomach rumbles loudly.', 'You think about food.', 'Your belly feels empty.'];

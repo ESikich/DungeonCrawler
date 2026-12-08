@@ -35,7 +35,7 @@ Object.assign(Game.Fishing, (function() {
     const CLEAN_FUSS = {pike: 1.7, muskie: 1.5, burbot: 1.4, bullhead: 1.4, carp: 1.5, sucker: 1.5};
     const FILLET_YIELD = 0.4;     // share of a fish's weight that ends up as fillets
     const RAW_HEAL = 0.6;         // raw fillets heal this share of what cooked ones would
-    const SERVING_LB = 0.5;       // eating fillets: a serving at a time
+    const SERVING_LB = 0.25;      // eating fillets: a serving (4 oz) at a time
     const RAW_SICK_CHANCE = 0.15; // a serving of raw fish upsets your stomach this often...
     const RAW_SICK_HP = 3;        // ...costing this much health (never the last), and it does you no good
     const CLEAN_MINUTES_PER_SECOND = 2;   // cleaning plays out at this many game minutes per real second

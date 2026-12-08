@@ -288,19 +288,19 @@ function testHunger() {
     const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
     const show = JSON.stringify(result);
 
-    assert(result.fresh, 'a new run should start a little hungry (10), fed');
+    assert(result.fresh, 'a new run should start a little hungry (15), fed');
 
-    assert(near(result.mildCold, 1) && near(result.cold, 1.3) && near(result.coldCapped, 2) && near(result.coldUnderground, 1),
-        `the cold should make you hungry faster, 1.3x at 30°F, at most 2x, not underground: ${show}`);
+    assert(near(result.mildCold, 1) && near(result.cold, 1.3) && near(result.coldCapped, 1.5) && near(result.coldUnderground, 1),
+        `the cold should make you hungry faster, 1.3x at 30°F, at most 1.5x, not underground: ${show}`);
 
-    assert(near(result.overworldStep, 0.325) && near(result.overworldWait, 0.25) && near(result.overworldFight, 0.4),
-        `an overworld step, wait and fight should cost 0.325 / 0.25 / 0.4: ${show}`);
-    assert(near(result.dungeonStep, 0.065), `a dungeon step should cost a fifth of an overworld step: ${show}`);
+    assert(near(result.overworldStep, 1.25 / 12 * 1.3) && near(result.overworldWait, 1.25 / 12) && near(result.overworldFight, 1.25 / 12 * 1.6),
+        `an overworld step, wait and fight should cost 0.27 / 0.21 / 0.33: ${show}`);
+    assert(near(result.dungeonStep, 1.25 / 12 * 1.3 / 5), `a dungeon step should cost a fifth of an overworld step: ${show}`);
 
-    assert(result.sunsetLevel >= 45 && result.sunsetLevel <= 56 && result.sunsetStage === 'peckish' && result.saidPeckish,
-        `a mild first day exploring should end peckish at sunset: ${show}`);
-    assert(result.dawnStage === 'hungry' && result.dawnLevel - result.sunsetLevel > 9 && result.dawnLevel - result.sunsetLevel < 14,
-        `after the first night (about 11 hours, 1 an hour asleep) you should wake up hungry: ${show}`);
+    assert(result.sunsetLevel >= 28 && result.sunsetLevel <= 36 && result.sunsetStage === 'fed' && !result.saidPeckish,
+        `a mild first day exploring should end still fed at sunset: ${show}`);
+    assert(result.dawnStage === 'fed' && result.dawnLevel - result.sunsetLevel > 4.5 && result.dawnLevel - result.sunsetLevel < 7,
+        `after the first night (about 11 hours, 0.5 an hour asleep) you should wake up nearly peckish: ${show}`);
 
     assert(JSON.stringify(result.strength) === JSON.stringify([14, 14, 13, 12, 11]), `hunger should cost strength by stage: ${show}`);
     assert(JSON.stringify(result.tiring) === JSON.stringify([1, 1, 1.25]), `ravenous should tire 1.25x faster: ${show}`);
@@ -316,8 +316,8 @@ function testHunger() {
         `a trail ration should take 35 off and heal 5: ${show}`);
     assert(!result.tooFull && /too full/.test(result.tooFullSays) && result.tooFullKept, `you can't eat when full: ${show}`);
 
-    assert(near(result.rawFill, 0.5 * 40) && result.rawHealed, `a raw serving (8 oz) should take 20 off and heal: ${show}`);
-    assert(result.sick.hp === 47 && result.sick.level === 60 && near(result.sick.eaten, 0.5) && /stomach/.test(result.sick.says),
+    assert(near(result.rawFill, 0.25 * 120) && result.rawHealed, `a raw serving (4 oz) should take 30 off and heal: ${show}`);
+    assert(result.sick.hp === 47 && result.sick.level === 60 && near(result.sick.eaten, 0.25) && /stomach/.test(result.sick.says),
         `a bad raw serving should cost 3 HP and do no good: ${show}`);
 
     assert(!result.fireUnderground, 'no fires underground');
