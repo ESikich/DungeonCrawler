@@ -228,15 +228,62 @@ Game.WeatherView = (function() {
         ctx.restore();
     }
 
+    // Campfires light up the dark around them: warm light added to the
+    // tint before it falls on the scene, so the ground by a fire keeps its
+    // colours (warmed) while the rest of the night stays dark.
+    let tintCanvas = null;
+    let tintCtx = null;
+
+    function campfireLights() {
+        const fires = Game.Slide.active() ? [] : Game.Campfire.fires();
+        if (!fires.length) return [];
+        const T = Game.config.TILE_SIZE;
+        const origin = gridOrigin(Game.world.grid);
+        const seconds = animationSeconds();
+        return fires.map(f => {
+            // A lively flicker, and a smaller pool once it burns low.
+            const flicker = 0.9 + 0.06 * Math.sin(seconds * 11 + f.x * 3) + 0.04 * Math.sin(seconds * 27 + f.y * 5);
+            const radius = Game.Campfire.LIGHT_RADIUS * T * (Game.Campfire.burningLow(f) ? 0.6 : 1) * flicker;
+            return {x: origin.x + (f.x + 0.5) * T, y: origin.y + (f.y + 0.6) * T, radius, strength: flicker};
+        });
+    }
+
     function renderTint(ctx) {
         if (!Game.Areas.outdoors()) return;
         const light = Game.Weather.ambient(Game.Clock.minutes());
         if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
+        const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
+        const lights = campfireLights();
         // Multiply = coloured light falling on the scene; it can only darken.
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = `rgb(${light.join(',')})`;
-        ctx.fillRect(0, 0, Game.config.SCREEN_PIXEL_WIDTH, Game.config.SCREEN_PIXEL_HEIGHT);
+        if (!lights.length) {
+            ctx.fillStyle = `rgb(${light.join(',')})`;
+            ctx.fillRect(0, 0, W, H);
+            ctx.restore();
+            return;
+        }
+        if (!tintCanvas) {
+            tintCanvas = document.createElement('canvas');
+            tintCtx = tintCanvas.getContext('2d');
+        }
+        if (tintCanvas.width !== W || tintCanvas.height !== H) { tintCanvas.width = W; tintCanvas.height = H; }
+        tintCtx.globalCompositeOperation = 'source-over';
+        tintCtx.fillStyle = `rgb(${light.join(',')})`;
+        tintCtx.fillRect(0, 0, W, H);
+        // The darker it is, the more the fire stands out.
+        const dark = 1 - (light[0] + light[1] + light[2]) / (3 * 255);
+        tintCtx.globalCompositeOperation = 'lighter';
+        for (const l of lights) {
+            const a = Math.min(1, dark * 1.8) * l.strength;
+            const g = tintCtx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.radius);
+            g.addColorStop(0, `rgba(255, 210, 150, ${a})`);
+            g.addColorStop(0.5, `rgba(240, 150, 80, ${a * 0.7})`);
+            g.addColorStop(1, 'rgba(200, 90, 30, 0)');
+            tintCtx.fillStyle = g;
+            tintCtx.fillRect(l.x - l.radius, l.y - l.radius, l.radius * 2, l.radius * 2);
+        }
+        ctx.drawImage(tintCanvas, 0, 0);
         ctx.restore();
     }
 

@@ -205,14 +205,14 @@ function testSpawnTableFromCatalog() {
     `);
     const {table} = result;
     const all = [].concat(table.common, table.rare, table.epic);
-    for (const id of ['bedroll', 'fishingPole', 'tackleBox', 'gold', 'lureSpinner', 'lureJig']) {
+    for (const id of ['bedroll', 'fishingPole', 'tackleBox', 'tinderbox', 'sandwich', 'thermos', 'gold', 'lureSpinner', 'lureJig']) {
         assert(!all.includes(id), id + ' should not turn up on dungeon floors');
     }
-    for (const [id, rarity] of [['potion', 'common'], ['bomb', 'common'], ['scrollHaste', 'rare'],
+    for (const [id, rarity] of [['potion', 'common'], ['bomb', 'common'], ['ration', 'common'], ['scrollHaste', 'rare'],
         ['lureSpoon', 'rare'], ['bigBomb', 'rare'], ['scholarRelic', 'epic'], ['glassFury', 'epic']]) {
         assert(table[rarity].includes(id), id + ' should turn up as a ' + rarity + ' item');
     }
-    assert(table.common.length === 5 && table.rare.length === 21 && table.epic.length === 13,
+    assert(table.common.length === 6 && table.rare.length === 21 && table.epic.length === 13,
         'spawn table sizes changed: ' + [table.common.length, table.rare.length, table.epic.length].join('/'));
     assert(result.newSpawns, 'a newly registered item should spawn without editing a list');
 }

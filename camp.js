@@ -1,8 +1,8 @@
 /** =========================
  *  Camping: the bedroll's rules (sleep through the night by water and a
  *  tree or rock; shelter under a tree from a storm; nap under a tree when
- *  sleepy), collapsing from tiredness (Game.Tiredness), healing while asleep,
- *  waking up, the warning that night is coming, and what turns up around
+ *  sleepy), collapsing from tiredness (Game.Tiredness), healing while asleep
+ *  (less when hungry, see Game.Hunger), waking up, the warning that night is coming, and what turns up around
  *  camp (the start bedroll, the first night's fishing pole). The clock
  *  side of sleeping is Game.Clock.
  *  ========================= */
@@ -78,7 +78,10 @@ Game.Camp = (function() {
         const hp = Game.ECS.getComponent(playerEid, 'health');
         Game.state.sleep.missingHp = hp ? Math.max(0, Game.Effects.maxHp(playerEid) - hp.hp) : 0;
         Game.state.sleep.healed = 0;
+        // Hungry, sleep heals less; ravenous, not at all (Game.Hunger).
+        Game.state.sleep.healShare = Game.Hunger.sleepHealShare();
         Game.Tiredness.startRest(Game.state.sleep);
+        Game.Hunger.startRest(Game.state.sleep);
         Game.Events.emit('player.sleepStarted', {entityId: playerEid, minutes, kind});
         return minutes;
     }
@@ -134,9 +137,13 @@ Game.Camp = (function() {
     // winter nights heal more, to balance the harder winter), never past max HP.
     const HALF_HEAL_SLEEP_MINUTES = 8 * 60;
 
-    /** HP a night's sleep has healed after `minutesSlept`, for `missingHp` missing at bedtime. */
-    function sleepHealing(missingHp, minutesSlept) {
-        const share = Math.max(0, minutesSlept) / HALF_HEAL_SLEEP_MINUTES;
+    /**
+     * HP a night's sleep has healed after `minutesSlept`, for `missingHp`
+     * missing at bedtime, and `healShare` of the usual healing (less when
+     * hungry, see Game.Hunger).
+     */
+    function sleepHealing(missingHp, minutesSlept, healShare = 1) {
+        const share = Math.max(0, minutesSlept) / HALF_HEAL_SLEEP_MINUTES * Math.max(0, healShare);
         return Math.min(missingHp, Math.ceil(missingHp / 2 * share - 1e-9));
     }
 
@@ -147,7 +154,7 @@ Game.Camp = (function() {
     function healWhileSleeping(sleep, playerEid) {
         if (!sleep || sleep.kind !== 'night' || !sleep.missingHp) return;
         const slept = Math.min(Game.Clock.totalMinutes(), sleep.to) - sleep.from;
-        const target = sleepHealing(sleep.missingHp, slept);
+        const target = sleepHealing(sleep.missingHp, slept, sleep.healShare === undefined ? 1 : sleep.healShare);
         const hp = Game.ECS.getComponent(playerEid, 'health');
         if (!hp || target <= (sleep.healed || 0)) return;
         const before = hp.hp;
@@ -186,6 +193,10 @@ Game.Camp = (function() {
             ? 'Good morning! You made it through the night and feel better. (+' + healed + ' HP)'
             : 'Good morning! You made it through the night.');
         if (Game.Tiredness.canNap()) addMessage("You didn't get much sleep. You're still tired.");
+        if (sleep && sleep.healShare < 1 && sleep.missingHp > 0) {
+            addMessage(sleep.healShare > 0 ? 'You were too hungry to rest well.' : 'Your empty stomach kept you from resting.');
+        }
+        if (Game.Hunger.stage().from >= 60) addMessage('You wake up hungry. Find something to eat!');
         if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
     }
 
@@ -219,8 +230,8 @@ Game.Camp = (function() {
     }
 
     /**
-     * The first time the player sleeps through a night, a fishing pole turns up
-     * on the shore near their camp, halfway through the night (call after each
+     * The first time the player sleeps through a night, a fishing pole (with a
+     * tackle box) turns up on the shore near their camp, halfway through the night (call after each
      * Game.Clock.updateSleep with the sleep it was given). Returns its entity on
      * the step it's left, else null.
      */

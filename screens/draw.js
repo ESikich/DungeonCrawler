@@ -49,6 +49,42 @@
             ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
         },
 
+        /**
+         * A band across the middle of the screen while something takes a
+         * while (the clock visibly running): `title` with dots, a bar filled
+         * to `share` in `color`, the clock and `detail` under it, and `hint`.
+         * Centred on `y` (the middle of the screen if not given).
+         */
+        progressBand(ctx, {title, share, detail, hint, color, y = ctx.canvas.height / 2}) {
+            const canvas = ctx.canvas;
+            ctx.save();
+            ctx.fillStyle = 'rgba(0,0,0,0.25)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(10,20,30,0.85)';
+            ctx.fillRect(0, y - 62, canvas.width, 124);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
+            ctx.font = '26px monospace';
+            ctx.fillStyle = '#cde';
+            ctx.fillText(title + dots.padEnd(3, ' '), canvas.width / 2, y - 34);
+            const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(bx, by, bw, 12);
+            ctx.fillStyle = color;
+            ctx.fillRect(bx, by, Math.round(bw * Math.max(0, Math.min(1, share))), 12);
+            ctx.strokeStyle = '#9ab';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx, by, bw, 12);
+            ctx.font = '17px monospace';
+            ctx.fillStyle = '#ffe6aa';
+            ctx.fillText(Game.Clock.text() + '   ' + detail, canvas.width / 2, y + 26);
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#9ab';
+            ctx.fillText(hint, canvas.width / 2, y + 48);
+            ctx.restore();
+        },
+
         /** A filled panel with a border. */
         panel(ctx, x, y, w, h, fill, stroke) {
             ctx.fillStyle = fill;

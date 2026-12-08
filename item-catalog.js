@@ -340,6 +340,37 @@
             effect: 'tackle',
             reusable: true
         },
+        // Sold by Old Gus (see Game.Angler): for a campfire, to cook the catch on (see Game.Campfire).
+        'tinderbox': {
+            kind: 'gear',
+            spawns: false,
+            name: 'Tinderbox',
+            glyph: '*',
+            color: 'orange',
+            rarity: 'common',
+            desc: 'Flint, steel and dry tinder. Build a campfire near trees, or put more wood on one.',
+            notice: {
+                title: 'Your new Tinderbox!',
+                lines: [
+                    'Flint, steel and a little dry tinder.',
+                    '',
+                    'Use it outdoors with trees nearby to',
+                    'build a campfire. It won\'t light in',
+                    'the rain or snow.',
+                    '',
+                    'Stand next to the fire and use your',
+                    'raw fish fillets to cook them. Cooked',
+                    'fish heals more, and raw fish can',
+                    'upset your stomach.',
+                    '',
+                    'A fire keeps you warm and lights up',
+                    'the night. Use the tinderbox again',
+                    'beside it to add more wood.'
+                ]
+            },
+            effect: 'fire',
+            reusable: true
+        },
         // Lures go straight into the tackle box when picked up. Spinners and
         // jigs come in the starter box, so only the others turn up in the dungeons.
         'lureSpoon': {
@@ -361,6 +392,19 @@
         'lureJig': {
             kind: 'lure', lure: 'jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
             desc: 'A weighted jig head.'
+        },
+
+        // === FOOD (see Game.Hunger) ===
+        'ration': {
+            kind: 'food',
+            name: 'Trail Ration',
+            glyph: '%',
+            color: 'brown',
+            rarity: 'common',
+            desc: 'Dried meat, nuts and hard bread, wrapped in waxed cloth. Fills you up.',
+            effect: 'food',
+            fill: 35,
+            heal: 5
         },
 
         // === SPECIAL ===

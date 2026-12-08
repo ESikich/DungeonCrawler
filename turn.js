@@ -54,6 +54,11 @@ Game.Turn = (function() {
                 if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: Game.ECS.getComponent(tid, 'npc').id});
                 return;
             }
+            // Nobody walks into a campfire.
+            if (Game.ECS.getComponent(tid, 'campfire')) {
+                if (isPlayer) addMessage("That's hot! Better not walk into the fire.");
+                return;
+            }
             const blocker = Game.ECS.getComponent(tid, 'blocker');
             if (blocker && !blocker.passable) {
                 const th = Game.ECS.getComponent(tid, 'health');
@@ -118,6 +123,7 @@ Game.Turn = (function() {
             // The time since the last turn was spent resting; an exhausted
             // player may nod off and lose this action.
             Game.Tiredness.update('rest');
+            Game.Hunger.update('rest');
             if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn())) moves = moves.filter(m => m.eid !== playerEid);
             processMoves();
             const moved = !!pos && pos.x + ',' + pos.y !== from;
@@ -144,6 +150,7 @@ Game.Turn = (function() {
             // A tired player is slower: their steps take longer.
             Game.Clock.advance(Game.Clock.minutesPerTurn() * Game.Tiredness.stepFactor(activity));
             Game.Tiredness.afterTime(activity, playerEid);
+            Game.Hunger.afterTime(activity);
             Game.Weather.afterTurn();
             return false;
         }

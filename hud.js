@@ -145,6 +145,8 @@ Game.HUD = (function() {
 
     // The colour of each stage of tiredness (Game.Tiredness).
     const TIRED_COLORS = {sleepy: '#ec6', tired: '#f94', exhausted: '#f55'};
+    // And of hunger (Game.Hunger); starving blinks.
+    const HUNGER_COLORS = {peckish: '#ec6', hungry: '#f94', ravenous: '#f55', starving: '#f33'};
 
     // Where a vitals row's bar is (and the health bar, for the low-health glow).
     function barRect(x, y, width) {
@@ -198,11 +200,15 @@ Game.HUD = (function() {
             this.renderConditions(ctx, x, y + VITALS.rowGap * 2 + 2, width, components);
         },
 
-        // Tiredness (a word, in its stage's colour), then the effects as
-        // chips, as many as fit, and how many more.
+        // Tiredness and hunger (a word each, in its stage's colour), then
+        // the effects as chips, as many as fit, and how many more.
         renderConditions(ctx, x, y, width, components) {
             const chips = [];
             if (components.tired) chips.push({text: components.tired.tag, color: TIRED_COLORS[components.tired.key] || COLORS.text});
+            if (components.hungry) {
+                const blink = components.hungry.key === 'starving' && Math.floor(Date.now() / 500) % 2;
+                chips.push({text: components.hungry.tag, color: blink ? '#922' : HUNGER_COLORS[components.hungry.key] || COLORS.text});
+            }
             // 'SPD (12t)' reads as 'SPD 12' on a chip: the turns left.
             for (const label of components.effects) chips.push({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status});
             ctx.font = '15px "Share Tech Mono", monospace';
@@ -386,7 +392,8 @@ Game.HUD = (function() {
                 progress: Game.ECS.getComponent(playerEid, 'progress'),
                 maxHp: Game.Effects.maxHp(playerEid),
                 effects: Game.Effects.labels(playerEid, true),
-                tired: Game.Tiredness.tag() ? {tag: Game.Tiredness.tag(), key: Game.Tiredness.stage().key} : null
+                tired: Game.Tiredness.tag() ? {tag: Game.Tiredness.tag(), key: Game.Tiredness.stage().key} : null,
+                hungry: Game.Hunger.tag() ? {tag: Game.Hunger.tag(), key: Game.Hunger.stage().key} : null
             };
         },
         

@@ -36,6 +36,8 @@ Object.assign(Game.Fishing, (function() {
     const FILLET_YIELD = 0.4;     // share of a fish's weight that ends up as fillets
     const RAW_HEAL = 0.6;         // raw fillets heal this share of what cooked ones would
     const SERVING_LB = 0.5;       // eating fillets: a serving at a time
+    const RAW_SICK_CHANCE = 0.15; // a serving of raw fish upsets your stomach this often...
+    const RAW_SICK_HP = 3;        // ...costing this much health (never the last), and it does you no good
     const CLEAN_MINUTES_PER_SECOND = 2;   // cleaning plays out at this many game minutes per real second
 
 
@@ -63,8 +65,9 @@ Object.assign(Game.Fishing, (function() {
 
     // --- The fillets in the bag: a stack for each kind, a running total of weight ---
 
-    function filletsInBag(inv, species) {
-        return inv ? inv.items.find(it => it.id === 'fillets' && it.species === species) : null;
+    // Raw and cooked fillets of a kind are separate stacks.
+    function filletsInBag(inv, species, raw = true) {
+        return inv ? inv.items.find(it => it.id === 'fillets' && it.species === species && !!it.raw === raw) : null;
     }
 
     /**
@@ -88,9 +91,14 @@ Object.assign(Game.Fishing, (function() {
         const share = Math.min(1, SERVING_LB / item.lb);
         item.heal = Math.max(1, Math.round(item.hp * share));
         const kind = (BY_ID[item.species] || {name: 'Fish'}).name;
-        item.name = kind + ' fillets (' + weightText(item.lb) + ')';
-        item.desc = weightText(item.lb) + ' of raw ' + kind.toLowerCase() + ' fillets. Eat a serving (' + weightText(Math.min(SERVING_LB, item.lb))
-            + ') to heal ' + item.heal + ' HP.';
+        const serving = ' Eat a serving (' + weightText(Math.min(SERVING_LB, item.lb)) + ') to fill up and heal ' + item.heal + ' HP';
+        if (item.raw) {
+            item.name = kind + ' fillets (' + weightText(item.lb) + ')';
+            item.desc = weightText(item.lb) + ' of raw ' + kind.toLowerCase() + ' fillets.' + serving + ', or cook them by a campfire first.';
+        } else {
+            item.name = 'Cooked ' + kind.toLowerCase() + ' (' + weightText(item.lb) + ')';
+            item.desc = weightText(item.lb) + ' of ' + kind.toLowerCase() + ', cooked over a fire.' + serving + '.';
+        }
         return item;
     }
 
@@ -110,6 +118,28 @@ Object.assign(Game.Fishing, (function() {
         item.value += part.value;
         refreshFillets(item);
         return true;
+    }
+
+    /**
+     * Cook the raw fillets `item` (in the bag `inv`): they heal what cooked
+     * fish does, and join the cooked stack of their kind if there is one.
+     * Returns {minutes, merged} (merged: the raw stack is used up).
+     */
+    function cookFillets(item, inv) {
+        const minutes = Game.Campfire.cookMinutes(item.lb);
+        const cooked = filletsInBag(inv, item.species, false);
+        if (cooked) {
+            cooked.lb += item.lb;
+            cooked.hp += item.cookedHp;
+            cooked.cookedHp += item.cookedHp;
+            cooked.value += item.value;
+            refreshFillets(cooked);
+            return {minutes, merged: true, item: cooked};
+        }
+        item.raw = false;
+        item.hp = item.cookedHp;
+        refreshFillets(item);
+        return {minutes, merged: false, item};
     }
 
     /**
@@ -691,7 +721,8 @@ Object.assign(Game.Fishing, (function() {
 
     return {
         landMinutes, LOST_MINUTES, SERVING_LB, CLEAN_MINUTES_PER_SECOND, WAIT_MINUTES_PER_SECOND, HOOKSET,
-        weightText, cleanMinutes, fishItem, addFillets, eatFillets, inRange, startTarget,
+        RAW_SICK_CHANCE, RAW_SICK_HP,
+        weightText, cleanMinutes, fishItem, addFillets, cookFillets, eatFillets, inRange, startTarget,
         cast, hooksetFor, startCast, updateFishing, setHook, reelIn, decide, catchCard,
         stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning
     };
@@ -751,24 +782,38 @@ Object.assign(Game.Fishing, (function() {
         return true;
     });
 
-    // A stack of fish fillets: eat a serving to heal. The stack stays until
-    // the last of it is eaten.
-    Game.Items.registerEffect('eat', (item, playerEid) => {
+    // A stack of fish fillets. Raw, right next to a campfire: cook the lot
+    // (it takes a while: see Game.Campfire.startCooking).
+    // Otherwise eat a serving, to fill up and heal; a raw serving can turn
+    // your stomach instead. The stack stays until the last of it is eaten.
+    Game.Items.registerEffect('eat', (item, playerEid, roll = Math.random()) => {
         const hp = Game.ECS.getComponent(playerEid, 'health');
         if (!hp) return false;
+        const weight = Game.Fishing.weightText;
+        const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
+        if (item.raw && Game.Campfire.besidePlayer(playerEid)) return Game.Campfire.startCooking(item, playerEid);
+        if (!Game.Hunger.canEat()) {
+            addMessage("You're too full to eat any more.");
+            return false;
+        }
         const meal = Game.Fishing.eatFillets(item);
+        item.reusable = meal.left > 0;
+        const left = meal.left > 0 ? ' ' + weight(meal.left) + ' left.' : ' That was the last of it.';
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (item.raw && roll < Game.Fishing.RAW_SICK_CHANCE) {
+            const lost = Math.min(Game.Fishing.RAW_SICK_HP, hp.hp - 1);
+            hp.hp -= Math.max(0, lost);
+            addMessage('You eat ' + weight(meal.lb) + ' of raw ' + kind + '... and your stomach turns. Ugh!' + (lost > 0 ? ' (-' + lost + ' HP)' : '') + left);
+            return true;
+        }
+        Game.Hunger.eat(meal.lb * Game.Hunger.FISH_PER_LB);
         const before = hp.hp;
         hp.hp = clamp(hp.hp + meal.heal, 0, Game.Effects.maxHp(playerEid));
         const healed = hp.hp - before;
-        const pos = Game.ECS.getComponent(playerEid, 'position');
         if (pos && healed > 0) {
             Game.Events.emit('player.healed', {entityId: playerEid, position: {x: pos.x, y: pos.y}, amount: healed, source: 'fish'});
         }
-        item.reusable = meal.left > 0;
-        const weight = lb => lb < 1 ? Math.max(1, Math.round(lb * 16)) + ' oz' : lb.toFixed(1) + ' lb';
-        const left = meal.left > 0 ? ' ' + weight(meal.left) + ' left.' : ' That was the last of it.';
-        const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
-        addMessage((item.raw ? 'You eat ' + weight(meal.lb) + ' of raw ' + kind : 'You cook and eat ' + weight(meal.lb) + ' of ' + kind) + ' (+' + healed + ' HP).' + left);
+        addMessage('You eat ' + weight(meal.lb) + ' of ' + (item.raw ? 'raw ' : 'cooked ') + kind + ' (+' + healed + ' HP).' + Game.Hunger.afterMeal() + left);
         return true;
     });
 })();

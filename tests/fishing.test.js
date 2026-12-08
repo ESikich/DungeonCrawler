@@ -41,6 +41,8 @@ function testFishingPoleDelivery() {
             const placed = Game.Camp.deliverFishingPole(sleep, eid);
             const again = Game.Camp.deliverFishingPole(sleep, eid);
             const pos = placed !== null ? Game.ECS.getComponent(placed, 'position') : null;
+            // What's left there: the pole and the tackle box (the tinderbox is Old Gus's to sell).
+            const left = pos ? Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => (Game.ECS.getComponent(e, 'item') || {}).name).sort() : [];
             Game.world.messages = [];
             const woke = Game.Clock.updateSleep(sleep.startMs + ms);
             Game.Camp.wakeUp(woke, eid, sleep);
@@ -57,7 +59,7 @@ function testFishingPoleDelivery() {
                 onSand: pos && grid[pos.y][pos.x].kind === 'sand',
                 byWater: pos && Game.Camp.campSiteAt(pos.x, pos.y).water,
                 sprite: pos && Game.ECS.getComponent(placed, 'descriptor').sprite,
-                shoreMsg, count: poles().length};
+                shoreMsg, count: poles().length, left};
         })();
     `);
     assert(result.early === null, 'the fishing pole should not appear before halfway through the night');
@@ -65,6 +67,8 @@ function testFishingPoleDelivery() {
     assert(result.onSand && result.byWater, 'the fishing pole should be left on the sand beside water (got ' + JSON.stringify(result.pos) + ')');
     assert(result.sprite === 'fishing_pole', 'the fishing pole should use its sprite');
     assert(result.shoreMsg, 'waking up should mention something on the shore');
+    assert(JSON.stringify(result.left) === JSON.stringify(['Fishing Pole', 'Tackle Box']),
+        'the first night should leave the pole and tackle box, and no tinderbox (got ' + JSON.stringify(result.left) + ')');
     assert(result.count === 1, 'a later night should not leave another fishing pole (got ' + result.count + ')');
 }
 
@@ -525,7 +529,12 @@ function testFishing() {
             const fishIndex = inv.items.findIndex(it => it.kind === 'fish');
             const fish = inv.items[fishIndex];
             const lbBefore = fish.lb, value = fish.value, serving = Math.min(F.SERVING_LB, fish.lb), healBefore = fish.heal;
+            // Hungry enough to eat, and no upset stomach from the raw fish (see testHunger).
+            Game.Hunger.setLevel(50, true);
+            const savedRandom = Math.random;
+            Math.random = () => 0.99;
             Game.Items.useInventoryItem(fishIndex);
+            Math.random = savedRandom;
             out.ate = {healed: hp.hp - hpBefore, expected: Math.min(healBefore, hp.maxHp - hpBefore), value,
                 gone: !inv.items.includes(fish), eaten: lbBefore - (inv.items.includes(fish) ? fish.lb : 0), serving};
             // Fillets stack by kind, a running total of weight: two walleye add up; a bluegill gets its own.

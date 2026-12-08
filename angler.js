@@ -348,6 +348,8 @@ Game.Angler = (function() {
         'Lily pads in summer: bass under them, bluegill all around them.',
         'Out on the big water it\'s colder: lake trout and salmon. The salmon crowd in close in the fall.',
         'Clean your fish before you leave the water. Fillets keep. And I\'ll buy any you can\'t eat.',
+        'Raw fish fills you up, but it can turn your stomach. Get a fire going and cook it. Heals you better, too.',
+        'Never build your fire in the rain. And bring it plenty of wood: a fire burns out in a couple of hours.',
         'A falling barometer is the best friend a fisherman has. Clear skies after a front, the worst.'
     ];
 
@@ -428,7 +430,7 @@ Game.Angler = (function() {
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
         "Your tackle box changes what you catch: press T while you're casting. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.",
-        "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets: eat them to heal up, or sell them to me. And don't fish one spot to death. Walk the shore.",
+        "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets. Cook them over a fire and eat them to fill up and heal (I sell tinderboxes), or sell them to me. And don't fish one spot to death. Walk the shore.",
         "I move around, so I won't be at every shore. But I hope to see you around. Now, what can I do for you?"
     ];
 
@@ -467,8 +469,8 @@ Game.Angler = (function() {
     // --- The shop ---
 
     // What he sells: live bait by the half dozen (leeches only when the water's
-    // warm enough to find them), lures one at a time, a spare tackle box
-    // while you have none, and coffee.
+    // warm enough to find them), lures one at a time, a spare tackle box or
+    // tinderbox while you have none, coffee, and a sandwich.
     const STOCK = [
         {id: 'worm', bait: 'worm', qty: 6, price: 4, name: 'Worms (6)', desc: 'Fat nightcrawlers. Panfish, perch, bullheads: everything eats a worm.'},
         {id: 'leech', bait: 'leech', qty: 6, price: 9, name: 'Leeches (6)', desc: 'Ribbon leeches, a walleye and smallmouth favourite.'},
@@ -479,7 +481,9 @@ Game.Angler = (function() {
         {id: 'crankbait', lure: 'crankbait', price: 15, name: 'Crankbait', desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
         {id: 'topwater', lure: 'topwater', price: 18, name: 'Topwater plug', desc: 'For calm, warm evenings. Bass and pike blow up on it.'},
         {id: 'tackleBox', item: 'tackleBox', price: 25, name: 'Tackle box', desc: 'His spare: hooks, bobbers, sinkers, two jigs, a spinner and some worms.'},
-        {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'}
+        {id: 'tinderbox', item: 'tinderbox', price: 10, name: 'Tinderbox', desc: 'Flint, steel and dry tinder, for a campfire to cook your catch.'},
+        {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'},
+        {id: 'sandwich', item: 'sandwich', price: 5, name: 'Sandwich', desc: 'Ham and cheese on rye, from his cooler. Fills you up.'}
     ];
 
     /** What's for sale now: each with {id, name, desc, price, ok, why, have} (have: how many you've got). */
@@ -493,6 +497,7 @@ Game.Angler = (function() {
         const out = [];
         for (const s of STOCK) {
             if (s.item === 'tackleBox' && T.owned()) continue;
+            if (s.item === 'tinderbox' && inv && inv.items.some(it => it.effect === 'fire')) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
             else if (s.item && !room) { ok = false; why = 'your pack is full'; }
@@ -524,12 +529,15 @@ Game.Angler = (function() {
             const data = JSON.parse(JSON.stringify(Game.Items.dataFor(s.item)));
             data.id = s.item;
             inv.items.push(data);
+            Game.Items.showNotice(data);   // how it works, the first time (the tinderbox)
         }
         Game.state.playerGold -= s.price;
         addMessage('You buy ' + s.name.replace(/ \(\d+\)$/, '').toLowerCase() + ' from ' + NAME + ' for ' + s.price + ' gold.');
         const say = s.bait ? 'There you go, half a dozen. Keep them cool.'
             : s.lure ? 'Good choice. Try not to leave it in the rocks.'
             : s.item === 'thermos' ? 'Careful, it\'s hot.'
+            : s.item === 'sandwich' ? 'Made it this morning. Ham and cheese, nothing fancy.'
+            : s.item === 'tinderbox' ? 'Keep it dry and it\'ll never let you down.'
             : 'Take care of it. It\'s caught a lot of fish.';
         return {ok: true, say};
     }
@@ -565,6 +573,12 @@ Game.Angler = (function() {
 Game.Items.register('thermos', {
     kind: 'food', spawns: false, name: 'Thermos of Coffee', glyph: '!', color: 'brown', rarity: 'common',
     desc: 'Hot black coffee from Old Gus. Takes the edge off being tired.', effect: 'coffee'
+});
+
+// His sandwich: eat it to fill up (see the 'food' effect in Game.Hunger).
+Game.Items.register('sandwich', {
+    kind: 'food', spawns: false, name: 'Sandwich', glyph: '%', color: 'yellow', rarity: 'common',
+    desc: 'Ham and cheese on rye, from Old Gus\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
 });
 
 Game.Items.registerEffect('coffee', () => {

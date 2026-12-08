@@ -2,8 +2,8 @@
  *  Tiredness: how worn out the player is, 0 (rested) to 100 (collapse).
  *  It builds with game time awake, so it follows the clock wherever the
  *  player is (a dungeon step, a minute, costs a fifth of an overworld step,
- *  five minutes): faster walking or fighting, and outdoors in cold, wind,
- *  heat or rain. Sleep takes it off (see Game.Camp). It slows the player
+ *  five minutes): faster walking or fighting, when ravenous (Game.Hunger),
+ *  and outdoors in cold (unless by a campfire), wind, heat or rain. Sleep takes it off (see Game.Camp). It slows the player
  *  (each step takes longer); tired, they see less far at night and
  *  underground; exhausted, they nod off now and then; at 100 they fall
  *  asleep where they stand.
@@ -97,37 +97,43 @@ Game.Tiredness = (function() {
 
     // --- Building up ---
 
-    let weatherCache = {key: null, value: 1};
+    let weatherCache = {key: null, cold: 0, heat: 0};
 
-    /** How much faster than usual tiredness builds in the weather where the player is (1 underground). */
+    /**
+     * How much faster than usual tiredness builds in the weather where the
+     * player is (1 underground). A campfire nearby (Game.Campfire) keeps
+     * the cold off.
+     */
     function weatherFactor() {
         if (Game.Areas.where() === 'dungeon') return 1;
         const key = Game.Clock.totalMinutes() + '|' + Game.Weather.force + '|' + JSON.stringify(Game.Weather.overrides);
-        let factor = weatherCache.key === key ? weatherCache.value : null;
-        if (factor === null) {
+        if (weatherCache.key !== key) {
             const c = Game.Weather.conditions();
             const W = WEATHER;
-            factor = 1;
+            let cold = 0, heat = 0;
             if (c.temp < W.comfyLow) {
-                factor += (W.comfyLow - c.temp) * W.coldPerDegree + Math.max(0, c.wind - W.windFrom) * W.windPerMph;
+                cold = (W.comfyLow - c.temp) * W.coldPerDegree + Math.max(0, c.wind - W.windFrom) * W.windPerMph;
             } else if (c.temp > W.comfyHigh) {
-                factor += (c.temp - W.comfyHigh) * W.heatPerDegree;
+                heat = (c.temp - W.comfyHigh) * W.heatPerDegree;
             }
-            weatherCache = {key, value: factor};
+            weatherCache = {key, cold, heat};
         }
-        if (Game.Weather.precipType() !== null && !nextToTree()) factor += WEATHER.wet;
+        const pos = playerPos();
+        let factor = 1 + weatherCache.heat;
+        if (!(pos && Game.Campfire.warmAt(pos.x, pos.y))) factor += weatherCache.cold;
+        if (Game.Weather.precipType() !== null && !(pos && Game.Camp.campSiteAt(pos.x, pos.y).tree)) factor += WEATHER.wet;
         return Math.min(WEATHER.max, factor);
     }
 
-    function nextToTree() {
+    function playerPos() {
         const eid = Game.world.playerEid;
-        const pos = eid !== null && Game.ECS.getComponent(eid, 'position');
-        return !!pos && Game.Camp.campSiteAt(pos.x, pos.y).tree;
+        return eid !== null && eid !== undefined ? Game.ECS.getComponent(eid, 'position') : null;
     }
 
     /**
      * Count the game time since last asked, at `activity`'s rate ('rest',
-     * 'walk' or 'fight'). Asleep, nothing builds (see restWhileSleeping).
+     * 'walk' or 'fight'), faster when ravenous (Game.Hunger). Asleep,
+     * nothing builds (see restWhileSleeping).
      */
     function update(activity = 'rest') {
         const s = state();
@@ -135,7 +141,7 @@ Game.Tiredness = (function() {
         const gap = s.at === null ? 0 : now - s.at;
         s.at = now;
         if (Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
-        setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * weatherFactor());
+        setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * weatherFactor() * Game.Hunger.tirednessFactor());
         if (s.stage > 0 && s.nextYawn !== null && now >= s.nextYawn) {
             addMessage(YAWNS[Math.floor(Math.random() * YAWNS.length)]);
             scheduleYawn(s);

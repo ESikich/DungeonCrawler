@@ -21,6 +21,8 @@ const browserScripts = [
     'item-catalog.js',
     'camp.js',
     'tiredness.js',
+    'hunger.js',
+    'campfire.js',
     'monsters.js',
     'vision.js',
     'combat.js',

@@ -49,8 +49,13 @@
                 const where = Game.Areas.where();
                 Game.Clock.tick(dt, where === 'dungeon' || where === 'shore');
             }
-            // Standing about tires you too, and you can drop where you stand.
-            if (Game.world.playerEid) Game.Tiredness.afterTime('rest', Game.world.playerEid);
+            // Standing about tires you too, and you can drop where you stand;
+            // and you get hungry, and fires burn down.
+            if (Game.world.playerEid) {
+                Game.Tiredness.afterTime('rest', Game.world.playerEid);
+                Game.Hunger.afterTime('rest');
+                Game.Campfire.update();
+            }
         },
 
         input(key, e) {
@@ -282,6 +287,7 @@
             const woke = Game.Clock.updateSleep(now);
             Game.Camp.healWhileSleeping(sleep, playerEid);
             Game.Tiredness.restWhileSleeping(sleep);
+            Game.Hunger.whileSleeping(sleep);
             Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
@@ -298,6 +304,121 @@
             if (!Game.state.sleep) return;
             bind(context);
             renderSleepOverlay(Game.state.sleep);
+        }
+    });
+
+    // --- Picking the square beside the player to build a fire on (see Game.Campfire.useTinderbox) ---
+
+    Game.Events.on('campfire.placeStarted', e => Screens.open('firePlace', {spot: e.spot}));
+
+    Screens.define('firePlace', {
+        create(args) {
+            if (!args.spot) return false;
+            this.spot = {x: args.spot.x, y: args.spot.y};
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            const step = Keys.direction(key);
+            if (step) this.move(step[0], step[1]);
+            else if (Keys.isConfirm(key, e)) this.confirm();
+            else if (key === 'Escape') Screens.close(this);
+        },
+
+        /** Move to the next square around the player that way (over the player, to the far side). */
+        move(dx, dy) {
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            if (!p) return;
+            let x = this.spot.x + dx, y = this.spot.y + dy;
+            if (x === p.x && y === p.y) { x += dx; y += dy; }
+            if (Math.abs(x - p.x) > 1 || Math.abs(y - p.y) > 1 || !Game.Util.inBounds(x, y)) return;
+            this.spot = {x, y};
+        },
+
+        /** Build here (it plays out on the 'campfireWork' screen), or say why not and stay. */
+        confirm() {
+            Screens.close(this);
+            if (!Game.Campfire.buildAt(Game.world.playerEid, this.spot.x, this.spot.y)) Screens.open('firePlace', {spot: this.spot});
+        },
+
+        render(context) {
+            bind(context);
+            renderFirePlaceOverlay(this.spot, Game.world.playerEid);
+        }
+    });
+
+    // The squares around the player: the open ones shaded, the picked one
+    // outlined (yellow if a fire can go there, red if not), and the keys.
+    function renderFirePlaceOverlay(spot, playerEid) {
+        const p = Game.ECS.getComponent(playerEid, 'position');
+        if (!p) return;
+        const T = Game.config.TILE_SIZE;
+        const origin = Game.Draw.gridOrigin(Game.world.grid);
+        ctx.save();
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if ((!dx && !dy) || Game.Campfire.whyNotHere(p.x + dx, p.y + dy)) continue;
+                ctx.fillStyle = 'rgba(255,190,90,0.18)';
+                ctx.fillRect(origin.x + (p.x + dx) * T, origin.y + (p.y + dy) * T, T, T);
+            }
+        }
+        const why = Game.Campfire.whyNotHere(spot.x, spot.y);
+        ctx.strokeStyle = why ? '#f66' : '#ffe066';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(origin.x + spot.x * T + 1, origin.y + spot.y * T + 1, T - 2, T - 2);
+        const lines = [why || 'Build the fire here?', 'Arrows: pick a spot   Enter: build   Esc: cancel'];
+        ctx.font = '16px monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
+        const boxH = 10 + lines.length * 20;
+        const bx = 10, by = Game.config.SCREEN_PIXEL_HEIGHT - boxH - 10;
+        ctx.fillStyle = 'rgba(30,20,10,0.88)';
+        ctx.fillRect(bx, by, w, boxH);
+        ctx.strokeStyle = '#fb7';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, w, boxH);
+        lines.forEach((line, i) => {
+            ctx.fillStyle = i === 0 ? (why ? '#fbb' : '#fed') : '#ba9';
+            ctx.fillText(line, bx + 10, by + 15 + i * 20);
+        });
+        ctx.restore();
+    }
+
+    // --- Building a fire, feeding it, cooking (a job from Game.Campfire): the clock runs with it ---
+
+    Game.Events.on('campfire.workStarted', e => Screens.open('campfireWork', {work: e.work}));
+
+    Screens.define('campfireWork', {
+        create(args) {
+            if (!args.work) return false;
+            this.work = args.work;
+        },
+
+        update(dt) {
+            if (Game.Campfire.updateWork(this.work, dt)) Screens.close(this);
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            if (key === 'Escape') {
+                Game.Campfire.stopWork(this.work);
+                Screens.close(this);
+            }
+        },
+
+        render(context) {
+            bind(context);
+            const d = Game.Campfire.describe(this.work);
+            // Out of the way of the fire: in the half of the play area the player isn't in.
+            const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const T = Game.config.TILE_SIZE, H = Game.config.SCREEN_PIXEL_HEIGHT;
+            const playerY = pos ? Game.Draw.gridOrigin(Game.world.grid).y + (pos.y + 0.5) * T : H / 2;
+            Game.Draw.progressBand(ctx, {
+                y: playerY > H / 2 ? H * 0.25 : H * 0.75,
+                title: d.title, share: d.share, detail: d.done + ' of ' + d.minutes + ' min',
+                hint: '[Esc] Stop', color: this.work.kind === 'cook' ? 'rgba(230,140,60,0.9)' : 'rgba(240,110,40,0.9)'
+            });
         }
     });
 

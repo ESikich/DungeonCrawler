@@ -792,6 +792,10 @@ Game.Items = (function() {
         dropLoot,
         pickupAt: pickupItemsAt,
         useInventoryItem,
-        dropInventoryItem
+        dropInventoryItem,
+        /** Show `item`'s notice (how it works), the first time only: for items got some other way than picking up. */
+        showNotice(item) {
+            if (item && item.notice) showItemNotice(item);
+        }
     };
 })();

@@ -249,10 +249,74 @@ Game.Renderer = (function() {
             t = P.lap('render.rain', t);
             if (!off.tint) Game.WeatherView.renderTint(ctx);
             Game.WeatherView.renderLightning(ctx, animationSeconds());
+            // Flames make their own light, so they go on top of the night.
+            if (!sliding) this.renderCampfires(world);
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
             if (!sliding && !off.fireflies) this.renderFireflies(world);
             t = P.lap('render.fireflies', t);
+            ctx.restore();
+        },
+
+        // Campfires (Game.Campfire): a ring of stones, crossed logs and
+        // flickering flames, smaller as it burns low.
+        renderCampfires(world) {
+            const fires = Game.Campfire.fires();
+            if (!fires.length) return;
+            const T = Game.config.TILE_SIZE;
+            const origin = gridOrigin(world.grid);
+            const seconds = animationSeconds();
+            // In the dark, an orange glow around the flames (the light they
+            // throw on the ground is in the sky tint, Game.WeatherView).
+            const amb = Game.Weather.ambient(Game.Clock.minutes());
+            const dark = 1 - (amb[0] + amb[1] + amb[2]) / (3 * 255);
+            ctx.save();
+            for (const f of fires) {
+                const cx = origin.x + f.x * T + T / 2;
+                const base = origin.y + f.y * T + T * 0.8;
+                if (dark > 0.05) {
+                    const r = T * 2.6 * (Game.Campfire.burningLow(f) ? 0.6 : 1) * (0.95 + 0.05 * Math.sin(seconds * 13 + f.x));
+                    const glow = ctx.createRadialGradient(cx, base - T * 0.2, 0, cx, base - T * 0.2, r);
+                    glow.addColorStop(0, `rgba(255, 150, 60, ${0.35 * dark})`);
+                    glow.addColorStop(1, 'rgba(255, 120, 40, 0)');
+                    ctx.globalCompositeOperation = 'lighter';
+                    ctx.fillStyle = glow;
+                    ctx.fillRect(cx - r, base - T * 0.2 - r, r * 2, r * 2);
+                    ctx.globalCompositeOperation = 'source-over';
+                }
+                // Stones
+                ctx.fillStyle = 'rgb(120, 115, 108)';
+                for (let i = 0; i < 7; i++) {
+                    const a = Math.PI * (0.1 + i / 6 * 0.8);
+                    ctx.beginPath();
+                    ctx.ellipse(cx - Math.cos(a) * T * 0.36, base - Math.sin(a) * T * 0.06 + T * 0.04, T * 0.07, T * 0.05, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Logs
+                ctx.strokeStyle = 'rgb(92, 56, 28)';
+                ctx.lineWidth = T * 0.1;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(cx - T * 0.26, base + T * 0.02); ctx.lineTo(cx + T * 0.22, base - T * 0.1);
+                ctx.moveTo(cx + T * 0.26, base + T * 0.02); ctx.lineTo(cx - T * 0.22, base - T * 0.1);
+                ctx.stroke();
+                // Flames: red outside, orange, then a yellow heart, each swaying on its own.
+                const size = Game.Campfire.burningLow(f) ? 0.55 : 1;
+                const layers = [['rgb(220, 50, 30)', 0.42, 0.66], ['rgb(255, 140, 20)', 0.3, 0.5], ['rgb(255, 225, 90)', 0.16, 0.3]];
+                layers.forEach(([color, w, h], i) => {
+                    const flick = 1 + 0.13 * Math.sin(seconds * 9 + i * 2.1 + f.x) + 0.07 * Math.sin(seconds * 23 + i + f.y);
+                    const sway = Math.sin(seconds * 5 + i * 1.7 + f.x * 0.7) * T * 0.05;
+                    const halfW = w * T * size / 2;
+                    const top = base - h * T * size * flick;
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.moveTo(cx - halfW, base - T * 0.04);
+                    ctx.quadraticCurveTo(cx - halfW, (base + top) / 2, cx + sway, top);
+                    ctx.quadraticCurveTo(cx + halfW, (base + top) / 2, cx + halfW, base - T * 0.04);
+                    ctx.closePath();
+                    ctx.fill();
+                });
+            }
             ctx.restore();
         },
 
@@ -483,10 +547,12 @@ Game.Renderer = (function() {
                 const hp = Game.ECS.getComponent(eid, 'health');
                 const isOutdoors = Game.Areas.outdoors();
                 
-                // Skip dead entities or invisible ones
+                // Skip dead entities or invisible ones; campfires are drawn
+                // over the night lighting (renderCampfires).
                 if ((hp && hp.hp <= 0) || (!isOutdoors && !vision.visible.has(`${pos.x},${pos.y}`))) {
                     continue;
                 }
+                if (Game.ECS.getComponent(eid, 'campfire')) continue;
                 
                 this.renderEntity(eid, pos, desc, hp, offset);
             }

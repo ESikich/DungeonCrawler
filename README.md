@@ -44,12 +44,42 @@ Tiredness (`tiredness.js`) runs from 0 (rested) to 100 and builds with game time
 
 Sleep takes it off per hour: 15 camping at night, 10 napping, 8 sheltering from a storm or collapsed. Extra sleep isn't banked; a short night leaves you partly tired. A mild first day exploring ends just sleepy at sunset.
 
+## Hunger
+
+Hunger (`hunger.js`) runs from 0 (full) to 100 (starving). A run starts at 10. Like tiredness it follows the game clock: 3 an hour awake (walking 1.3×, fighting 1.6×) and 1 an hour asleep. Outdoors, cold below 50 °F speeds it up (+0.015 per degree, at most 2×) unless you're within 2 steps of a campfire.
+
+| Level | Stage | Effect |
+|---|---|---|
+| 40 | Peckish | Shown under the bars; your stomach growls every hour or two |
+| 60 | Hungry | STR −1; a night's sleep heals half as much |
+| 80 | Ravenous | STR −2; sleep doesn't heal; tiredness builds 1.25× as fast |
+| 100 | Starving | STR −3; you lose 1 HP every 20 game minutes awake, but hunger alone never takes your last HP |
+
+A mild first day exploring ends peckish at sunset, and you wake up hungry, the morning the fishing pole turns up.
+
+Eating takes it off. You can't eat below 5.
+
+- **Fish fillets:** 40 per lb, a serving (8 oz) at a time, raw or cooked. A raw serving has a 15% chance to turn your stomach instead: −3 HP and no good done. Raw fish also heals only 60% as much as cooked.
+- **Trail Ration** (found in dungeons): 35, and +5 HP.
+- **Sandwich** (from Old Gus): 30, and +8 HP.
+
+## Campfires
+
+Fires are built with a **tinderbox**, which you buy from Old Gus for 10 gold (`campfire.js`). Until then your fish are eaten raw. Use it outdoors with a tree within 4 steps to build a fire on open grass or sand beside you: pick the square with the arrow keys (the open ones are shaded) and press Enter. It takes 15 minutes, and it won't light in rain or snow.
+
+- A fire burns 2 hours, 3× as fast in rain or snow. Use the tinderbox beside it to add 2 more hours (5 minutes, at most 4 hours left).
+- **Cooking:** use a stack of raw fillets while standing next to the fire to cook all of it (5 minutes plus 10 per lb). It joins any cooked stack of the same fish.
+- A fire keeps the cold off within 2 steps, for both hunger and tiredness. At night it lights up the ground around it.
+- Nobody can walk into it. It stays where you built it when you leave the screen, and burns down while you're away.
+
+Building, adding wood and cooking each play out with a progress bar, 2 game minutes per real second, as the clock runs. Press Esc to stop partway; nothing comes of the time spent (stopped fish stay raw).
+
 ## Old Gus
 
 An old angler (`angler.js`) stands on the beach a few steps from where you come down to the water. He fishes one area at a time: an overworld screen, at any shore on it, out in the open or in any forest inside it. He's in the first area you fish and waits there until you talk to him. The first talk is his introduction: a few pages on casting and setting the hook, where and when fish bite, the tackle box and bait, and keeping, cleaning and selling your catch. He stays in that area the rest of the day. After that he's out fishing one day in three, rolled the first time you go down to the water that day, and then he's in the first area you fish, all day, and nowhere else. Walk into him to talk:
 
 - **Any tips?** Four things per talk. First the best cast in reach right now, from the same odds the fish follow: the rig, the spot and what's biting there (and whether the rig you have on is any good). Then the water temperature and the two things that matter most now among wind, barometer, light and rain. Then one more thing: something he hasn't told you lately (a seasonal run, a fish you've never caught that lives here, a closed season, a spot you've fished out, bait running low), or else the next of his years of wisdom. Ask a fourth time and he sends you back to fishing. Talk to him again and he says the same four things until the time of day (night, dawn, morning, afternoon, dusk) or the weather (sky, rain, snow or storm, wind, barometer, ice) changes; then he has a new third thing too.
-- **What are you selling?** Live bait by the half dozen (no leeches while the water is under 50 °F), lures, his spare tackle box if you have none, and a thermos of coffee (−25 tiredness).
+- **What are you selling?** Live bait by the half dozen (no leeches while the water is under 50 °F), lures, his spare tackle box or a tinderbox if you have none, a thermos of coffee (−25 tiredness), and a sandwich (−30 hunger).
 - **Want to buy some fish?** He pays what your fillets are worth, one stack at a time or all at once.
 
 Forests get thicker as you go down: each level, a step takes twice as long as the chunk's scale alone would give (`Game.Areas.FOREST_THICKNESS`), so crossing a level-1 chunk takes as long as two overworld steps. The real-time clock isn't affected.
@@ -61,7 +91,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the smoke harness for dungeon generation, event emissions, turn processing, camping, fishing and the rest of the game rules. `npm run check` syntax-checks all JavaScript files.
+`npm test` runs the smoke harness for dungeon generation, event emissions, turn processing, camping, fishing, hunger and cooking, and the rest of the game rules. `npm run check` syntax-checks all JavaScript files.
 
 ## Performance profiling
 

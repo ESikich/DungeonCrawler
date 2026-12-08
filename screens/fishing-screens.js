@@ -988,70 +988,29 @@
 
     // Gathering bait: a band over the world, with the clock running.
     function renderGatherOverlay(g) {
-        const y = canvas.height / 2;
-        ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = 'rgba(10,20,30,0.85)';
-        ctx.fillRect(0, y - 62, canvas.width, 124);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const verb = {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name;
-        ctx.font = '26px monospace';
-        ctx.fillStyle = '#cde';
-        ctx.fillText(verb + '.'.repeat(1 + Math.floor(Date.now() / 400) % 3).padEnd(3, ' '), canvas.width / 2, y - 34);
-        const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(bx, by, bw, 12);
-        ctx.fillStyle = 'rgba(200,170,90,0.9)';
-        ctx.fillRect(bx, by, Math.round(bw * Math.min(1, (g.done + g.carry) / g.minutes)), 12);
-        ctx.strokeStyle = '#9ab';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx, by, bw, 12);
-        ctx.font = '17px monospace';
-        ctx.fillStyle = '#ffe6aa';
-        ctx.fillText(Game.Clock.text() + '   ' + g.done + ' of ' + g.minutes + ' min', canvas.width / 2, y + 26);
-        ctx.font = '14px monospace';
-        ctx.fillStyle = '#9ab';
-        ctx.fillText('[Esc] Stop (keep what you have)', canvas.width / 2, y + 48);
-        ctx.restore();
+        Game.Draw.progressBand(ctx, {
+            title: {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name,
+            share: (g.done + g.carry) / g.minutes,
+            detail: g.done + ' of ' + g.minutes + ' min',
+            hint: '[Esc] Stop (keep what you have)',
+            color: 'rgba(200,170,90,0.9)'
+        });
     }
 
     // Cleaning fish: a band over the world (the clock visibly running),
     // with the fish being cleaned and how far along it is.
     function renderCleaningOverlay(now, left, cleaning) {
         if (!now) return;
-        const y = canvas.height / 2;
-        ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = 'rgba(10,20,30,0.85)';
-        ctx.fillRect(0, y - 62, canvas.width, 124);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
         const total = left + (cleaning ? cleaning.cleaned : 0);
         const which = total > 1 ? '  (' + ((cleaning ? cleaning.cleaned : 0) + 1) + ' of ' + total + ')' : '';
-        ctx.font = '26px monospace';
-        ctx.fillStyle = '#cde';
-        ctx.fillText(('Cleaning the ' + now.species.name.toLowerCase() + dots.padEnd(3, ' ')) + which, canvas.width / 2, y - 34);
         // This fish's progress.
-        const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
-        const share = Math.min(1, (now.done + (cleaning ? cleaning.carry : 0)) / now.needed);
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(bx, by, bw, 12);
-        ctx.fillStyle = 'rgba(90,200,120,0.85)';
-        ctx.fillRect(bx, by, Math.round(bw * share), 12);
-        ctx.strokeStyle = '#9ab';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx, by, bw, 12);
-        ctx.font = '17px monospace';
-        ctx.fillStyle = '#ffe6aa';
-        ctx.fillText(Game.Clock.text() + '   ' + now.done + ' of ' + now.needed + ' min', canvas.width / 2, y + 26);
-        ctx.font = '14px monospace';
-        ctx.fillStyle = '#9ab';
-        ctx.fillText('[Esc] Stop', canvas.width / 2, y + 48);
-        ctx.restore();
+        Game.Draw.progressBand(ctx, {
+            title: 'Cleaning the ' + now.species.name.toLowerCase() + which,
+            share: (now.done + (cleaning ? cleaning.carry : 0)) / now.needed,
+            detail: now.done + ' of ' + now.needed + ' min',
+            hint: '[Esc] Stop',
+            color: 'rgba(90,200,120,0.85)'
+        });
     }
 
     // The size meter on the catch card: the lengths this kind runs to,
