@@ -71,6 +71,7 @@ const Game = {
         this.Turn.reset();
         this.Weather.reset();
         this.Slide.reset();
+        this.Walk.reset();
     },
 
     // --- World Data ---

@@ -145,11 +145,53 @@ Game.Renderer = (function() {
         return !!image && image.complete && image.naturalWidth > 0;
     }
 
-    function renderEntityImage(desc, x, y) {
-        if (!entityImageReady(desc)) return false;
-        const image = tileImages[desc.sprite];
+    // How fast an entity's animated sprite (a strip of frames) plays when
+    // it stands; a walking strip goes at Game.Walk's pace.
+    const ENTITY_FPS = 6;
 
-        ctx.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
+    function imageReady(name) {
+        const image = name ? tileImages[name] : null;
+        return !!image && image.complete && image.naturalWidth > 0 ? image : null;
+    }
+
+    /**
+     * Draw `desc`'s sprite at (x, y). A sprite wider than it is tall is a
+     * strip of square frames (the hero's idle, assets/sprites/player/heroIdle.png),
+     * played on a loop; `phase` starts it on its own frame.
+     *
+     * desc.heading ('side', 'up' or 'down', set by Game.Turn as they step)
+     * picks the sprite: mid-step (`walk`, from Game.Walk) the one in
+     * desc.walkSprites for it, standing the one in desc.sprites; without
+     * one, desc.sprite, the side view. Side views are drawn facing right,
+     * and mirrored when desc.facing is -1.
+     */
+    function renderEntityImage(desc, x, y, phase = 0, walk = null) {
+        if (!entityImageReady(desc)) return false;
+        const heading = desc.heading || 'side';
+        let image = walk && walk.walking && desc.walkSprites && imageReady(desc.walkSprites[heading]);
+        let fps = Game.Walk.FPS;
+        let seconds = walk ? walk.seconds : 0;
+        if (!image) {
+            image = (desc.sprites && imageReady(desc.sprites[heading])) || tileImages[desc.sprite];
+            fps = ENTITY_FPS;
+            seconds = animationSeconds();
+        }
+        const mirror = desc.facing === -1 && (heading === 'side' || image === tileImages[desc.sprite]);
+        const T = Game.config.TILE_SIZE;
+        const h = image.naturalHeight;
+        const frames = Math.max(1, Math.round(image.naturalWidth / h));
+        const frame = (Math.floor(seconds * fps) + phase) % frames;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        if (mirror) {
+            ctx.translate(x + T, y);
+            ctx.scale(-1, 1);
+            x = 0;
+            y = 0;
+        }
+        ctx.drawImage(image, frame * h, 0, h, h, x, y, T, T);
+        ctx.restore();
         return true;
     }
 
@@ -208,6 +250,12 @@ Game.Renderer = (function() {
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             loadTileImage('fishing_pole', 'assets/sprites/items/fishing_pole.png');
             loadTileImage('campfire', 'assets/sprites/items/campfire.png');   // a strip of 8 frames (renderCampfires)
+            loadTileImage('heroIdle', 'assets/sprites/player/heroIdle.png');   // a strip of 8 frames (renderEntityImage)
+            loadTileImage('heroIdleUp', 'assets/sprites/player/heroIdleUp.png');   // the same, from behind
+            loadTileImage('heroIdleDown', 'assets/sprites/player/heroIdleDown.png');   // the same, from the front
+            loadTileImage('heroWalkDown', 'assets/sprites/player/heroWalkDown.png');   // walking toward the camera, 8 frames: two steps
+            loadTileImage('heroWalkUp', 'assets/sprites/player/heroWalkUp.png');   // walking away, the same
+            loadTileImage('heroWalk', 'assets/sprites/player/heroWalk.png');   // walking right (mirrored for left), the same
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             
@@ -579,19 +627,22 @@ Game.Renderer = (function() {
         },
         
         renderEntity(eid, pos, desc, hp, offset = {x: 0, y: 0}) {
-            const screenX = pos.x * Game.config.TILE_SIZE + offset.x;
-            const screenY = pos.y * Game.config.TILE_SIZE + offset.y;
+            // Someone with a walking sprite glides between tiles as they step (Game.Walk).
+            const walk = desc.walkSprites ? Game.Walk.track(eid, pos.x, pos.y, Game.world.grid) : null;
+            const at = walk || pos;
+            const screenX = Math.round(at.x * Game.config.TILE_SIZE + offset.x);
+            const screenY = Math.round(at.y * Game.config.TILE_SIZE + offset.y);
             const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
 
-            // A plate under the player, and under anyone else drawn as a glyph
-            // who has one (Old Gus, until his sprite loads), so they stand out from the ground.
-            const plate = eid === Game.world.playerEid ? 'rgb(0, 70, 32)' : !entityImageReady(desc) && desc.plate;
+            // A plate under anyone drawn as a glyph who has one (the hero and
+            // Old Gus, until their sprites load), so they stand out from the ground.
+            const plate = !entityImageReady(desc) && desc.plate;
             if (plate) {
                 ctx.fillStyle = plate;
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
             }
-            
-            if (!renderEntityImage(desc, screenX, screenY)) {
+
+            if (!renderEntityImage(desc, screenX, screenY, walk && walk.walking ? 0 : eid, walk)) {
                 // Render entity glyph
                 ctx.font = `${Game.config.TILE_SIZE - 2}px monospace`;
                 ctx.fillStyle = `rgb(${color.join(',')})`;

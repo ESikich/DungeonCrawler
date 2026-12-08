@@ -29,7 +29,7 @@ Game.Controller = (function() {
         ecs.addComponent(eid, 'health', {hp: 100, maxHp: 100});
         ecs.addComponent(eid, 'stats', {strength: 14, agility: 12, accuracy: 6, evasion: 4});
         ecs.addComponent(eid, 'vision', {radius: 2, baseRadius: 2, visible: new Set(), seen: new Set()});
-        ecs.addComponent(eid, 'descriptor', {name: 'Hero', glyph: '@', color: 'royalBlue'});
+        ecs.addComponent(eid, 'descriptor', {name: 'Hero', glyph: '@', color: 'royalBlue', plate: 'rgb(0, 70, 32)', sprite: 'heroIdle', sprites: {up: 'heroIdleUp', down: 'heroIdleDown'}, walkSprites: {side: 'heroWalk', up: 'heroWalkUp', down: 'heroWalkDown'}, facing: 1, heading: 'down'});
         ecs.addComponent(eid, 'blocker', {passable: false});
         ecs.addComponent(eid, 'progress', {xp: 0, level: 1, next: 20});
         ecs.addComponent(eid, 'inventory', {items: [], capacity: 12});
@@ -165,7 +165,12 @@ Game.InputHandler = function() {
             if (e.target && e.target.closest && e.target.closest('button, input, select, a')) return;
             Game.Screens.click(e);
         });
-        document.addEventListener('keydown', (e) => Game.Screens.input(e.key, e));
+        document.addEventListener('keydown', (e) => {
+            Game.Keys.press(e.key, e);
+            Game.Screens.input(e.key, e);
+        });
+        document.addEventListener('keyup', (e) => Game.Keys.release(e.key));
+        window.addEventListener('blur', () => Game.Keys.releaseAll());
     };
 };
 

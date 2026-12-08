@@ -270,6 +270,36 @@ function testIndexScriptOrderMatchesManifest() {
     );
 }
 
+// Game.Walk: a step glides over STEP_MS, steps back to back keep one walk
+// going, and anything bigger than a step (or another grid) snaps.
+function testWalkGlides() {
+    const result = run(`
+        (function() {
+            const W = Game.Walk, g = [], other = [];
+            W.reset();
+            const out = {};
+            out.first = W.track(1, 5, 5, g, 1000);
+            out.mid = W.track(1, 5, 6, g, 1000);           // stepped down
+            out.half = W.track(1, 5, 6, g, 1090);
+            out.next = W.track(1, 5, 7, g, 1150);          // the next step, before the last one ended
+            out.done = W.track(1, 5, 7, g, 2000);
+            out.jump = W.track(1, 9, 9, g, 2010);
+            out.newGrid = W.track(1, 9, 8, other, 2020);
+            return out;
+        })()
+    `);
+    const near = (a, b) => Math.abs(a - b) < 1e-6;
+    const show = JSON.stringify(result);
+    assert(!result.first.walking && result.first.y === 5, `a new track stands where it is: ${show}`);
+    assert(result.mid.walking && result.mid.y === 5, `a step starts from the old tile: ${show}`);
+    assert(result.half.walking && near(result.half.y, 5.5), `halfway through the step: ${show}`);
+    assert(result.next.walking && result.next.y > 5.5 && result.next.y < 7 && near(result.next.seconds, 0.15),
+        `a step taken mid-step carries on from where it was drawn, in the same walk: ${show}`);
+    assert(!result.done.walking && result.done.y === 7, `the step ends on the tile: ${show}`);
+    assert(!result.jump.walking && result.jump.x === 9, `more than a step snaps: ${show}`);
+    assert(!result.newGrid.walking && result.newGrid.y === 8, `another grid snaps: ${show}`);
+}
+
 module.exports = {
     testEventBus,
     testEveryEventIsHeard,
@@ -282,5 +312,6 @@ module.exports = {
     testOnlyAreasKnowsWhereThePlayerIs,
     testAreaModulesDontCallUp,
     testItemsDontReachIntoOwners,
-    testIndexScriptOrderMatchesManifest
+    testIndexScriptOrderMatchesManifest,
+    testWalkGlides
 };

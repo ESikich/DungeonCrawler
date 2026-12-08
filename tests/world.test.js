@@ -770,6 +770,81 @@ function testForestChunks() {
         'forest chunk sizes should be odd and at least 3x3');
 }
 
+function testHeldKeyStepsOncePerGlide() {
+    // A key repeating faster than the hero's glide (Game.Walk.STEP_MS) moves
+    // them once per glide: a move asked for sooner is held, then made.
+    const result = run(`
+        (function() {
+            if (!Game.Areas.outdoors()) Game.Dungeons.exit();
+            Game.Slide.reset();
+            Game.Screens.reset('game');
+            const realNow = Date.now;
+            let now = realNow() + 100000;
+            Date.now = () => now;
+            // What this changes, put back after.
+            const grid = Game.world.grid;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const was = {x: p.x, y: p.y, tiles: [], moved: []};
+            try {
+                p.x = 5; p.y = 5;
+                for (let y = 4; y <= 6; y++) for (let x = 4; x <= 11; x++) {
+                    was.tiles.push([x, y, grid[y][x]]);
+                    grid[y][x] = Game.Tile.grass();
+                }
+                for (const eid of Game.ECS.getEntitiesWith(['position'])) {
+                    const q = Game.ECS.getComponent(eid, 'position');
+                    if (eid !== Game.world.playerEid && q.y === 5 && q.x > 5 && q.x <= 11) {
+                        was.moved.push([q, q.y]);
+                        q.y = 0;
+                    }
+                }
+                const key = k => Game.Screens.input(k, {key: k, code: k, preventDefault() {}});
+                const screen = Game.Screens.top();
+                key('d');
+                const first = p.x;
+                now += 30; key('d'); now += 30; key('d');
+                const held = p.x;
+                screen.update(0);
+                const stillHeld = p.x;
+                now += Game.Walk.STEP_MS;
+                screen.update(0);
+                const made = p.x;
+                screen.update(0);
+                const once = p.x;
+
+                // Held down like a controller: a step at once, then one each
+                // glide, with no system repeats; none once it's let go.
+                Game.Keys.press('d', {});
+                now += Game.Walk.STEP_MS; key('d');
+                const pressed = p.x;
+                now += Game.Walk.STEP_MS; screen.update(0);
+                now += Game.Walk.STEP_MS / 2; screen.update(0);
+                const walking = p.x;
+                key('d');   // a repeat from the system: ignored
+                Game.Screens.input('d', {key: 'd', code: 'd', repeat: true, preventDefault() {}});
+                Game.Keys.release('D');   // let go (with Shift down: still the same key)
+                now += Game.Walk.STEP_MS; screen.update(0);
+                const tapAfter = p.x;
+                now += Game.Walk.STEP_MS; screen.update(0);
+                const stopped = p.x;
+                return {first, held, stillHeld, made, once, pressed, walking, tapAfter, stopped};
+            } finally {
+                Date.now = realNow;
+                for (const [x, y, tile] of was.tiles) grid[y][x] = tile;
+                for (const [q, y] of was.moved) q.y = y;
+                p.x = was.x; p.y = was.y;
+            }
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.first === 6, `the first press should move at once: ${show}`);
+    assert(result.held === 6 && result.stillHeld === 6, `presses mid-glide should be held: ${show}`);
+    assert(result.made === 7 && result.once === 7, `the held move should be made once, when the glide is over: ${show}`);
+    assert(result.pressed === 8 && result.walking === 9, `a held key should step each glide: ${show}`);
+    assert(result.tapAfter === 10 && result.stopped === 10,
+        `a press mid-glide is made once; a key let go stops, and repeats add nothing: ${show}`);
+}
+
 function testScreenSlideHoldsMoves() {
     // Walking off the edge slides the screen over (Game.Slide, not the run's
     // state): the game screen holds moves until it's over, and it ends by itself.
@@ -936,6 +1011,7 @@ function testOverworldWaterAndBridgeShapes() {
 
 module.exports = {
     testScreenSlideHoldsMoves,
+    testHeldKeyStepsOncePerGlide,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,
     testStartIsNeverStranded,

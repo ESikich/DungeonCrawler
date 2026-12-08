@@ -6,6 +6,7 @@ const browserScripts = [
     'profiler.js',
     'utils.js',
     'slide.js',
+    'walk.js',
     'messages.js',
     'tiles.js',
     'clock.js',

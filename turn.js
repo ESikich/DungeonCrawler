@@ -35,6 +35,14 @@ Game.Turn = (function() {
         const stepX = Math.sign(toX - pos.x);
         const stepY = Math.sign(toY - pos.y);
 
+        // Turn to face the way they're going: left or right (sprites face
+        // right; the renderer mirrors -1), up or down (see renderEntityImage).
+        const desc = Game.ECS.getComponent(eid, 'descriptor');
+        if (desc && desc.facing) {
+            if (stepX) desc.facing = stepX;
+            if (stepX || stepY) desc.heading = stepX ? 'side' : stepY < 0 ? 'up' : 'down';
+        }
+
         if (isPlayer && Game.Areas.outdoors() && Game.Areas.leaveOutdoors(toX, toY, stepX, stepY)) return;
         if (!inBounds(toX, toY)) {
             if (isPlayer) addMessage("Can't go that way!");

@@ -37,6 +37,21 @@
 
     // --- The game: the world, the HUD, moving about ---
 
+    // The player moves (steps, bumps and attacks) at most once per glide
+    // from tile to tile (Game.Walk.STEP_MS). Holding a direction key walks
+    // like a controller: a step at once, then one each glide while it's held
+    // (Game.Keys.heldDirection; the system's key repeats are ignored). A
+    // press that comes mid-glide, [dx, dy], is kept and made as soon as the
+    // time is up, so a quick tap isn't lost.
+    let pendingStep = null;
+    let lastMoveAt = -Infinity;
+    const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.STEP_MS && !Game.Slide.active();
+    function makeMove(step) {
+        Game.Controller.handleMove(step[0], step[1]);
+        // A move off the edge slides the screen over: that holds the next one.
+        lastMoveAt = Game.Slide.active() ? -Infinity : Date.now();
+    }
+
     Screens.define('game', {
         opaque: true,
 
@@ -56,6 +71,11 @@
                 Game.Hunger.afterTime('rest');
                 Game.Campfire.update();
             }
+            if (moveReady()) {
+                const step = pendingStep || Keys.heldDirection();
+                pendingStep = null;
+                if (step) makeMove(step);
+            }
         },
 
         input(key, e) {
@@ -67,11 +87,16 @@
             }
             const step = Keys.direction(key);
             if (step) {
-                // Moves wait for the screen to finish sliding over.
-                if (!Game.Slide.active()) controller.handleMove(step[0], step[1]);
                 e.preventDefault();
+                if (e.repeat) return;   // held keys walk on by themselves (update)
+                // Moves wait for the step under way (kept, see pendingStep); none
+                // while the screen slides over.
+                if (Game.Slide.active()) pendingStep = null;
+                else if (moveReady()) makeMove(step);
+                else pendingStep = step;
                 return;
             }
+            pendingStep = null;
             if (Keys.is(key, 'i')) Screens.open('inventory');
             else if (Keys.is(key, 'm')) Screens.open('map');
             else if (Keys.is(key, 'l')) Screens.open('log');

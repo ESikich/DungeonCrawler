@@ -21,6 +21,7 @@ const {
     testStartIsNeverStranded,
     testStairsReachable,
     testTurnProcessing,
+    testWalkGlides,
     testOverworldMapToggle,
     testDungeonEntryAndExit,
     testDungeonBacktrackingAndPersistence,
@@ -30,6 +31,7 @@ const {
     testAdditionalDungeonEntrancePersistence,
     testOverworldSectionTravelAndPersistence,
     testScreenSlideHoldsMoves,
+    testHeldKeyStepsOncePerGlide,
     testMoonPhases,
     testDayNightClock,
     testWindSway,
@@ -93,6 +95,7 @@ testOverworldSeedChangesBetweenGames();
 testStartIsNeverStranded();
 testStairsReachable();
 testTurnProcessing();
+testWalkGlides();
 testOverworldMapToggle();
 testDungeonEntryAndExit();
 testDungeonBacktrackingAndPersistence();
@@ -102,6 +105,7 @@ testOldDungeonDepthDoesNotIncreaseAfterLevelUp();
 testAdditionalDungeonEntrancePersistence();
 testOverworldSectionTravelAndPersistence();
 testScreenSlideHoldsMoves();
+testHeldKeyStepsOncePerGlide();
 testOverworldWaterAndBridgeShapes();
 testDayNightClock();
 testMoonPhases();

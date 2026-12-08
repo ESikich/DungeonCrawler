@@ -164,8 +164,40 @@ Game.Screens = (function() {
     };
 })();
 
-// Key helpers for screens.
+// Key helpers for screens, and which keys are held down (fed by the page's
+// keydown and keyup, see Game.InputHandler), so a held arrow keeps the hero
+// walking from the moment it's pressed, without the system's repeat delay.
+const heldKeys = [];   // keys down, in the order pressed (letters lower-case)
+const keyName = key => key.length === 1 ? key.toLowerCase() : key;
+
 Game.Keys = {
+    /** A key went down (repeats ignored). */
+    press(key, e) {
+        if (e && e.repeat) return;
+        this.release(key);
+        heldKeys.push(keyName(key));
+    },
+
+    /** A key came up. */
+    release(key) {
+        const i = heldKeys.indexOf(keyName(key));
+        if (i >= 0) heldKeys.splice(i, 1);
+    },
+
+    /** Every key up (the page lost focus, so their keyups won't come). */
+    releaseAll() {
+        heldKeys.length = 0;
+    },
+
+    /** The step [dx, dy] of the direction key pressed last of those still held, or null. */
+    heldDirection() {
+        for (let i = heldKeys.length - 1; i >= 0; i--) {
+            const step = this.direction(heldKeys[i]);
+            if (step) return step;
+        }
+        return null;
+    },
+
     isSpace(e) {
         return e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space';
     },
