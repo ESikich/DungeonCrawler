@@ -60,14 +60,16 @@ const {
     testShoreTime,
     testTackle,
     testFishingRules,
-    testTiredness
+    testTiredness,
+    testAngler
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
     require('./sky.test'),
     require('./items.test'),
     require('./fishing.test'),
-    require('./tiredness.test')
+    require('./tiredness.test'),
+    require('./angler.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -126,6 +128,7 @@ testFishing();
 testFishingRules();
 testShoreTime();
 testTackle();
+testAngler();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
 

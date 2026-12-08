@@ -32,6 +32,7 @@ const browserScripts = [
     'tackle.js',
     'fishing.js',
     'fishing-catch.js',
+    'angler.js',
     'chunks.js',
     'areas.js',
     'foliage.js',

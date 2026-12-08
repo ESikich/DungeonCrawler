@@ -48,6 +48,12 @@ Game.Turn = (function() {
         for (let i = 0; i < at.length; i++) {
             const tid = at[i];
             if (tid === eid) continue;
+            // Someone to talk to (Old Gus at the shore): the player walking
+            // into them talks; nobody walks through them.
+            if (Game.ECS.getComponent(tid, 'npc')) {
+                if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: Game.ECS.getComponent(tid, 'npc').id});
+                return;
+            }
             const blocker = Game.ECS.getComponent(tid, 'blocker');
             if (blocker && !blocker.passable) {
                 const th = Game.ECS.getComponent(tid, 'health');

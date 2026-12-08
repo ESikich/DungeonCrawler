@@ -375,6 +375,11 @@ Game.Chunks = (function() {
             return depth();
         },
 
+        /** At a shore: the key of the overworld screen it's on (in the open, or in a forest inside it, at any depth), else null. */
+        shoreArea() {
+            return this.atShore() ? overworldKey() : null;
+        },
+
         sizeForDepth,
 
         /**

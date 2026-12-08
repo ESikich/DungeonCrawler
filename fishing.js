@@ -634,10 +634,12 @@ Game.Fishing = (function() {
      * Bites per hour along retrieve `r` in conditions `env`: each tile's
      * rates (rates(), with `pressureOf(x, y)` there) averaged by the time the
      * lure spends over it. {list (per species, sorted, as rates() gives),
-     * perTile (each tile's list)}.
+     * perTile (each tile's list)}. `tileRates(tile)`, if given, stands in for
+     * rates() on each tile (Game.Angler weighs many casts, and keeps each
+     * tile's rates for the next).
      */
-    function retrieveRates(env, r, pressureOf, rig) {
-        const perTile = r.tiles.map(tile => rates(env, tile.h, pressureOf(tile.x, tile.y), rig));
+    function retrieveRates(env, r, pressureOf, rig, tileRates) {
+        const perTile = r.tiles.map(tile => tileRates ? tileRates(tile) : rates(env, tile.h, pressureOf(tile.x, tile.y), rig));
         const weight = r.tiles.reduce((sum, tile) => sum + tile.w, 0);
         const byId = {};
         perTile.forEach((list, i) => {

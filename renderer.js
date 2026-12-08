@@ -136,9 +136,15 @@ Game.Renderer = (function() {
         }
     }
 
-    function renderEntityImage(desc, x, y) {
+    // Whether entity `desc`'s sprite has loaded and can be drawn.
+    function entityImageReady(desc) {
         const image = desc.sprite ? tileImages[desc.sprite] : null;
-        if (!image || !image.complete || image.naturalWidth === 0) return false;
+        return !!image && image.complete && image.naturalWidth > 0;
+    }
+
+    function renderEntityImage(desc, x, y) {
+        if (!entityImageReady(desc)) return false;
+        const image = tileImages[desc.sprite];
 
         ctx.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
         return true;
@@ -198,6 +204,8 @@ Game.Renderer = (function() {
             loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             loadTileImage('fishing_pole', 'assets/sprites/items/fishing_pole.png');
+            loadTileImage('angler', 'assets/sprites/npcs/angler.png');
+            loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             
             return true;
         },
@@ -493,8 +501,11 @@ Game.Renderer = (function() {
             const screenY = pos.y * Game.config.TILE_SIZE + offset.y;
             const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
 
-            if (desc.glyph === '@') {
-                ctx.fillStyle = 'rgb(0, 70, 32)';
+            // A plate under the player, and under anyone else drawn as a glyph
+            // who has one (Old Gus, until his sprite loads), so they stand out from the ground.
+            const plate = eid === Game.world.playerEid ? 'rgb(0, 70, 32)' : !entityImageReady(desc) && desc.plate;
+            if (plate) {
+                ctx.fillStyle = plate;
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
             }
             
@@ -508,7 +519,7 @@ Game.Renderer = (function() {
             }
             
             // Health bar for damaged non-player entities
-            if (hp && hp.hp < hp.maxHp && desc.glyph !== '@') {
+            if (hp && hp.hp < hp.maxHp && eid !== Game.world.playerEid) {
                 Game.VisualEffects.HealthBars.renderEntityHealthBar(ctx, screenX, screenY, hp, {
                     animated: true,
                     offsetY: -6

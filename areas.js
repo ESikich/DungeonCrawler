@@ -88,7 +88,9 @@
          * (lake or ocean) in direction (wdx, wdy). Returns true if the player went.
          */
         enterShore(wdx, wdy, waterTile) {
-            return Game.Chunks.enterShore(wdx, wdy, waterTile);
+            if (!Game.Chunks.enterShore(wdx, wdy, waterTile)) return false;
+            Game.Angler.arrive();   // Old Gus fishes every shore
+            return true;
         },
 
         /**
@@ -143,6 +145,15 @@
             if (t.kind === 'dungeonEntrance' && this.outdoors()) Game.Dungeons.enter();
             if (t.kind === 'downStairs') Game.Dungeons.descend();
             if (t.kind === 'dungeonExit') Game.Dungeons.climb({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
+        },
+
+        /**
+         * At a shore: the area being fished, the key of the overworld screen
+         * it's on. Every shore on that screen shares it, out in the open or in
+         * the forests inside it, however deep. Null anywhere else.
+         */
+        fishingArea() {
+            return Game.Chunks.shoreArea();
         },
 
         /** Key of the place the player is in (see Game.Places). */

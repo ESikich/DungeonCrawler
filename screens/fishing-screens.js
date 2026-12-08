@@ -1,7 +1,7 @@
 /** =========================
  *  Fishing screens: aiming a cast, the cast playing out, the catch, the
- *  stringer and cleaning, the tackle box and gathering bait, and the catch
- *  log. See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
+ *  stringer and cleaning, the tackle box and gathering bait, the catch
+ *  log, and Old Gus at the shore (Game.Angler). See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
  *  Each screen holds what it's showing (the tile aimed at, the cast out, the
  *  fish landed, the cleaning or gathering under way), passes it to the
  *  fishing functions, and opens the next screen from what they return.
@@ -316,6 +316,141 @@
         render(context) {
             bind(context);
             renderFishLogOverlay(Game.state);
+        }
+    });
+
+    // --- Old Gus, the angler at the shore (Game.Angler): his tips, his shop, and selling him fish ---
+
+    // Walking into him (see Game.Turn).
+    Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
+
+    const ANGLER_MENU = [
+        {id: 'tip', name: 'Any tips?'},
+        {id: 'buy', name: 'What are you selling?'},
+        {id: 'sell', name: 'Want to buy some fish?'},
+        {id: 'bye', name: 'See you around.'}
+    ];
+
+    Screens.define('angler', {
+        // mode: 'intro' (the first time you meet: page of Game.Angler.intro's
+        // pages, the last of which he says over the menu), 'menu', 'buy' or
+        // 'sell'; sel: the row picked; say: what he's
+        // saying; tips: his four things for this talk (worked out the first
+        // time you ask, so they're about the moment you asked; the last sends
+        // you back to fishing), and the next one.
+        create() {
+            this.sel = 0;
+            this.tips = null;
+            this.tipAt = 0;
+            this.pages = Game.Angler.intro();
+            if (this.pages) {
+                this.mode = 'intro';
+                this.page = 0;
+                this.say = this.pages[0];
+            } else {
+                this.mode = 'menu';
+                this.say = Game.Angler.greeting();
+            }
+        },
+
+        /** On through his introduction; its last page is said over the menu. */
+        nextPage() {
+            this.page++;
+            this.say = this.pages[this.page];
+            if (this.page >= this.pages.length - 1) this.mode = 'menu';
+        },
+
+        /** Walk away: he says goodbye (in the messages, as the talk closes). */
+        leave() {
+            addMessage(Game.Angler.NAME + ': "' + Game.Angler.farewell() + '"');
+            Screens.close(this);
+        },
+
+        rows() {
+            if (this.mode === 'intro') return [];
+            if (this.mode === 'buy') return Game.Angler.stock();
+            if (this.mode === 'sell') {
+                const fish = Game.Angler.sellable();
+                const all = fish.reduce((sum, f) => sum + f.value, 0);
+                return fish.map(f => ({id: 'one', index: f.index, name: f.name, price: f.value, ok: true}))
+                    .concat(fish.length > 1 ? [{id: 'all', name: 'All of it', price: all, ok: true}] : []);
+            }
+            return ANGLER_MENU;
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            if (this.mode === 'intro') {
+                if (Keys.isConfirm(key, e) || key === 'ArrowRight') this.nextPage();
+                else if (key === 'Escape') { this.page = this.pages.length - 2; this.nextPage(); }   // skip to the end
+                return;
+            }
+            const rows = this.rows();
+            const step = Keys.direction(key);
+            if (key === 'Escape') this.back();
+            else if (step && step[1] !== 0 && rows.length) this.sel = (this.sel + step[1] + rows.length) % rows.length;
+            else if (Keys.isConfirm(key, e)) this.pick(rows[this.sel]);
+            else if (this.mode === 'menu' && key >= '1' && key <= String(ANGLER_MENU.length)) {
+                this.sel = Number(key) - 1;
+                this.pick(ANGLER_MENU[this.sel]);
+            }
+        },
+
+        back() {
+            if (this.mode === 'menu') { this.leave(); return; }
+            this.sel = ANGLER_MENU.findIndex(m => m.id === this.mode);
+            this.mode = 'menu';
+            this.say = 'Anything else?';
+        },
+
+        pick(row) {
+            const A = Game.Angler;
+            if (this.mode === 'menu') {
+                if (!row) return;
+                if (row.id === 'tip') this.nextTip();
+                else if (row.id === 'bye') this.leave();
+                else if (row.id === 'buy') {
+                    this.mode = 'buy';
+                    this.sel = 0;
+                    this.say = 'Have a look. Gold only, no credit.';
+                } else if (row.id === 'sell') {
+                    if (!A.sellable().length) {
+                        this.say = "You've got no fish on you. Clean what you catch and bring me the fillets.";
+                        return;
+                    }
+                    this.mode = 'sell';
+                    this.sel = 0;
+                    this.say = "Let's see what you've got.";
+                }
+                return;
+            }
+            if (!row) return;
+            if (this.mode === 'buy') {
+                this.say = A.buy(row.id).say;
+                return;
+            }
+            // Selling: one stack, or all of them (from the last, so the indexes hold).
+            if (row.id === 'all') {
+                let gold = 0;
+                for (const f of A.sellable().reverse()) gold += A.sell(f.index).gold || 0;
+                this.say = 'That\'s a fine mess of fish. ' + gold + ' gold, and worth every one.';
+            } else {
+                this.say = A.sell(row.index).say;
+            }
+            const left = this.rows().length;
+            if (!left) { this.mode = 'menu'; this.sel = 2; }
+            else this.sel = Math.min(this.sel, left - 1);
+        },
+
+        nextTip() {
+            if (!this.tips) this.tips = Game.Angler.tips();
+            // The last of them (back to fishing) he keeps saying.
+            this.say = this.tips[Math.min(this.tipAt++, this.tips.length - 1)];
+        },
+
+        render(context) {
+            bind(context);
+            renderAnglerOverlay(this, this.rows());
         }
     });
 
@@ -993,6 +1128,112 @@
             ctx.fillText(text, lx + 15, y + barH + 47);
             lx += 15 + ctx.measureText(text).width + 22;
         }
+        ctx.restore();
+    }
+    // Talking to Old Gus: his portrait, who he is and your gold, what he's
+    // saying, then the menu, his stock or your fish.
+    function renderAnglerOverlay(screen, rows) {
+        const A = Game.Angler;
+        const panelWidth = 680;
+        const rowH = 26;
+        // His portrait in a frame at the top left; his name, your gold and what he says beside it.
+        const P = 128, pad = 20;
+        const textX = panelX0 => panelX0 + pad + P + 20;
+        const textW = panelWidth - (pad + P + 20) - 24;
+        ctx.save();
+        ctx.font = '17px monospace';
+        const speech = Game.Draw.wrapLines(ctx, '"' + screen.say + '"', textW);
+        const sel = rows[screen.sel];
+        const descLines = screen.mode === 'buy' && sel && sel.desc ? 1 : 0;
+        const header = Math.max(pad + P, 92 + speech.length * 22);
+        const panelHeight = header + 28 + rows.length * rowH + descLines * 26 + 56;
+        const panelX = Math.round((canvas.width - panelWidth) / 2);
+        const panelY = Math.max(8, Math.round((canvas.height - panelHeight) / 2));
+        Game.Draw.dim(ctx, 0.55);
+        Game.Draw.panel(ctx, panelX, panelY, panelWidth, panelHeight, 'rgba(30,24,16,0.97)', '#c96');
+        ctx.textBaseline = 'middle';
+        const px = panelX + pad, py = panelY + pad;
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(px, py, P, P);
+        const portrait = Game.Draw.sprite(A.LOOK.portrait);
+        if (portrait) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(portrait, px, py, P, P);
+        } else {
+            ctx.textAlign = 'center';
+            ctx.font = '64px monospace';
+            ctx.fillStyle = A.LOOK.color;
+            ctx.fillText(A.LOOK.glyph, px + P / 2, py + P / 2);
+        }
+        ctx.strokeStyle = '#c96';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px, py, P, P);
+        const tx = textX(panelX);
+        ctx.textAlign = 'left';
+        ctx.font = '26px monospace';
+        ctx.fillStyle = 'yellow';
+        ctx.fillText(A.NAME, tx, panelY + 38);
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#b98';
+        ctx.fillText('the angler', tx + 2, panelY + 62);
+        ctx.textAlign = 'right';
+        ctx.font = '16px monospace';
+        ctx.fillStyle = '#fc0';
+        ctx.fillText('Gold: ' + (Game.state.playerGold || 0), panelX + panelWidth - 24, panelY + 38);
+        ctx.textAlign = 'left';
+        ctx.font = '17px monospace';
+        ctx.fillStyle = '#f0e6d0';
+        let y = panelY + 98;
+        for (const line of speech) {
+            ctx.fillText(line, tx, y);
+            y += 22;
+        }
+        y = panelY + header + 28;
+        // The choices.
+        rows.forEach((r, i) => {
+            if (i === screen.sel) {
+                ctx.fillStyle = 'rgba(220,160,90,0.18)';
+                ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
+                ctx.fillStyle = '#fc9';
+                ctx.font = '16px monospace';
+                ctx.textAlign = 'left';
+                ctx.fillText('>', panelX + 26, y);
+            }
+            const ok = r.ok !== false;
+            ctx.textAlign = 'left';
+            ctx.font = '16px monospace';
+            ctx.fillStyle = ok ? '#eee6d8' : '#887';
+            ctx.fillText((screen.mode === 'menu' ? (i + 1) + '. ' : '') + r.name, panelX + 44, y);
+            if (screen.mode === 'buy') {
+                ctx.font = '14px monospace';
+                ctx.fillStyle = '#9a8';
+                ctx.fillText('have ' + r.have, panelX + 300, y);
+                if (!ok) {
+                    ctx.fillStyle = '#c96';
+                    ctx.fillText(r.why, panelX + 390, y);
+                }
+            }
+            if (r.price !== undefined) {
+                ctx.textAlign = 'right';
+                ctx.font = '16px monospace';
+                ctx.fillStyle = ok ? '#fc0' : '#865';
+                ctx.fillText((screen.mode === 'sell' ? '+' : '') + r.price + 'g', panelX + panelWidth - 30, y);
+            }
+            y += rowH;
+        });
+        if (descLines) {
+            ctx.textAlign = 'left';
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#cdb';
+            ctx.fillText(sel.desc, panelX + 32, y + 6);
+        }
+        ctx.textAlign = 'center';
+        ctx.font = '14px monospace';
+        ctx.fillStyle = '#a98';
+        const keys = screen.mode === 'intro' ? 'Enter: go on (' + (screen.page + 1) + '/' + (screen.pages.length - 1) + ')   Esc: skip'
+            : screen.mode === 'menu' ? 'Up/Down pick   Enter: say it   Esc: leave'
+            : screen.mode === 'buy' ? 'Up/Down pick   Enter: buy   Esc: back' : 'Up/Down pick   Enter: sell   Esc: back';
+        ctx.fillText(keys, canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
     }
 })();

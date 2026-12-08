@@ -45,7 +45,8 @@ const Game = {
             tackle: Game.Tackle.fresh(), // the tackle box: rig on the line, live bait and lures (see Game.Tackle)
             fishLog: {},            // fish caught: by species, {caught, bestLb, bestInches, firstDay}
             fishingPressure: {},    // how hard each spot of each shore has been fished lately (see Game.Fishing)
-            fishKept: null          // what's been kept today, for the daily limits (see Game.FishingRules)
+            fishKept: null,         // what's been kept today, for the daily limits (see Game.FishingRules)
+            angler: Game.Angler.fresh() // Old Gus at the shore: met yet, and where his tips left off (see Game.Angler)
         };
     },
 
@@ -96,7 +97,7 @@ const Game = {
     //   combat.damage, player.healed, player.death, player.levelUp,
     //   progression.xpAwarded, item.permanentBoostApplied, item.bombUsed,
     //   item.goldPickedUp, item.pickedUp, item.notice, player.sleepStarted,
-    //   fishing.aimStarted, tackle.opened, world.slid, world.descendStart,
+    //   fishing.aimStarted, tackle.opened, npc.talked, world.slid, world.descendStart,
     //   world.descended, game.resetStart
     Events: {
         listeners: {},

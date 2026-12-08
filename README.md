@@ -44,6 +44,14 @@ Tiredness (`tiredness.js`) runs from 0 (rested) to 100 and builds with game time
 
 Sleep takes it off per hour: 15 camping at night, 10 napping, 8 sheltering from a storm or collapsed. Extra sleep isn't banked; a short night leaves you partly tired. A mild first day exploring ends just sleepy at sunset.
 
+## Old Gus
+
+An old angler (`angler.js`) stands on the beach a few steps from where you come down to the water. He fishes one area at a time: an overworld screen, at any shore on it, out in the open or in any forest inside it. He's in the first area you fish and waits there until you talk to him. The first talk is his introduction: a few pages on casting and setting the hook, where and when fish bite, the tackle box and bait, and keeping, cleaning and selling your catch. He stays in that area the rest of the day. After that he's out fishing one day in three, rolled the first time you go down to the water that day, and then he's in the first area you fish, all day, and nowhere else. Walk into him to talk:
+
+- **Any tips?** Four things per talk. First the best cast in reach right now, from the same odds the fish follow: the rig, the spot and what's biting there (and whether the rig you have on is any good). Then the water temperature and the two things that matter most now among wind, barometer, light and rain. Then one more thing: something he hasn't told you lately (a seasonal run, a fish you've never caught that lives here, a closed season, a spot you've fished out, bait running low), or else the next of his years of wisdom. Ask a fourth time and he sends you back to fishing. Talk to him again and he says the same four things until the time of day (night, dawn, morning, afternoon, dusk) or the weather (sky, rain, snow or storm, wind, barometer, ice) changes; then he has a new third thing too.
+- **What are you selling?** Live bait by the half dozen (no leeches while the water is under 50 °F), lures, his spare tackle box if you have none, and a thermos of coffee (−25 tiredness).
+- **Want to buy some fish?** He pays what your fillets are worth, one stack at a time or all at once.
+
 Forests get thicker as you go down: each level, a step takes twice as long as the chunk's scale alone would give (`Game.Areas.FOREST_THICKNESS`), so crossing a level-1 chunk takes as long as two overworld steps. The real-time clock isn't affected.
 
 ## Validate

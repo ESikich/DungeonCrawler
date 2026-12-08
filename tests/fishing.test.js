@@ -403,10 +403,14 @@ function testFishing() {
             const before2 = Game.Clock.totalMinutes();
             const miss = F.cast(water.x, water.y, seq([1e-12]));
             out.miss = {bite: miss.bite, waited: Game.Clock.totalMinutes() - before2};
-            // Fishing a spot hard slows it down.
-            const o1 = F.odds(water.x, water.y).perHour;
+            // Fishing a spot hard slows it down: it bites slower than the same
+            // spot unfished, at the same moment. (Not slower than before the
+            // casts: the clock runs while fishing, and the hour or the weather
+            // turning can speed the bite up more than the pressure slows it.)
             for (let i = 0; i < 10; i++) F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.99]));
-            out.pressured = F.odds(water.x, water.y).perHour < o1 * 0.7;
+            const pressEnv = F.environment();
+            const unfished = F.rates(pressEnv, F.habitatAt(Game.world.grid, water.x, water.y), 0).reduce((sum, s) => sum + s.rate, 0);
+            out.pressured = F.odds(water.x, water.y, pressEnv).perHour < unfished * 0.7;
             // ...but only around that spot: a few tiles off, the fish are fresh.
             out.pressureNear = F.pressureHere(Game.Weather.now(), water.x, water.y + 1) > 0;
             out.pressureFar = F.pressureHere(Game.Weather.now(), water.x, water.y + 3);
