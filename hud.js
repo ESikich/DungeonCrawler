@@ -226,11 +226,7 @@ Game.HUD = (function() {
             ctx.font = '18px "Share Tech Mono", monospace';
             ctx.fillStyle = '#ddd';
 
-            if (!messages || messages.length === 0) {
-                ctx.fillStyle = COLORS.textDim;
-                ctx.fillText('No recent updates', x, y + 32);
-                return;
-            }
+            if (!messages || messages.length === 0) return;
 
             // Long messages wrap. The newest gets room first; older ones fill
             // what's left above it, and drop out when there isn't any.
