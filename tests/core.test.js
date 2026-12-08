@@ -47,7 +47,7 @@ function testStateResetsToFresh() {
             fishLog: {walleye: {caught: 1}}, stringer: {fish: [1], row: 0}, smokeStray: true});
         Game.state.tackle.bait.worm = 0;
         Game.Controller.initGame();
-        Game.Screens.open('inventory');
+        Game.Screens.open('menu');
         Game.Controller.initGame();
         const afterInit = JSON.parse(JSON.stringify(Game.state));
         const screensAfterInit = Game.Screens.list().join(',');
@@ -110,7 +110,10 @@ function testScreenStack() {
             key('Escape'); out.paused = S.name();
             key('w'); out.pauseIgnoresMoves = S.name();
             key('Escape'); out.resumed = S.name();
-            key('l'); out.log = S.name(); key('l');
+            // The catch log only while fishing: not on land, but from aiming a cast.
+            key('l'); out.logOnLand = S.name();
+            S.open('cast', {target: {x: 0, y: 0}});
+            key('l'); out.log = S.name(); key('l'); S.close();
             out.baseStays = S.close() === false && S.is('game');
 
             // The clock runs with the game on top, and stops under a menu.
@@ -119,7 +122,7 @@ function testScreenStack() {
             const t0 = Game.Clock.totalMinutes();
             for (let i = 0; i < 8; i++) S.update(0.25, Date.now());   // a game minute a second, outdoors by day
             out.gameTicks = Game.Clock.totalMinutes() > t0;
-            S.open('inventory');
+            S.open('menu');
             const t1 = Game.Clock.totalMinutes();
             for (let i = 0; i < 8; i++) S.update(0.25, Date.now());
             out.menuHolds = Game.Clock.totalMinutes() === t1;
@@ -152,7 +155,7 @@ function testScreenStack() {
 
             // Dying opens game over on top of whatever was open.
             Game.Controller.initGame();
-            S.open('inventory');
+            S.open('menu');
             const hp = Game.ECS.getComponent(Game.world.playerEid, 'health');
             const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 0, 0);
             hp.hp = 1;
@@ -167,15 +170,15 @@ function testScreenStack() {
     `);
 
     assert(result.base === 'game', 'a new game should start with only the game screen');
-    assert(result.inventory === 'inventory' && result.closedInventory === 'game', 'I should open the inventory and Esc close it');
-    assert(result.paused === 'pause' && result.pauseIgnoresMoves === 'pause' && result.resumed === 'game', 'Esc should pause and resume: ' + JSON.stringify(result));
-    assert(result.log === 'log', 'L should open the catch log');
+    assert(result.inventory === 'menu' && result.closedInventory === 'game', 'I should open the menu and Esc close it');
+    assert(result.paused === 'menu' && result.pauseIgnoresMoves === 'menu' && result.resumed === 'game', 'Esc should open the menu and close it: ' + JSON.stringify(result));
+    assert(result.logOnLand === 'game' && result.log === 'log', 'L should open the catch log only while fishing: ' + JSON.stringify(result));
     assert(result.baseStays, 'closing should never remove the base scene');
     assert(result.gameTicks && result.menuHolds, 'the clock should run in the game and stop under a menu: ' + JSON.stringify(result));
     assert(result.drawn === 'tBase,tPanel2,tOver', 'drawing should be the base, the top panel, then what shows over it (got ' + result.drawn + ')');
     assert(result.back === 'tPanel2' && result.shown === 'tBase,tPanel,tPanel2' && result.refused, 'back, show() and refusals: ' + JSON.stringify(result));
     assert(result.sleepHoldsKeys === 'sleep' && result.wokeBack === 'game', 'sleep should hold keys and close itself when over: ' + JSON.stringify(result));
-    assert(!result.died || (result.gameOver === 'game,inventory,gameOver' && result.gameOverHeld === 'gameOver'), 'dying should open game over on top: ' + JSON.stringify(result));
+    assert(!result.died || (result.gameOver === 'game,menu,gameOver' && result.gameOverHeld === 'gameOver'), 'dying should open game over on top: ' + JSON.stringify(result));
 }
 
 function testModulesKeepTheirNames() {

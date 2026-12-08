@@ -1,11 +1,10 @@
 /** =========================
  *  The game's screens: start, the game itself, and the menus over it
- *  (inventory, map, notices, sleep, pause, game over). See Game.Screens.
+ *  (map, notices, sleep, game over; the menu is screens/menu-screen.js). See Game.Screens.
  *  ========================= */
 
 (function() {
     'use strict';
-    const {clamp} = Game.Util;
     const {add: addMessage} = Game.MessageSystem;
 
     const Keys = Game.Keys;
@@ -98,11 +97,11 @@
                 return;
             }
             pendingStep = null;
-            if (Keys.is(key, 'i')) Screens.open('inventory');
+            // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
+            if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
-            else if (Keys.is(key, 'l')) Screens.open('log');
+            else if (Keys.is(key, 'l') && Game.Areas.where() === 'shore') Screens.open('log');
             else if (Keys.is(key, 'r')) controller.resetGame();
-            else if (key === 'Escape') Screens.open('pause');
             else return;
             e.preventDefault();
         },
@@ -122,81 +121,6 @@
             t = P.lap('render.hud', t);
             if (Game.VisualEffects) Game.VisualEffects.render(ctx);
             P.end('render.vfx', t);
-        }
-    });
-
-    // --- Inventory ---
-
-    Screens.define('inventory', {
-        // sel: the selected row; notice: why the selected item couldn't be used, {text, index}
-        create() {
-            this.sel = 0;
-            this.notice = null;
-        },
-
-        items() {
-            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-            return inv ? inv.items : [];
-        },
-
-        input(key, e) {
-            e.preventDefault();
-            const n = this.items().length;
-            if (Keys.is(key, 'i') || key === 'Escape') {
-                Screens.close(this);
-                return;
-            }
-            if (n === 0) {
-                if (Keys.isConfirm(key, e)) Screens.close(this);
-                return;
-            }
-            const step = Keys.direction(key);
-            if (step && step[1] !== 0) this.select(step[1]);
-            else if (Keys.isConfirm(key, e)) this.use();
-            else if (Keys.is(key, 'd')) this.drop();
-            else if (key >= '1' && key <= '9') {
-                const index = key.charCodeAt(0) - '1'.charCodeAt(0);
-                if (index < n) {
-                    this.sel = index;
-                    this.use();
-                }
-            }
-        },
-
-        /** Move the selection up (-1) or down (1). */
-        select(direction) {
-            const n = this.items().length;
-            if (n === 0) return;
-            this.notice = null;
-            this.sel = (this.sel + direction + n) % n;
-        },
-
-        /** Use the selected item: then back to the game, unless it opened something else (casting, a notice, sleep). */
-        use() {
-            const messages = Game.world.messages;
-            const lastBefore = messages[messages.length - 1];
-            this.notice = null;
-            if (Game.Items.useInventoryItem(this.sel)) {
-                Screens.close(this);
-                Game.Turn.process();
-            } else {
-                // It couldn't be used: show why under the item (the message
-                // is in the HUD updates as well).
-                const newest = messages[messages.length - 1];
-                if (newest && newest !== lastBefore) this.notice = {text: newest.text, index: this.sel};
-            }
-        },
-
-        drop() {
-            if (Game.Items.dropInventoryItem(this.sel)) {
-                Screens.close(this);
-                Game.Turn.process();
-            }
-        },
-
-        render(context) {
-            bind(context);
-            renderInventoryOverlay(this, Game.world.playerEid);
         }
     });
 
@@ -394,7 +318,7 @@
         ctx.lineWidth = 2;
         ctx.strokeRect(origin.x + spot.x * T + 1, origin.y + spot.y * T + 1, T - 2, T - 2);
         const lines = [why || 'Build the fire here?', 'Arrows: pick a spot   Enter: build   Esc: cancel'];
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
@@ -449,21 +373,6 @@
         }
     });
 
-    // --- Pause menu ---
-
-    Screens.define('pause', {
-        showsBelow: true,
-        input(key, e) {
-            e.preventDefault();
-            if (key === 'Escape') Screens.close(this);
-            else if (Keys.is(key, 'r')) Game.Controller.resetGame();
-        },
-        render(context) {
-            bind(context);
-            renderMenuOverlay(Game.state, Game.world.playerEid);
-        }
-    });
-
     // --- Game over ---
 
     Game.Events.on('player.death', () => Screens.open('gameOver'));
@@ -483,18 +392,18 @@
     // --- Drawing ---
 
     function renderStartScreen() {
-        ctx.font = '48px monospace';
+        ctx.font = Game.font(48);
         ctx.fillStyle = 'white';
         ctx.textAlign = 'center';
         ctx.fillText('DUNGEON DURGON', canvas.width / 2, canvas.height / 2 - 50);
         
-        ctx.font = '24px monospace';
+        ctx.font = Game.font(24);
         ctx.fillStyle = 'lime';
         ctx.fillText('Press SPACE to start', canvas.width / 2, canvas.height / 2 + 20);
         
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
-        ctx.fillText('WASD: Move | I: Inventory | R: Restart', canvas.width / 2, canvas.height / 2 + 60);
+        ctx.fillText('WASD: Move | Esc: Menu | M: Map', canvas.width / 2, canvas.height / 2 + 60);
         
         ctx.textAlign = 'left';
     }
@@ -505,7 +414,7 @@
         const text = Game.Camp.campHint(playerEid);
         if (!text) return;
         ctx.save();
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const icon = Game.Draw.sprite('bedroll');
@@ -528,101 +437,6 @@
         ctx.restore();
     }
 
-    function renderInventoryOverlay(screen, playerEid) {
-        const inventory = Game.ECS.getComponent(playerEid, 'inventory');
-        
-        // Background overlay
-        ctx.fillStyle = 'rgba(0,0,0,0.8)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        
-        // Inventory panel
-        const panelWidth = 620;
-        const panelHeight = 590;
-        const panelX = (canvas.width - panelWidth) / 2;
-        const panelY = (canvas.height - panelHeight) / 2;
-        
-        // Panel background
-        ctx.fillStyle = 'rgba(20,20,40,0.95)';
-        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
-        ctx.strokeStyle = '#88f';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
-        
-        // Title
-        ctx.fillStyle = '#fff';
-        ctx.font = '30px monospace';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        const itemCount = inventory ? inventory.items.length : 0;
-        const capacity = inventory ? inventory.capacity : 0;
-        ctx.fillText(`Inventory (${itemCount}/${capacity})`, panelX + 22, panelY + 18);
-        
-        // Render items
-        if (!inventory || inventory.items.length === 0) {
-            ctx.fillStyle = '#bbb';
-            ctx.font = '24px monospace';
-            ctx.fillText('(empty)', panelX + 22, panelY + 86);
-        } else {
-            ctx.font = '20px monospace';
-            ctx.textBaseline = 'alphabetic';
-            
-            const rowHeight = 28;
-            const selectedIndex = clamp(screen.sel, 0, inventory.items.length - 1);
-            const itemsToShow = Math.min(inventory.items.length, 12);
-            
-            for (let i = 0; i < itemsToShow; i++) {
-                const itemY = panelY + 88 + i * rowHeight;
-                
-                // Selection highlight
-                if (i === selectedIndex) {
-                    ctx.fillStyle = 'rgba(60,60,120,0.85)';
-                    ctx.fillRect(panelX + 16, itemY - 20, panelWidth - 32, rowHeight);
-                }
-                
-                // Item text
-                const item = inventory.items[i];
-                const rarityColor = Game.Draw.rarityColor(item.rarity);
-                ctx.fillStyle = rarityColor;
-                ctx.fillText(`${(i + 1)}. ${item.name || 'Item'}${item.worn ? ' (worn)' : ''}`, panelX + 24, itemY);
-            }
-            
-            // Why the selected item couldn't be used just now, where the
-            // player is looking (it's in the HUD updates too).
-            const notice = screen.notice;
-            if (notice && notice.index === selectedIndex) {
-                ctx.font = '17px monospace';
-                ctx.textBaseline = 'top';
-                const lines = Game.Draw.wrapLines(ctx, notice.text, panelWidth - 68).slice(0, 3);
-                const boxY = panelY + 414;
-                const boxH = 16 + lines.length * 21;
-                ctx.fillStyle = 'rgba(90,60,10,0.9)';
-                ctx.fillRect(panelX + 16, boxY, panelWidth - 32, boxH);
-                ctx.strokeStyle = '#fc6';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(panelX + 16, boxY, panelWidth - 32, boxH);
-                ctx.fillStyle = '#ffe9b0';
-                lines.forEach((line, i) => ctx.fillText(line, panelX + 30, boxY + 9 + i * 21));
-            }
-
-            // Description at the very bottom - just above instructions
-            const selectedItem = inventory.items[selectedIndex];
-            if (selectedItem) {
-                ctx.font = '16px monospace';
-                ctx.fillStyle = '#9cf';
-                ctx.textBaseline = 'top';
-                const lines = Game.Draw.wrapLines(ctx, selectedItem.desc || 'No description.', panelWidth - 44);
-                if (lines.length > 2) lines.splice(2, lines.length, lines[1] + '...');
-                lines.forEach((line, i) => ctx.fillText(line, panelX + 22, panelY + panelHeight - 82 + i * 20));
-            }
-        }
-        
-        // Instructions at very bottom
-        ctx.font = '16px monospace';
-        ctx.fillStyle = '#ccc';
-        ctx.textBaseline = 'top';
-        ctx.fillText('Up/Down: select   Enter: use   D: drop   I/Esc: close', panelX + 22, panelY + panelHeight - 30);
-    }
-
     function renderOverworldMapOverlay(screen, world) {
         Game.Renderer.updateMapTint();
         ctx.fillStyle = 'rgba(0,0,0,0.82)';
@@ -632,12 +446,12 @@
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = '#f4f4f4';
         ctx.fillText('Overworld Map', canvas.width / 2, 24);
 
         if (entries.length === 0) {
-            ctx.font = '20px monospace';
+            ctx.font = Game.font(20);
             ctx.fillStyle = '#aaa';
             ctx.fillText('No visited chunks', canvas.width / 2, 82);
             return;
@@ -735,7 +549,7 @@
             ctx.strokeRect(chunkX - 1, chunkY - 1, chunkW + 2, chunkH + 2);
         }
 
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
         ctx.textAlign = 'center';
         ctx.fillText('Arrows/WASD: scroll   M/Esc: close', canvas.width / 2, canvas.height - 34);
@@ -771,18 +585,18 @@
         }
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = 'yellow';
         ctx.fillText(notice.title, panelX + (hasImage ? 88 : 24), panelY + 42);
 
-        ctx.font = '17px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#e8e8f0';
         for (let i = 0; i < notice.lines.length; i++) {
             ctx.fillText(notice.lines[i], panelX + 24, panelY + 92 + i * lineHeight);
         }
 
         ctx.textAlign = 'center';
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = 'lime';
         const pageText = state.pages.length > 1 ? `  (${state.page + 1}/${state.pages.length})` : '';
         ctx.fillText((last ? '[Enter] Got it' : '[Enter] Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
@@ -804,118 +618,16 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = `rgba(200,210,255,${fade})`;
         const label = {shelter: 'Waiting out the storm', nap: 'Napping', collapse: 'Out cold'}[sleep.kind] || 'Sleeping';
         ctx.fillText(label + dots.padEnd(3, ' '), canvas.width / 2, y - 12);
-        ctx.font = '18px monospace';
+        ctx.font = Game.font(20);
         ctx.fillStyle = `rgba(255,230,170,${fade})`;
         const healed = sleep.healed > 0 ? `   +${sleep.healed} HP` : '';
         ctx.fillText(Game.Clock.text() + healed, canvas.width / 2, y + 18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-    }
-
-    function renderMenuOverlay(gameState, playerEid) {
-        ctx.fillStyle = 'rgba(0,0,0,0.8)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        const panelWidth = 520;
-        const panelHeight = 530;
-        const panelX = (canvas.width - panelWidth) / 2;
-        const panelY = (canvas.height - panelHeight) / 2;
-        const health = Game.ECS.getComponent(playerEid, 'health');
-        const stats = Game.ECS.getComponent(playerEid, 'stats');
-        const progress = Game.ECS.getComponent(playerEid, 'progress');
-        const inventory = Game.ECS.getComponent(playerEid, 'inventory');
-        const effects = Game.Effects.labels(playerEid);
-        const stat = name => Game.Effects.stat(playerEid, name);
-        const area = {
-            overworld: 'Overworld',
-            forest: `Forest (L${Game.Areas.depth()})`,
-            shore: 'Shore',
-            dungeon: `Floor ${gameState.floor}`
-        }[Game.Areas.where()];
-
-        ctx.fillStyle = 'rgba(20,20,40,0.96)';
-        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
-        ctx.strokeStyle = '#88f';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.font = '38px monospace';
-        ctx.fillStyle = 'yellow';
-        ctx.fillText('MENU', canvas.width / 2, panelY + 22);
-
-        ctx.textAlign = 'left';
-        ctx.font = '18px monospace';
-        ctx.fillStyle = '#fff';
-        const leftX = panelX + 34;
-        const rightX = panelX + 286;
-        let y = panelY + 98;
-
-        ctx.fillStyle = '#ddd';
-        ctx.fillText(`Location: ${area}`, leftX, y);
-        ctx.fillText(`Health: ${health ? `${health.hp}/${Game.Effects.maxHp(playerEid)}` : '-'}`, rightX, y);
-        y += 28;
-
-        const levelText = progress ? `${progress.level} (${progress.xp}/${progress.next} XP)` : '-';
-        ctx.fillText(`Level: ${levelText}`, leftX, y);
-        if (stats) ctx.fillText(`STR: ${stat('strength')}`, rightX, y);
-        y += 28;
-
-        ctx.fillText(`Turn: ${gameState.turnCount}`, leftX, y);
-        if (stats) ctx.fillText(`AGI: ${stat('agility')}`, rightX, y);
-        y += 28;
-
-        ctx.fillText(`Date: ${Game.Clock.dateText()}`, leftX, y);
-        y += 28;
-
-        ctx.fillText(`Time: ${Game.Clock.text()}`, leftX, y);
-        Game.HUD.drawMoon(ctx, rightX + 8, y + 9, 8, Game.Clock.moonPhase(), 1);
-        ctx.fillText(Game.Clock.moonPhaseName(), rightX + 24, y);
-        y += 28;
-
-        ctx.fillText(`Gold: ${gameState.playerGold}`, leftX, y);
-        if (stats) ctx.fillText(`ACC: ${stat('accuracy')}`, rightX, y);
-        y += 28;
-
-        const itemText = inventory ? `${inventory.items.length}/${inventory.capacity}` : '-';
-        ctx.fillText(`Inventory: ${itemText}`, leftX, y);
-        if (stats) ctx.fillText(`EVA: ${stat('evasion')}`, rightX, y);
-        y += 34;
-
-        // The weather outside (even when underground: you know what you left).
-        const w = Game.Weather.conditions();
-        ctx.fillStyle = '#88f';
-        ctx.fillText(`WEATHER  ${Game.Weather.label()}`, leftX, y);
-        y += 28;
-        ctx.fillStyle = '#ddd';
-        ctx.fillText(`Temp: ${Math.round(w.temp)}°F`, leftX, y);
-        ctx.fillText(`Wind: ${Game.WeatherSim.compass(w.windDir)} ${Math.round(w.wind)} mph`, rightX, y);
-        y += 28;
-        ctx.fillText(`Dew point: ${Math.round(w.dew)}°F`, leftX, y);
-        ctx.fillText(`Humidity: ${Math.round(w.humidity)}%`, rightX, y);
-        y += 28;
-        ctx.fillText(`Clouds: ${Math.round(w.cover * 100)}%`, leftX, y);
-        ctx.fillText(`Pressure: ${Math.round(w.pressure)} hPa`, rightX, y);
-        y += 34;
-
-        ctx.fillStyle = '#88f';
-        ctx.fillText('STATUS', leftX, y);
-        y += 28;
-
-        ctx.fillStyle = effects.length ? '#8f8' : '#aaa';
-        ctx.fillText(effects.length ? effects.slice(0, 2).join(' | ') : 'Clear', leftX, y);
-
-        ctx.textAlign = 'center';
-        ctx.font = '18px monospace';
-        ctx.fillStyle = '#ccc';
-        ctx.fillText('ESC: resume    R: restart', canvas.width / 2, panelY + panelHeight - 44);
-
-        ctx.textAlign = 'left';
     }
 
     function renderGameOverOverlay(gameState) {
@@ -926,14 +638,14 @@
         let y = 50;
         
         // Title
-        ctx.font = '48px monospace';
+        ctx.font = Game.font(48);
         ctx.fillStyle = '#ff6666';
         ctx.textAlign = 'center';
         ctx.fillText('GAME OVER', centerX, y);
         y += 70;
         
         // Death info
-        ctx.font = '20px monospace';
+        ctx.font = Game.font(20);
         ctx.fillStyle = '#ffaaaa';
         ctx.fillText(`Killed by: ${Game.stats.killedBy}`, centerX, y);
         y += 25;
@@ -944,7 +656,7 @@
         renderGameOverStats(centerX, y, gameState);
         
         // Restart instruction
-        ctx.font = '24px monospace';
+        ctx.font = Game.font(24);
         ctx.fillStyle = '#88ff88';
         ctx.fillText('Press R to restart', centerX, canvas.height - 40);
         
@@ -961,14 +673,14 @@
         let y = startY;
         
         // Header
-        ctx.font = '18px monospace';
+        ctx.font = Game.font(20);
         ctx.fillStyle = 'white';
         ctx.fillText('═══ FINAL STATISTICS ═══', centerX, y);
         y += lineHeight * 1.5;
         
         // Two-column layout
         ctx.textAlign = 'left';
-        const leftX = centerX - 180;
+        const leftX = centerX - 300;
         const rightX = centerX + 40;
         
         // Left column

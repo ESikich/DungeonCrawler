@@ -1,6 +1,9 @@
 /**
- * Dev panel: weather and date controls for testing. Toggle with the
+ * Dev panel: text, weather and date controls for testing. Toggle with the
  * backquote key (`).
+ *
+ * Text: the font's weight and size, and the CRT blur (Game.Display),
+ * changed live and kept between visits.
  *
  * Date & time: pick a date, slide the time, step by hours or days, jump to a
  * season or a time of day, or fast-forward to watch the weather evolve.
@@ -50,7 +53,7 @@
     style.textContent = `
         #devPanel { position: fixed; top: 8px; right: 8px; width: 310px; max-height: calc(100vh - 16px); overflow-y: auto;
             background: rgba(8, 14, 20, 0.94); border: 1px solid #2f6; border-radius: 6px; padding: 8px 10px 10px;
-            font: 12px 'Share Tech Mono', monospace; color: #bfe; z-index: 1000; display: none; box-shadow: 0 0 12px rgba(0,255,100,0.2); }
+            font: 12px 'Azeret Mono', monospace; color: #bfe; z-index: 1000; display: none; box-shadow: 0 0 12px rgba(0,255,100,0.2); }
         #devPanel.open { display: block; }
         #devPanel h3 { margin: 10px 0 4px; font-size: 12px; color: #6f9; letter-spacing: 1px; border-bottom: 1px solid #234; }
         #devPanel h3:first-child { margin-top: 0; }
@@ -60,7 +63,7 @@
         #devPanel .row .val { width: 62px; flex: none; text-align: right; color: #fff; }
         #devPanel .row .val.live { color: #8ab; }
         #devPanel button, #devPanel select, #devPanel input[type=date] { background: #102018; color: #cfe; border: 1px solid #2a5;
-            border-radius: 3px; font: 11px 'Share Tech Mono', monospace; padding: 2px 5px; cursor: pointer; }
+            border-radius: 3px; font: 11px 'Azeret Mono', monospace; padding: 2px 5px; cursor: pointer; }
         #devPanel button:hover { background: #1a3a28; }
         #devPanel .buttons { display: flex; flex-wrap: wrap; gap: 3px; margin: 3px 0; }
         #devPanel .readout { white-space: pre; color: #9cd; line-height: 1.35; background: rgba(0,0,0,0.3); padding: 4px 6px; border-radius: 3px; }
@@ -89,6 +92,35 @@
         return b;
     }
     function heading(text) { panel.appendChild(el('h3', {text})); }
+
+    // ---------- Text (Game.Display) ----------
+    heading('TEXT');
+    const D = Game.Display;
+    // A slider for each of the other settings: name, label, min, max, step, format.
+    const textFields = [
+        ['weight', 'Weight', 300, 900, 100, v => String(v)],
+        ['scale', 'Size', 0.8, 1.5, 0.05, v => Math.round(v * 100) + '%'],
+        ['blur', 'CRT blur', 0, 1.5, 0.05, v => v.toFixed(2) + ' px']
+    ];
+    const textControls = textFields.map(([key, label, min, max, stepSize, format]) => {
+        const slider = el('input', {type: 'range', min, max, step: stepSize});
+        const val = el('span', {class: 'val'});
+        slider.addEventListener('input', () => D.set(key, Number(slider.value)));
+        slider.addEventListener('change', () => slider.blur());
+        panel.appendChild(el('div', {class: 'row'}, [el('label', {class: 'name', text: label}), slider, val]));
+        return {key, slider, val, format};
+    });
+    panel.appendChild(el('div', {class: 'buttons'}, [
+        button('Default text', () => D.reset(), 'Weight 600, 100%, blur 1'),
+        button('Open menu', () => { if (Game.Screens.is('game')) Game.Screens.open('menu'); }, 'To see lots of text at once')
+    ]));
+    panel.appendChild(el('div', {class: 'hint', text: 'Sizes over 100% can crowd some screens.'}));
+    function refreshText() {
+        for (const c of textControls) {
+            if (document.activeElement !== c.slider) c.slider.value = D.settings[c.key];
+            c.val.textContent = c.format(Number(D.settings[c.key]));
+        }
+    }
 
     // ---------- Date & time ----------
     heading('DATE & TIME');
@@ -243,7 +275,9 @@
     }
 
     function refresh() {
-        if (!panel.classList.contains('open') || !W()) return;
+        if (!panel.classList.contains('open')) return;
+        refreshText();
+        if (!W()) return;
         const day = Game.Clock.day();
         if (document.activeElement !== dateInput) dateInput.value = dateValue(day);
         dateLabel.textContent = `day ${day} · ${Game.Clock.dateText()}`;

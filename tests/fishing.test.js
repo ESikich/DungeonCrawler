@@ -364,7 +364,7 @@ function testFishing() {
             Game.Weather.force = 0;
             Game.Items.useInventoryItem(0);                 // down to the shore
             Game.Screens.reset('game');
-            Game.Screens.open('inventory').use();           // the pole again: aim
+            Game.Screens.open('menu').use();                // the pole again: aim
             out.mode = Game.Screens.name();
             const aim = Game.Screens.find('cast') && Game.Screens.find('cast').target;
             out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);

@@ -10,7 +10,8 @@ const mimeTypes = {
     '.html': 'text/html',
     '.js': 'text/javascript',
     '.json': 'application/json',
-    '.png': 'image/png'
+    '.png': 'image/png',
+    '.ttf': 'font/ttf'
 };
 
 function send(res, status, body, type = 'text/plain') {

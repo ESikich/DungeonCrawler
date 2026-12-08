@@ -317,11 +317,11 @@ function testBedroll() {
             const dayUse = Game.Items.useInventoryItem(index);
             const dayTime = Game.state.timeMinutes;
             // From the inventory screen: it stays open and shows why.
-            const invScreen = Game.Screens.open('inventory');
-            invScreen.sel = index;
+            const invScreen = Game.Screens.open('menu');
+            invScreen.selectIndex(index);
             invScreen.use();
             const invFail = {mode: Game.Screens.name(), notice: invScreen.notice};
-            invScreen.select(1);
+            invScreen.move(1, 0);
             invFail.clearedOnMove = invScreen.notice === null;
             Game.Screens.reset('game');
 
@@ -451,7 +451,7 @@ function testBedroll() {
     assert(!result.storm.rockOnly, 'storm shelter should need a tree, not a rock');
     assert(result.rockCamp, 'at night, water and a rock should make a camp site');
     assert(!result.dayUse && result.dayTime === 12 * 60, 'the bedroll should not work during the day');
-    assert(result.invFail.mode === 'inventory' && result.invFail.notice && /daytime/.test(result.invFail.notice.text),
+    assert(result.invFail.mode === 'menu' && result.invFail.notice && /daytime/.test(result.invFail.notice.text),
         'a failed use should keep the inventory open and show why in it');
     assert(result.invFail.clearedOnMove, 'moving the selection should clear the inventory message');
     assert(!result.noCampUse && !result.treeOnlyUse && result.noSleepYet,

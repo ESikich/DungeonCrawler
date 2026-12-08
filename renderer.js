@@ -22,7 +22,7 @@ Game.Renderer = (function() {
     
     // Private helper functions
     function renderGlyph(glyph, x, y, color) {
-        ctx.font = `${Game.config.TILE_SIZE - 4}px monospace`;
+        ctx.font = Game.font(Game.config.TILE_SIZE - 4);
         ctx.fillStyle = color;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -221,6 +221,8 @@ Game.Renderer = (function() {
         init(canvasId) {
             canvas = document.getElementById(canvasId);
             ctx = canvas.getContext('2d');
+            // No ligatures: Azeret Mono would join 'fi' into one glyph, which reads as 'fı'.
+            ctx.textRendering = 'optimizeSpeed';
             
             if (!canvas || !ctx) {
                 throw new Error('Canvas not supported or not found');
@@ -645,7 +647,7 @@ Game.Renderer = (function() {
 
             if (!renderEntityImage(desc, screenX, screenY, walk && walk.walking ? 0 : eid, walk)) {
                 // Render entity glyph
-                ctx.font = `${Game.config.TILE_SIZE - 2}px monospace`;
+                ctx.font = Game.font(Game.config.TILE_SIZE - 2);
                 ctx.fillStyle = `rgb(${color.join(',')})`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';

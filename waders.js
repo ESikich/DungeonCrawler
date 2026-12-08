@@ -7,7 +7,8 @@
  *  plods along visibly slower (Game.Walk).
  *
  *  Whether they're on is the item's own `worn` flag, so dropping them
- *  takes them off.
+ *  takes them off. Worn, they're in the legs slot (see the menu screen)
+ *  and don't take a pack slot, so they can't come off with the pack full.
  *  ========================= */
 
 Game.Waders = (function() {
@@ -33,8 +34,12 @@ Game.Waders = (function() {
         return pack().some(it => it.effect === 'waders' && it.worn);
     }
 
-    /** Pull `item` (a pair of waders) on, or take it off. Returns true. */
+    /** Pull `item` (a pair of waders) on, or take it off. Returns whether it did. */
     function toggle(item) {
+        if (item.worn && Game.Items.packFull(Game.ECS.getComponent(Game.world.playerEid, 'inventory'))) {
+            addMessage('Your pack is too full to take your waders off.');
+            return false;
+        }
         if (item.worn) {
             item.worn = false;
             addMessage(standingInWater()
@@ -73,7 +78,7 @@ Game.Waders = (function() {
 })();
 
 Game.Items.register('waders', {
-    kind: 'gear', spawns: false, name: 'Waders', glyph: 'W', color: 'rgb(96, 120, 60)', rarity: 'common',
+    kind: 'gear', slot: 'legs', spawns: false, name: 'Waders', glyph: 'W', color: 'rgb(96, 120, 60)', rarity: 'common',
     desc: 'Rubber chest waders. Wear them to walk in the water and stay dry. Heavy going, though.',
     effect: 'waders', reusable: true,
     notice: {

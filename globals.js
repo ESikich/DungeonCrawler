@@ -179,3 +179,47 @@ const Game = {
 // The run's state, world and stats are null until every module has loaded
 // (freshState() asks some of them, such as Game.Tackle, for their part):
 // main.js lays out placeholders, and Game.Controller.initGame a real run.
+
+// How text looks. The font is Azeret Mono, bundled in assets/fonts (see
+// styles.css): monospace, with plain zeros (no slash or dot to read as an 8).
+// Its weight and size, and how much the CRT shader blurs the picture, can
+// be tuned from the dev panel's TEXT section, and are kept between visits
+// (in localStorage).
+Game.Display = (function() {
+    const FAMILY = '"Azeret Mono", "Courier New", monospace';
+    const DEFAULTS = {weight: 600, scale: 1, blur: 1};
+    const KEY = 'dungeonDurgon.display';
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+
+    const settings = Object.assign({}, DEFAULTS);
+    try {
+        const saved = JSON.parse(storage && storage.getItem(KEY)) || {};
+        for (const key of Object.keys(DEFAULTS)) if (typeof saved[key] === 'number') settings[key] = saved[key];
+    } catch (e) { /* none saved, or unreadable: the defaults */ }
+
+    /** Ask the browser for the font: canvas text doesn't fetch one by itself. */
+    function load() {
+        if (typeof document !== 'undefined' && document.fonts) document.fonts.load(Game.font(16)).catch(() => {});
+    }
+
+    return {
+        FAMILY, DEFAULTS, settings, load,
+
+        /** Change a setting ('weight', 'scale' or 'blur') and keep it. */
+        set(key, value) {
+            settings[key] = value;
+            if (storage) storage.setItem(KEY, JSON.stringify(settings));
+            load();
+        },
+
+        /** Back to the defaults. */
+        reset() {
+            Object.assign(settings, DEFAULTS);
+            if (storage) storage.removeItem(KEY);
+            load();
+        }
+    };
+})();
+
+/** A canvas font for text designed at `px` pixels: Game.font(18). */
+Game.font = (px) => Game.Display.settings.weight + ' ' + Math.round(px * Game.Display.settings.scale) + 'px ' + Game.Display.FAMILY;

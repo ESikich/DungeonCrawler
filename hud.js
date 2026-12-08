@@ -53,11 +53,11 @@ Game.HUD = (function() {
     }
 
     function drawLabel(ctx, label, value, x, y, valueColor) {
-        ctx.font = '15px "Share Tech Mono", monospace';
+        ctx.font = Game.font(17);
         ctx.fillStyle = COLORS.textDim;
         ctx.fillText(label, x, y);
 
-        ctx.font = '28px "Share Tech Mono", monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = valueColor || COLORS.text;
         ctx.fillText(value, x, y + 16);
     }
@@ -158,14 +158,14 @@ Game.HUD = (function() {
     }
 
     function renderVitalRow(ctx, x, y, width, label, fill, value, colors) {
-        ctx.font = '16px "Share Tech Mono", monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = COLORS.textDim;
         ctx.fillText(label, x, y + 2);
         const bar = barRect(x, y, width);
         drawBar(ctx, bar.x, bar.y, bar.w, bar.h, fill, colors.bg, colors.fill);
         ctx.save();
         ctx.textAlign = 'right';
-        ctx.font = '20px "Share Tech Mono", monospace';
+        ctx.font = Game.font(20);
         ctx.fillStyle = colors.value;
         ctx.fillText(value, x + width, y);
         ctx.restore();
@@ -173,7 +173,7 @@ Game.HUD = (function() {
 
     // A small boxed label; returns its width.
     function drawChip(ctx, text, x, y, color) {
-        ctx.font = '15px "Share Tech Mono", monospace';
+        ctx.font = Game.font(17);
         const w = Math.ceil(ctx.measureText(text).width) + VITALS.chipPad * 2;
         const h = VITALS.chipHeight;
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -229,7 +229,7 @@ Game.HUD = (function() {
             if (components.wet) chips.push({text: components.wet.tag, color: WET_COLORS[components.wet.key] || COLORS.text});
             // 'SPD (12t)' reads as 'SPD 12' on a chip: the turns left.
             for (const label of components.effects) chips.push({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status});
-            ctx.font = '15px "Share Tech Mono", monospace';
+            ctx.font = Game.font(17);
             const more = n => '+' + n;
             let cx = x;
             for (let i = 0; i < chips.length; i++) {
@@ -244,50 +244,56 @@ Game.HUD = (function() {
             }
         },
 
-        renderClock(ctx, rightX, y) {
+        // The date, moon, temperature and clock, right-aligned at rightX; in
+        // a smaller size if they'd run wider than maxWidth (fonts differ).
+        renderClock(ctx, rightX, y, maxWidth) {
             const isDay = Game.Clock.phase() === 'day';
             const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
+            const temp = Game.Weather.tempText() + feelsText();
+            const date = Game.Clock.dateText().toUpperCase();
             ctx.save();
             ctx.textAlign = 'right';
-            ctx.font = '16px "Share Tech Mono", monospace';
+            for (let px = 16; px >= 11; px--) {
+                ctx.font = Game.font(px);
+                if (ctx.measureText(label + temp + date).width + 54 <= maxWidth) break;
+            }
             ctx.fillStyle = isDay ? 'rgb(255, 218, 128)' : 'rgb(142, 170, 255)';
             ctx.fillText(label, rightX, y);
             // The temperature, the moon's current phase, then the date, left of the clock.
             let width = ctx.measureText(label).width;
-            const temp = Game.Weather.tempText() + feelsText();
             ctx.fillStyle = COLORS.textDim;
             ctx.fillText(temp, rightX - width - 12, y);
             width += ctx.measureText(temp).width + 12;
             const moonX = rightX - width - 14;
             drawMoon(ctx, moonX, y + 8, 7, Game.Clock.moonPhase(), 1);
             ctx.fillStyle = COLORS.textDim;
-            ctx.fillText(Game.Clock.dateText().toUpperCase(), moonX - 16, y);
+            ctx.fillText(date, moonX - 16, y);
             ctx.restore();
         },
 
+        // The keys, spread evenly across; the catch log only while fishing (at the shore).
         renderControls(ctx, x, y, width) {
-            ctx.font = '20px "Share Tech Mono", monospace';
+            ctx.font = Game.font(20);
             ctx.fillStyle = COLORS.textDim;
-            ctx.fillText('WASD MOVE', x, y);
-            ctx.fillText('I INVENTORY', x + width * 0.25, y);
-            ctx.fillText('M MAP', x + width * 0.49, y);
-            ctx.fillText('L LOG', x + width * 0.635, y);
-            ctx.fillText('ESC MENU', x + width * 0.78, y);
+            const keys = ['WASD MOVE', 'M MAP'];
+            if (Game.Areas.where() === 'shore') keys.push('L LOG');
+            keys.push('ESC MENU');
+            const widths = keys.map(k => ctx.measureText(k).width);
+            const gap = (width - widths.reduce((a, b) => a + b, 0)) / (keys.length - 1);
+            let kx = x;
+            keys.forEach((k, i) => {
+                ctx.fillText(k, kx, y);
+                kx += widths[i] + gap;
+            });
         },
 
         renderUpdates(ctx, x, y, width, messages, bottomY) {
-            ctx.font = '18px "Share Tech Mono", monospace';
-            ctx.fillStyle = COLORS.textDim;
-            ctx.fillText('UPDATES', x, y);
-
-            ctx.font = '18px "Share Tech Mono", monospace';
-            ctx.fillStyle = '#ddd';
-
+            // (The clock line runs along the top of this column: the messages go under it.)
             if (!messages || messages.length === 0) return;
 
             // Long messages wrap. The newest gets room first; older ones fill
             // what's left above it, and drop out when there isn't any.
-            ctx.font = '17px "Share Tech Mono", monospace';
+            ctx.font = Game.font(18);
             const lineHeight = 20;
             const maxLines = Math.max(1, Math.floor((bottomY - (y + 28)) / lineHeight));
             const blocks = [];
@@ -322,6 +328,8 @@ Game.HUD = (function() {
     // Public API
     return {
         drawMoon,
+        /** The colour of each stage of tiredness, hunger, body heat and wetness, by stage key. */
+        STAGE_COLORS: {tired: TIRED_COLORS, hunger: HUNGER_COLORS, heat: HEAT_COLORS, wet: WET_COLORS},
 
         getHeight() { 
             return CONFIG.height; 
@@ -379,7 +387,7 @@ Game.HUD = (function() {
 
             Sections.renderVitals(ctx, meterX, contentY, meterWidth - 8, components);
             Sections.renderUpdates(ctx, infoX, contentY, infoWidth, Game.world.messages, controlsY - 16);
-            Sections.renderClock(ctx, infoX + infoWidth, contentY);
+            Sections.renderClock(ctx, infoX + infoWidth, contentY, infoWidth - 8);
             Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
 
             if (components.health && components.health.hp / components.maxHp < 0.3) {

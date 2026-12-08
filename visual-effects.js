@@ -118,7 +118,7 @@ Game.VisualEffects = (function() {
                     const scale = num.scale * (0.8 + alpha * 0.2);
                     
                     ctx.globalAlpha = alpha;
-                    ctx.font = `${Math.floor(14 * scale)}px monospace`;
+                    ctx.font = Game.font(Math.floor(16 * scale));
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
                     

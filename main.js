@@ -32,7 +32,7 @@ Game.Controller = (function() {
         ecs.addComponent(eid, 'descriptor', {name: 'Hero', glyph: '@', color: 'royalBlue', plate: 'rgb(0, 70, 32)', sprite: 'heroIdle', sprites: {up: 'heroIdleUp', down: 'heroIdleDown'}, walkSprites: {side: 'heroWalk', up: 'heroWalkUp', down: 'heroWalkDown'}, facing: 1, heading: 'down'});
         ecs.addComponent(eid, 'blocker', {passable: false});
         ecs.addComponent(eid, 'progress', {xp: 0, level: 1, next: 20});
-        ecs.addComponent(eid, 'inventory', {items: [], capacity: 12});
+        ecs.addComponent(eid, 'inventory', {items: [], capacity: 18});
         ecs.addComponent(eid, 'status', Game.Effects.fresh());
         return eid;
     }
@@ -61,6 +61,7 @@ Game.Controller = (function() {
                 throw new Error('Failed to initialize renderer');
             }
             input.setup();
+            Game.Display.load();
             initialized = true;
             return this;
         },

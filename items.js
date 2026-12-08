@@ -555,6 +555,23 @@ Game.Items = (function() {
         pickupHandlers[kind] = handler;
     }
 
+    // --- The pack: worn gear (waders) is on the player, not in the pack ---
+
+    /** The items in `inv` that take a pack slot: all but the gear being worn. */
+    function packItems(inv) {
+        return inv ? inv.items.filter(it => !it.worn) : [];
+    }
+
+    /** Whether `inv` has no room for another item. */
+    function packFull(inv) {
+        return !inv || packItems(inv).length >= inv.capacity;
+    }
+
+    /** The item `inv` has worn in gear slot `slot` ('head', 'body', 'legs', 'feet', 'hands'), or null. */
+    function wornIn(inv, slot) {
+        return inv ? inv.items.find(it => it.worn && it.slot === slot) || null : null;
+    }
+
     /**
      * Get item data definition for a given item type
      */
@@ -703,7 +720,7 @@ Game.Items = (function() {
                     pickupHandlers[item.kind](item);
                     Game.ECS.destroyEntity(eid);
                 } else {
-                    if (inv.items.length >= inv.capacity) { 
+                    if (packFull(inv)) {
                         addMessage('Inventory full!'); 
                         continue; 
                     }
@@ -794,6 +811,10 @@ Game.Items = (function() {
         pickupAt: pickupItemsAt,
         useInventoryItem,
         dropInventoryItem,
+        SLOTS: ['head', 'body', 'hands', 'legs', 'feet'],
+        packItems,
+        packFull,
+        wornIn,
         /** Show `item`'s notice (how it works), the first time only: for items got some other way than picking up. */
         showNotice(item) {
             if (item && item.notice) showItemNotice(item);

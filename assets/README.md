@@ -1,8 +1,9 @@
 # Assets
 
-All game art lives here, in two places:
+All game art lives here, in three places:
 
 - **`sprites/`** holds what the game loads at runtime, sorted by kind (`terrain/`, `monsters/`, `items/`, `npcs/`, and so on). Files are 32×32 PNGs named after the tile, monster or character they draw, in camelCase (`caveTroll.png`). `renderer.js` loads them by path. `portraits/` is the exception: 128×128 pictures of characters for their dialogs, named like their sprite (`portraits/angler.png` goes with `npcs/angler.png`, Old Nils). `portraits/hero.png` is the hero, shown on the right of a dialog and mirrored to face whoever is talking; draw portraits facing right. Animated sprites are strips of 32×32 frames side by side: `items/campfire.png` is 8 frames (256×32), played by `renderCampfires` in `renderer.js`. Entity sprites can be strips too: `player/heroIdle.png` is the hero's 8-frame idle, looped by `renderEntityImage`, with `player/heroIdleUp.png` (from behind) and `player/heroIdleDown.png` (from the front) used after a step up or down. `player/heroWalk.png`, `player/heroWalkUp.png` and `player/heroWalkDown.png` are walking right, away from and toward the camera, 8 frames for two steps, played as the hero glides from tile to tile (`walk.js`). Side views are drawn facing right and mirrored when the character faces left.
+- **`fonts/`** holds the game's font, `azeretMono/AzeretMono-Variable.ttf` (Azeret Mono, every weight in one file): monospace, with plain zeros (no slash or dot to read as an 8). It's under the SIL Open Font License: `OFL.txt` must stay beside it. `styles.css` declares it with `@font-face`, and all canvas text goes through `Game.font(px)` in `globals.js` (weight and size from `Game.Display`).
 - **`source/`** holds art the game does not load: inputs to build scripts, and palettes or reference sheets that code was matched against. It is sorted by topic (`foliage/`), and names are camelCase too.
 
 Rules:

@@ -47,6 +47,7 @@
             else if (Keys.isConfirm(key, e)) this.confirm();
             else if (key === 'Escape') this.cancel();
             else if (Keys.is(key, 't') && Game.Tackle.owned()) Screens.open('tackle');
+            else if (Keys.is(key, 'l')) Screens.open('log');
         },
 
         /** Move the aim a tile, within range of the player (for what's tied on). */
@@ -497,7 +498,7 @@
                 : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
             lines.splice(1, 0, 'Rig: ' + rig.name + count + '   T: tackle box');
         }
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
@@ -535,14 +536,14 @@
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillStyle = '#fff';
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillText('Catch Log', panelX + 22, panelY + 16);
-        ctx.font = '17px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#9ab';
         ctx.textAlign = 'right';
         ctx.fillText(caught.length + ' of ' + species.length + ' kinds', panelX + panelWidth - 22, panelY + 24);
         ctx.textAlign = 'left';
-        const cols = {name: panelX + 24, count: panelX + 220, best: panelX + 290, when: panelX + 540};
+        const cols = {name: panelX + 24, count: panelX + 220, best: panelX + 320, when: panelX + 560};
         if (!caught.length) {
             ctx.fillStyle = '#bcd';
             ctx.fillText('No fish yet. Cast from a shore with your fishing pole.', cols.name, panelY + 70);
@@ -566,7 +567,7 @@
             ctx.fillText(at !== undefined ? Game.Clock.momentText(at)
                 : Game.Clock.momentText(e.firstDay * Game.Clock.MINUTES_PER_DAY).slice(0, -6), cols.when, y);
         });
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#9ab';
         ctx.fillText('Kept today: ' + (keptToday.length ? keptToday.join(', ') : 'nothing yet'), panelX + 24, panelY + panelHeight - 58);
         ctx.fillStyle = '#ccc';
@@ -597,11 +598,11 @@
         ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = 'yellow';
         ctx.fillText(card.title, panelX + 24, panelY + 40);
 
-        ctx.font = '17px monospace';
+        ctx.font = Game.font(18);
         let y = panelY + 88;
         if (guide) {
             for (const sec of card.sections) {
@@ -618,7 +619,7 @@
                 y += lineHeight / 2;
             }
             ctx.textAlign = 'center';
-            ctx.font = '16px monospace';
+            ctx.font = Game.font(18);
             ctx.fillStyle = 'lime';
             ctx.fillText('[Enter] Next', canvas.width / 2, panelY + panelHeight - 24);
         } else {
@@ -644,17 +645,17 @@
                 ctx.strokeStyle = selected ? '#7bf' : '#456';
                 ctx.strokeRect(bx, by, bw, bh);
                 ctx.textAlign = 'center';
-                ctx.font = '17px monospace';
+                ctx.font = Game.font(18);
                 ctx.fillStyle = !enabled ? '#567' : selected ? '#fff' : '#bcd';
                 ctx.fillText(text, bx + bw / 2, by + 17);
                 if (note && enabled) {
-                    ctx.font = '13px monospace';
+                    ctx.font = Game.font(16);
                     ctx.fillStyle = id === 'keep' ? '#ffe6aa' : '#9ab';
                     ctx.fillText(note, bx + bw / 2, by + 36);
                 }
                 bx += bw + gap;
             }
-            ctx.font = '15px monospace';
+            ctx.font = Game.font(17);
             ctx.fillStyle = '#9ab';
             ctx.fillText(card.canKeep ? 'Arrows to choose, Enter to confirm' : '[Enter] Let it go', canvas.width / 2, panelY + panelHeight - 26);
         }
@@ -794,7 +795,7 @@
         const barX = x0 + 24, barW = W - 48, barY = y0 + 40, barH = 16;
         const dots = '.'.repeat(1 + Math.floor(now / 400) % 3).padEnd(3, ' ');
         if (f.phase === 'wait') {
-            ctx.font = '18px monospace';
+            ctx.font = Game.font(20);
             ctx.fillStyle = '#cde';
             ctx.fillText('Waiting for a bite' + dots, canvas.width / 2, y0 + 20);
             const share = Math.min(1, (f.waited + f.carry) / Game.Fishing.MAX_WAIT);
@@ -802,12 +803,12 @@
             ctx.fillRect(barX, barY + 4, barW, 8);
             ctx.fillStyle = 'rgba(120,190,255,0.6)';
             ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
-            ctx.font = '14px monospace';
+            ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
             ctx.fillText(Game.Clock.text() + '   ' + f.waited + ' min   [Esc] Reel in', canvas.width / 2, y0 + 72);
         } else if (f.phase === 'bite') {
             const h = f.hook;
-            ctx.font = 'bold 18px monospace';
+            ctx.font = Game.font(20);
             ctx.fillStyle = '#ffe066';
             ctx.fillText(h.heavy ? 'A heavy bite! Set the hook!' : 'A bite! Set the hook!', canvas.width / 2, y0 + 20);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
@@ -823,11 +824,11 @@
             // Time left to strike.
             ctx.fillStyle = 'rgba(255,224,102,0.7)';
             ctx.fillRect(barX, barY + barH + 7, Math.round(barW * Math.max(0, h.left / h.window)), 3);
-            ctx.font = '14px monospace';
+            ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
             ctx.fillText('[Space] or click to strike in the green', canvas.width / 2, y0 + 76);
         } else {
-            ctx.font = '18px monospace';
+            ctx.font = Game.font(20);
             ctx.fillStyle = '#cde';
             ctx.fillText('Fish on! Reeling it in' + dots, canvas.width / 2, y0 + 20);
             const share = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
@@ -835,7 +836,7 @@
             ctx.fillRect(barX, barY + 4, barW, 8);
             ctx.fillStyle = 'rgba(90,200,120,0.85)';
             ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
-            ctx.font = '14px monospace';
+            ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
             ctx.fillText(Game.Clock.text(), canvas.width / 2, y0 + 72);
         }
@@ -849,7 +850,7 @@
         const rowH = 26;
         const first = clamp(card.row - shown + 1, 0, Math.max(0, card.rows.length - shown));
         const rows = card.rows.slice(first, first + shown);
-        const panelWidth = 640;
+        const panelWidth = 730;
         const panelHeight = 230 + rows.length * rowH;
         const panelX = Math.round((canvas.width - panelWidth) / 2);
         const panelY = Math.round((canvas.height - panelHeight) / 2);
@@ -863,22 +864,22 @@
         ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.font = '28px monospace';
+        ctx.font = Game.font(28);
         ctx.fillStyle = 'yellow';
         ctx.fillText(card.title, panelX + 24, panelY + 40);
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#bcd';
         ctx.fillText('Your stringer: clean each fish to keep it, or let it go.', panelX + 24, panelY + 78);
         // Column heads.
-        const cx = {name: panelX + 40, size: panelX + 250, time: panelX + 420, choice: panelX + 500};
+        const cx = {name: panelX + 40, size: panelX + 240, time: panelX + 455, choice: panelX + 550};
         let y = panelY + 110;
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillStyle = '#7bf';
         ctx.fillText('Fish', cx.name, y);
         ctx.fillText('Size', cx.size, y);
         ctx.fillText('Clean', cx.time, y);
         y += rowH;
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         rows.forEach((r, i) => {
             const selected = first + i === card.row;
             if (selected) {
@@ -898,21 +899,21 @@
         });
         if (card.rows.length > shown) {
             ctx.fillStyle = '#89a';
-            ctx.font = '13px monospace';
+            ctx.font = Game.font(16);
             ctx.textAlign = 'right';
             ctx.fillText((first + 1) + '-' + (first + rows.length) + ' of ' + card.rows.length, panelX + panelWidth - 24, panelY + 110);
             ctx.textAlign = 'left';
-            ctx.font = '16px monospace';
+            ctx.font = Game.font(18);
         }
         y += 8;
         ctx.fillStyle = '#e8e8f0';
         ctx.fillText(card.summary, panelX + 24, y);
         y += 22;
         ctx.fillStyle = '#9ab';
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillText(card.note, panelX + 24, y);
         ctx.textAlign = 'center';
-        ctx.font = '15px monospace';
+        ctx.font = Game.font(17);
         ctx.fillStyle = 'lime';
         ctx.fillText('[Enter] Done   [Esc] Keep fishing', canvas.width / 2, panelY + panelHeight - 44);
         ctx.fillStyle = '#9ab';
@@ -939,17 +940,17 @@
         ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.font = '26px monospace';
+        ctx.font = Game.font(26);
         ctx.fillStyle = 'yellow';
         ctx.fillText(card.title, panelX + 24, panelY + 34);
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillStyle = '#bcd';
-        ctx.fillText('Live bait:  ' + card.bait, panelX + 24, panelY + 64);
-        ctx.fillText('Lures:      ' + card.lures, panelX + 24, panelY + 84);
+        ctx.fillText('Live bait:  ' + card.bait, panelX + 24, panelY + 64, panelWidth - 48);
+        ctx.fillText('Lures:      ' + card.lures.replace('Topwater plugs', 'Topwater').replace(/   /g, '  '), panelX + 24, panelY + 84, panelWidth - 48);
         let y = panelY + 116;
         card.rows.forEach((r, i) => {
             if (i === 0 || i === rigs) {
-                ctx.font = '14px monospace';
+                ctx.font = Game.font(16);
                 ctx.fillStyle = '#7bf';
                 ctx.fillText(i === 0 ? 'Rig' : 'Gather bait', panelX + 24, y);
                 y += rowH;
@@ -958,10 +959,10 @@
                 ctx.fillStyle = 'rgba(120,190,255,0.18)';
                 ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
                 ctx.fillStyle = '#7bf';
-                ctx.font = '16px monospace';
+                ctx.font = Game.font(18);
                 ctx.fillText('>', panelX + 26, y);
             }
-            ctx.font = '16px monospace';
+            ctx.font = Game.font(18);
             ctx.fillStyle = r.ok ? '#e8e8f0' : '#678';
             ctx.fillText(r.name, panelX + 44, y);
             if (r.kind === 'rig' && r.selected) {
@@ -970,16 +971,16 @@
             }
             if (!r.ok) {
                 ctx.fillStyle = '#c96';
-                ctx.font = '14px monospace';
+                ctx.font = Game.font(16);
                 ctx.fillText(r.why, panelX + 420, y);
             }
             y += rowH;
         });
         // What the highlighted row is for.
         const sel = card.rows[card.row];
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillStyle = '#cde';
-        if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8);
+        if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8, panelWidth - 48);   // squeezed to fit if need be
         ctx.textAlign = 'center';
         ctx.fillStyle = '#9ab';
         ctx.fillText('Up/Down pick   Enter: tie on / gather   Esc: close', canvas.width / 2, panelY + panelHeight - 18);
@@ -1041,7 +1042,7 @@
         ctx.moveTo(p10, y - 4); ctx.lineTo(p10, y - 10); ctx.lineTo(p90, y - 10); ctx.lineTo(p90, y - 4);
         ctx.moveTo(med, y - 10); ctx.lineTo(med, y + barH);
         ctx.stroke();
-        ctx.font = '13px monospace';
+        ctx.font = Game.font(16);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#cde';
         ctx.fillText('typical', (p10 + p90) / 2, y - 20);
@@ -1071,13 +1072,13 @@
         ctx.closePath();
         ctx.fill();
         ctx.fillRect(fx - 1, y - 2, 2, barH + 4);
-        ctx.font = 'bold 14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillText(meter.inches + ' in', fx, y + barH + 26);
         // What the colours mean, for the rules in play.
         const legend = [];
         for (const z of meter.zones) if (z.label) legend.push([colours[z.kind], z.label]);
         if (!legend.length) legend.push([colours.keep, 'any size can be kept']);
-        ctx.font = '13px monospace';
+        ctx.font = Game.font(16);
         ctx.textAlign = 'left';
         let lx = x;
         for (const [colour, text] of legend) {
@@ -1108,7 +1109,7 @@
             ctx.restore();
         } else {
             ctx.textAlign = 'center';
-            ctx.font = '64px monospace';
+            ctx.font = Game.font(64);
             ctx.fillStyle = colour;
             ctx.fillText(glyph, x + P / 2, y + P / 2);
         }
@@ -1128,7 +1129,7 @@
         const textX = panelX0 => panelX0 + pad + P + 20;
         const textW = panelWidth - 2 * (pad + P + 20);
         ctx.save();
-        ctx.font = '17px monospace';
+        ctx.font = Game.font(18);
         const speech = Game.Draw.wrapLines(ctx, '"' + screen.say + '"', textW);
         const sel = rows[screen.sel];
         const descLines = screen.mode === 'buy' && sel && sel.desc ? 1 : 0;
@@ -1145,18 +1146,18 @@
         drawPortrait('heroPortrait', heroX, py, P, true, '@', '#fff');
         const tx = textX(panelX);
         ctx.textAlign = 'left';
-        ctx.font = '26px monospace';
+        ctx.font = Game.font(26);
         ctx.fillStyle = 'yellow';
         ctx.fillText(A.NAME, tx, panelY + 38);
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillStyle = '#b98';
         ctx.fillText('the angler', tx + 2, panelY + 62);
         ctx.textAlign = 'center';
-        ctx.font = '16px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#fc0';
         ctx.fillText('Gold: ' + (Game.state.playerGold || 0), heroX + P / 2, py + P + 16);
         ctx.textAlign = 'left';
-        ctx.font = '17px monospace';
+        ctx.font = Game.font(18);
         ctx.fillStyle = '#f0e6d0';
         let y = panelY + 98;
         for (const line of speech) {
@@ -1170,17 +1171,17 @@
                 ctx.fillStyle = 'rgba(220,160,90,0.18)';
                 ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
                 ctx.fillStyle = '#fc9';
-                ctx.font = '16px monospace';
+                ctx.font = Game.font(18);
                 ctx.textAlign = 'left';
                 ctx.fillText('>', panelX + 26, y);
             }
             const ok = r.ok !== false;
             ctx.textAlign = 'left';
-            ctx.font = '16px monospace';
+            ctx.font = Game.font(18);
             ctx.fillStyle = ok ? '#eee6d8' : '#887';
             ctx.fillText((screen.mode === 'menu' ? (i + 1) + '. ' : '') + r.name, panelX + 44, y);
             if (screen.mode === 'buy') {
-                ctx.font = '14px monospace';
+                ctx.font = Game.font(16);
                 ctx.fillStyle = '#9a8';
                 ctx.fillText('have ' + r.have, panelX + 300, y);
                 if (!ok) {
@@ -1190,7 +1191,7 @@
             }
             if (r.price !== undefined) {
                 ctx.textAlign = 'right';
-                ctx.font = '16px monospace';
+                ctx.font = Game.font(18);
                 ctx.fillStyle = ok ? '#fc0' : '#865';
                 ctx.fillText((screen.mode === 'sell' ? '+' : '') + r.price + 'g', panelX + panelWidth - 30, y);
             }
@@ -1198,12 +1199,12 @@
         });
         if (descLines) {
             ctx.textAlign = 'left';
-            ctx.font = '14px monospace';
+            ctx.font = Game.font(16);
             ctx.fillStyle = '#cdb';
             ctx.fillText(sel.desc, panelX + 32, y + 6);
         }
         ctx.textAlign = 'center';
-        ctx.font = '14px monospace';
+        ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
         const keys = screen.mode === 'intro' ? 'Enter: go on (' + (screen.page + 1) + '/' + (screen.pages.length - 1) + ')   Esc: skip'
             : screen.mode === 'menu' ? 'Up/Down pick   Enter: say it   Esc: leave'

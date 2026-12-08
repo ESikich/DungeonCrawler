@@ -284,8 +284,33 @@ function testWaders() {
             out.offInWater = {worn: Wd.worn(), wet: B.wet(), says: texts().some(t => /rushes in/.test(t))};
             grid[pos.y][pos.x] = Game.Tile.grass();
 
+            // --- Worn, they're in the legs slot, out of the pack; from the menu they stay open ---
+            const S = Game.Screens;
+            S.reset('game');
+            const menu = S.open('menu');
+            menu.selectIndex(inv.items.indexOf(waders));
+            menu.use();
+            out.slot = {open: S.is('menu'), inLegs: Game.Items.wornIn(inv, 'legs') === waders,
+                cursorOnLegs: menu.cursor.area === 'gear' && menu.cursor.slot === 'legs',
+                outOfPack: !Game.Items.packItems(inv).includes(waders)};
+            // With the pack full they can't come off.
+            const filler = [];
+            while (!Game.Items.packFull(inv)) { const it = {name: 'Rock', desc: 'Filler.'}; filler.push(it); inv.items.push(it); }
+            out.fullPackFits = inv.items.length === inv.capacity + 1;
+            menu.use();
+            out.fullStaysOn = waders.worn && !!menu.notice && /full/.test(menu.notice.text);
+            inv.items = inv.items.filter(it => !filler.includes(it));
+            // The cursor: right from the legs goes to the pack, left from the pack's first column to the gear.
+            menu.move(1, 0);
+            out.toPack = menu.cursor.area === 'pack';
+            menu.cursor = {area: 'pack', cell: 0};
+            menu.move(-1, 0);
+            out.toGear = menu.cursor.area === 'gear' && menu.cursor.slot === 'body';
+            menu.move(0, -1);
+            out.upToHead = menu.cursor.slot === 'head';
+            S.reset('game');
+
             // --- Dropping them takes them off ---
-            Game.Items.useInventoryItem(inv.items.indexOf(waders));
             Game.Items.dropInventoryItem(inv.items.indexOf(waders));
             out.droppedWorn = Wd.worn() || waders.worn;
 
@@ -307,6 +332,10 @@ function testWaders() {
     assert(near(result.stepMinutes, 5 * 1.3, 0.01), `an overworld step in waders should take 6.5 minutes: ${show}`);
     assert(result.wadeWet === 0, `wading in waders should keep you dry: ${show}`);
     assert(!result.offInWater.worn && result.offInWater.wet === 100 && result.offInWater.says, `taking them off in the water should soak you: ${show}`);
+    assert(result.slot.open && result.slot.inLegs && result.slot.cursorOnLegs && result.slot.outOfPack,
+        `worn from the menu, they should go in the legs slot, out of the pack, with the menu still open: ${show}`);
+    assert(result.fullPackFits && result.fullStaysOn, `worn gear shouldn't take a pack slot, and can't come off with the pack full: ${show}`);
+    assert(result.toPack && result.toGear && result.upToHead, `the menu cursor should move between the gear and the pack: ${show}`);
     assert(!result.droppedWorn, `dropping them should take them off: ${show}`);
 }
 module.exports = {testBodyHeat, testWaders};

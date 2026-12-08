@@ -53,6 +53,7 @@ const browserScripts = [
     'screens/screens.js',
     'screens/draw.js',
     'screens/game-screens.js',
+    'screens/menu-screen.js',
     'screens/fishing-screens.js',
     'devpanel.js',
     'crt-shader.js',

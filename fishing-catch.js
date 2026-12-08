@@ -78,7 +78,7 @@ Object.assign(Game.Fishing, (function() {
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         if (!inv) return false;
         const newKinds = new Set(species.filter(id => !filletsInBag(inv, id)));
-        return inv.items.length + newKinds.size <= inv.capacity;
+        return Game.Items.packItems(inv).length + newKinds.size <= inv.capacity;
     }
 
     /** Whether there's room for one more fish of species `id`, with what's marked to clean on the stringer. */
@@ -106,7 +106,7 @@ Object.assign(Game.Fishing, (function() {
     function addFillets(inv, part) {
         let item = filletsInBag(inv, part.species);
         if (!item) {
-            if (!inv || inv.items.length >= inv.capacity) return false;
+            if (Game.Items.packFull(inv)) return false;
             const sp = BY_ID[part.species] || {};
             item = {id: 'fillets', species: part.species, kind: 'fish', glyph: 'f', color: sp.color || '#f9b',
                 rarity: sp.rarity || 'common', effect: 'eat', raw: true, lb: 0, hp: 0, cookedHp: 0, value: 0};

@@ -9,11 +9,11 @@
  *    game > cast > fishing          a cast out, from aiming at the shore
  *    game > cast > catch            a fish landed: keep or let it go
  *    game > tackle > gather         gathering bait, from the tackle box
- *    game > inventory > pause       paused with the inventory open
+ *    game > menu > tackle           the tackle box, opened from the menu
  *
  *  Only the top screen gets keys, clicks and update(dt), so it alone says
  *  whether the clock runs (see the 'game' screen). A screen is drawn over
- *  the base scene; one that `showsBelow` (a notice, the pause menu) also
+ *  the base scene; one that `showsBelow` (a notice, sleep) also
  *  shows the screen it was opened over.
  *
  *  A screen is defined once (define) and opened with arguments (open): its
@@ -84,9 +84,9 @@ Game.Screens = (function() {
             return stack.map(s => s.name);
         },
 
-        /** In a game and not held up by the pause menu or game over. */
+        /** In a game and not held up by the menu or game over. */
         inPlay() {
-            return this.has('game') && !this.has('pause') && !this.has('gameOver');
+            return this.has('game') && !this.has('menu') && !this.has('gameOver');
         },
 
         /** Open `name` on top. Returns the screen, or null if it refused. */

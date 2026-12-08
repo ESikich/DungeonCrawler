@@ -302,6 +302,8 @@ window.addEventListener('load', function () {
       if (typeof Game !== 'undefined' && Game.state) {
         crtShader.setOutdoors(Game.Areas.outdoors());
       }
+      // The softening, as set in the dev panel (Game.Display).
+      if (typeof Game !== 'undefined' && Game.Display) crtShader.settings.blur = Game.Display.settings.blur;
       if (!Game.Perf.skip.crt) {
         // The upload waits for the game canvas's pending drawing, so this
         // section can include GPU work queued by the renderer.

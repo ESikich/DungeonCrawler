@@ -85,7 +85,7 @@
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
-            ctx.font = '26px monospace';
+            ctx.font = Game.font(26);
             ctx.fillStyle = '#cde';
             ctx.fillText(title + dots.padEnd(3, ' '), canvas.width / 2, y - 34);
             const bw = 360, bx = Math.round(canvas.width / 2 - bw / 2), by = y - 6;
@@ -96,10 +96,10 @@
             ctx.strokeStyle = '#9ab';
             ctx.lineWidth = 1;
             ctx.strokeRect(bx, by, bw, 12);
-            ctx.font = '17px monospace';
+            ctx.font = Game.font(18);
             ctx.fillStyle = '#ffe6aa';
             ctx.fillText(Game.Clock.text() + '   ' + detail, canvas.width / 2, y + 26);
-            ctx.font = '14px monospace';
+            ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
             ctx.fillText(hint, canvas.width / 2, y + 48);
             ctx.restore();

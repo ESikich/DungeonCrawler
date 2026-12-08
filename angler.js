@@ -493,7 +493,7 @@ Game.Angler = (function() {
         const ts = T.state();
         const water = Game.Fishing.environment().water.lake;
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-        const room = inv && inv.items.length < inv.capacity;
+        const room = !Game.Items.packFull(inv);
         const gold = Game.state.playerGold || 0;
         const out = [];
         for (const s of STOCK) {

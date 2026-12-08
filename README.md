@@ -15,13 +15,23 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 ## Controls
 
 - `WASD` or arrow keys: move
-- `I`: inventory
+- `Esc` or `I`: the menu (see below)
 - `M`: overworld map
-- `Enter` or `Space`: use selected inventory item
-- `D`: drop selected inventory item
+- `L`: catch log, only while fishing (at the shore, or aiming a cast)
 - `R`: restart
-- `Esc`: open menu or close inventory
-- `` ` `` (backquote): weather and date dev panel
+- `` ` `` (backquote): dev panel: text (weight, size, CRT blur; kept between visits), date and time, weather
+
+### The menu
+
+Everything about the hero on one page (`screens/menu-screen.js`):
+
+- **Condition:** meters for health, energy (tiredness), food (hunger), warmth (cold fills out to the left, hot to the right) and wetness, each with its stage. The marks on each bar are where the stages change.
+- **Stats:** level and XP, STR/AGI/ACC/EVA (shown in red or green, with by how much, when effects, hunger or the cold change them), and gold.
+- **Gear:** a slot each for head, body, hands, legs and feet. Waders go in the legs slot. Worn gear doesn't take a pack slot, so it can't come off when the pack is full.
+- **Pack:** a square for each of the 18 pack slots, with the item under the cursor described beside them.
+- **Tackle box:** the rig on the line, and how much of each bait and lure is left. The ones the rig uses are outlined.
+
+Arrow keys move the cursor over the gear and the pack. `Enter` uses the item: gear goes on or comes off and the menu stays open; anything else closes it, unless it couldn't be used, in which case the reason shows in its place. `1`-`9` use that pack square, `D` drops, `T` opens the tackle box, and `R` twice restarts.
 
 A bedroll lies near the start; picking it up shows a short welcome, and the rules below are learned from the messages when you try to use it. It has three uses, from the inventory:
 
