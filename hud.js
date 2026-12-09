@@ -265,14 +265,16 @@ Game.HUD = (function() {
             ctx.restore();
         },
 
-        // The keys, spread evenly across; the catch log only while fishing (at the shore).
+        // The keys (or the handheld's buttons), spread evenly across; the catch
+        // log only while fishing (at the shore; from the menu on the handheld).
         renderControls(ctx, x, y, width) {
             ctx.font = Game.font(20);
             ctx.fillStyle = COLORS.textDim;
-            const keys = ['WASD MOVE', 'M MAP'];
-            if (Game.Fishing.pole()) keys.push('F FISH');
-            if (Game.Areas.where() === 'shore') keys.push('L LOG');
-            keys.push('ESC MENU');
+            const handheld = Game.handheld();
+            const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
+            if (Game.Fishing.pole()) keys.push(handheld ? 'A FISH' : 'F FISH');
+            if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
+            keys.push(handheld ? 'START MENU' : 'ESC MENU');
             const widths = keys.map(k => ctx.measureText(k).width);
             const gap = (width - widths.reduce((a, b) => a + b, 0)) / (keys.length - 1);
             let kx = x;

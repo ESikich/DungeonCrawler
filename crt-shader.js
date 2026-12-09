@@ -277,13 +277,6 @@ window.addEventListener('load', function () {
   const shaderCanvas = document.getElementById('crtShaderCanvas');
   const crtScreen    = document.getElementById('crtScreen');
 
-  // On a handheld the game canvas already fills the small display. Present it
-  // directly instead of uploading a second full-resolution texture each frame.
-  if (Game.MobileControls.active()) {
-    shaderCanvas.style.display = 'none';
-    return;
-  }
-
   function useCssCrtCurve() {
     shaderCanvas.style.display = 'none';
     if (crtScreen) {
@@ -291,42 +284,45 @@ window.addEventListener('load', function () {
     }
   }
 
+  // Made the first time it's needed: on a handheld the game canvas already
+  // fills the small display and is shown directly, instead of uploading a
+  // second full-resolution texture each frame. The layout can change while
+  // the page is open (Game.Layout), so that's asked every frame.
   let crtShader = null;
-  let useWebGL = true;
-
-  try {
-    crtShader = new CRTShader(shaderCanvas);
-    if (!crtShader.gl) useWebGL = false;
-  } catch (e) {
-    console.warn('Failed to initialize WebGL CRT shader:', e);
-    useWebGL = false;
-  }
-
-  if (useWebGL && crtShader) {
-    shaderCanvas.style.display = 'block';
-
-    (function renderCRT() {
-      if (typeof Game !== 'undefined' && Game.state) {
-        crtShader.setOutdoors(Game.Areas.outdoors());
-      }
-      // The softening, as set in the dev panel (Game.Display).
-      if (typeof Game !== 'undefined' && Game.Display) crtShader.settings.blur = Game.Display.settings.blur;
-      if (!Game.Perf.skip.crt) {
-        // The upload waits for the game canvas's pending drawing, so this
-        // section can include GPU work queued by the renderer.
-        const t = Game.Perf.begin();
-        const ok = crtShader.render(gameCanvas);
-        Game.Perf.end('crt', t);
-        if (ok === false) {
-          useCssCrtCurve();
-          return;
-        }
-      }
-      requestAnimationFrame(renderCRT);
-    })();
-  } else {
-    // Hide WebGL canvas and rely on CSS overlays
+  function start() {
+    try {
+      crtShader = new CRTShader(shaderCanvas);
+      if (crtShader.gl) return true;
+    } catch (e) {
+      console.warn('Failed to initialize WebGL CRT shader:', e);
+    }
     useCssCrtCurve();
     console.log('Using CSS-based CRT effects');
+    return false;
   }
+
+  (function renderCRT() {
+    if (Game.handheld()) {
+      shaderCanvas.style.display = 'none';
+      requestAnimationFrame(renderCRT);
+      return;
+    }
+    if (!crtShader && !start()) return;
+    shaderCanvas.style.display = 'block';
+    if (Game.state) crtShader.setOutdoors(Game.Areas.outdoors());
+    // The softening, as set in the dev panel (Game.Display).
+    if (Game.Display) crtShader.settings.blur = Game.Display.settings.blur;
+    if (!Game.Perf.skip.crt) {
+      // The upload waits for the game canvas's pending drawing, so this
+      // section can include GPU work queued by the renderer.
+      const t = Game.Perf.begin();
+      const ok = crtShader.render(gameCanvas);
+      Game.Perf.end('crt', t);
+      if (ok === false) {
+        useCssCrtCurve();
+        return;
+      }
+    }
+    requestAnimationFrame(renderCRT);
+  })();
 });

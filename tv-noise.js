@@ -1,6 +1,6 @@
 window.addEventListener('load', function() {
   const canvas = document.getElementById('noiseCanvas');
-  if (!canvas || Game.MobileControls.active()) return;
+  if (!canvas) return;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -25,7 +25,13 @@ window.addEventListener('load', function() {
   tileCtx.putImageData(image, 0, 0);
   const pattern = ctx.createPattern(tile, 'repeat');
 
+  // None on a handheld (styles.css hides the canvas there); the layout can
+  // change while the page is open (Game.Layout), so that's asked every frame.
   function renderNoise() {
+    if (Game.handheld()) {
+      requestAnimationFrame(renderNoise);
+      return;
+    }
     const w = canvas.width, h = canvas.height;
     const flipX = Math.random() < 0.5 ? -1 : 1;
     const flipY = Math.random() < 0.5 ? -1 : 1;

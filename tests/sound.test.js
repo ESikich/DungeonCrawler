@@ -1,4 +1,4 @@
-// Sound: the volume settings, the settings screen, and when rain is heard.
+// Sound: the volume settings, the settings (a menu page, and a panel from the start screen), and when rain is heard.
 // Headless there's no Web Audio, so these check the decisions, not the noise.
 const fs = require('fs');
 const path = require('path');
@@ -17,30 +17,74 @@ function testSoundSettings() {
         const ignored = S.settings.nonsense === undefined;
         S.reset();
 
-        // The settings screen, from the menu: down to Ambient, left twice, then back.
+        // The settings page of the menu: down to Ambient, left twice, then right past full.
         Screens.reset('game');
         const key = k => Screens.input(k, {key: k, code: k, preventDefault() {}});
         key('Escape');
-        key('o');
-        const opened = Screens.list().join('>');
+        const menu = Screens.top();
+        menu.showPage('settings');
+        const page = menu.page();
         key('ArrowDown');
         key('ArrowLeft');
         key('ArrowLeft');
         const ambient = S.settings.ambient;
         for (let i = 0; i < 15; i++) key('ArrowRight');
         const full = S.settings.ambient;
+        const stillSettings = menu.page() === 'settings';
+        // Down to the layout: right and left step through its options, stopping at the ends.
+        const L = Game.Layout, layoutBefore = L.mode();
+        L.set('auto');
+        key('ArrowDown'); key('ArrowDown');
+        const layouts = [];
+        for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) { key(k); layouts.push(L.mode() + ':' + Game.handheld()); }
+        L.set('nonsense');
+        const ignoresNonsense = L.mode() === 'keyboard';
+        // What auto takes devices to be, from what browsers report of their pointers.
+        const C = p => L.classify(Object.assign({coarse: false, noHover: false, anyFine: false, anyCoarse: false, touchPoints: 0}, p));
+        const devices = {
+            phone: C({coarse: true, noHover: true, anyCoarse: true, touchPoints: 5}),
+            hoverlessNoMouse: C({noHover: true, touchPoints: 1}),
+            touchLaptop: C({anyFine: true, anyCoarse: true, touchPoints: 10}),
+            touchLaptopNoCoarseQuery: C({anyFine: true, touchPoints: 10}),
+            twoInOneKeyboardOff: C({coarse: true, noHover: true, anyCoarse: true, touchPoints: 10}),
+            laptop: C({anyFine: true}),
+            desktop: C({anyFine: true})
+        };
+        const A = L.autoHandheld;
+        const auto = {phone: A('mobile', null), phoneTouched: A('mobile', 'touch'), phoneKeyboard: A('mobile', 'keys'),
+            touchLaptop: A('touchscreen', null), touchLaptopTapped: A('touchscreen', 'touch'), desktop: A('desktop', null)};
+        const note = Game.Settings.ROWS.find(r => r.note).note();
+        L.set(layoutBefore);
         key('Escape');
-        const back = Screens.list().join('>');
+        const closed = Screens.list().join('>');
+        // From the start screen, O opens them on a panel of their own; Esc goes back.
+        Screens.reset('start');
+        key('o');
+        const fromStart = Screens.list().join('>');
         key('Escape');
+        const backToStart = Screens.list().join('>');
+        Screens.reset('game');
         S.reset();
-        return {defaults, clampedHigh, clampedLow, ignored, opened, ambient, full, back};
+        return {defaults, clampedHigh, clampedLow, ignored, page, ambient, full, stillSettings, layouts, ignoresNonsense, closed, fromStart, backToStart, devices, auto, note};
     })()`);
     assert(result.clampedHigh === 1 && result.clampedLow === 0, 'volumes should stay within 0-1: ' + JSON.stringify(result));
     assert(result.ignored, 'only music, ambient and sfx are channels');
-    assert(result.opened === 'game>menu>settings', 'O in the menu should open the settings over it, got ' + result.opened);
+    assert(result.page === 'settings', 'the menu should have a settings page, got ' + result.page);
     assert(Math.abs(result.ambient - (result.defaults.ambient - 0.2)) < 1e-9, 'left should turn the picked volume down a tenth: ' + JSON.stringify(result));
-    assert(result.full === 1, 'right should turn it up, to no more than full');
-    assert(result.back === 'game>menu', 'Esc should go back to the menu, got ' + result.back);
+    assert(result.full === 1 && result.stillSettings, 'right should turn it up, to no more than full, without turning the page');
+    assert(result.layouts.join(',') === 'keyboard:false,touch:true,touch:true,keyboard:false' && result.ignoresNonsense,
+        'the layout should step auto, keyboard, touch, and say whether the controls are the handheld: ' + JSON.stringify(result.layouts));
+    const d = result.devices;
+    assert(d.phone === 'mobile' && d.hoverlessNoMouse === 'mobile' && d.twoInOneKeyboardOff === 'mobile',
+        'phones and tablets should be taken for mobile: ' + JSON.stringify(d));
+    assert(d.touchLaptop === 'touchscreen' && d.touchLaptopNoCoarseQuery === 'touchscreen', 'a laptop with a touchscreen should be a touchscreen computer: ' + JSON.stringify(d));
+    assert(d.laptop === 'desktop' && d.desktop === 'desktop', 'a computer without touch should be desktop: ' + JSON.stringify(d));
+    const a = result.auto;
+    assert(a.phone && a.phoneTouched && !a.phoneKeyboard, 'auto on a phone: touch, until a real keyboard is used: ' + JSON.stringify(a));
+    assert(!a.touchLaptop && !a.touchLaptopTapped && !a.desktop, 'auto on a computer: the keyboard, even after its touchscreen is tapped: ' + JSON.stringify(a));
+    assert(/computer: Auto uses the keyboard/.test(result.note), 'the layout setting should say what the device was taken for: ' + result.note);
+    assert(result.closed === 'game', 'Esc should close the menu, got ' + result.closed);
+    assert(result.fromStart === 'start>settings' && result.backToStart === 'start', 'from the start screen O should open the settings and Esc go back: ' + JSON.stringify(result));
 }
 
 function testRainSoundscape() {

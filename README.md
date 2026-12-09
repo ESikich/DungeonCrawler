@@ -26,6 +26,8 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 
 On a phone the game uses a landscape controller layout. Push the stick on the left up, down, left or right to walk; the way you push it further wins. A uses the fishing pole or confirms a choice. B waits during play and backs out of menus. Start begins the game or opens the pack. Select opens the map during play, cycles pack pages, opens tackle while aiming, and opens settings on the title screen.
 
+The settings (volumes, and the controls' layout) are a page of the menu, and O opens them from the title screen. The layout is Auto by default: the phone controls on a phone, the keyboard otherwise, switching to whichever you last used (a laptop with a touchscreen starts on the keyboard). Set it to Keyboard or Touch to keep to one.
+
 To play from a phone on the same Wi-Fi as the computer running the game, open the computer's LAN address on port 8080 in the phone browser.
 
 ### The menu

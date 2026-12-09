@@ -221,25 +221,94 @@ Game.Display = (function() {
     };
 })();
 
+// Which controls the game is laid out for: the handheld (a thumbstick and
+// buttons on screen, for touch) or the keyboard. Layout mode 'auto' goes by
+// the device (see classify); 'keyboard' or 'touch' keeps to one. Kept
+// between visits (in localStorage), set from the settings.
 // Available while item notices and dialogue are being loaded, before the touch controls bind.
-Game.handheld = (() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return () => false;
-    const pointers = window.matchMedia('(any-pointer: coarse), (hover: none)');
-    let usedTouch = false;
-    const active = () => usedTouch || pointers.matches;
-    const sync = () => document.documentElement.classList.toggle('touch-layout', active());
-    // A browser in desktop-site mode can report a fine pointer even on a phone.
-    // A real touch selects the same layout and hints as a coarse pointer.
-    window.addEventListener('pointerdown', e => {
-        if (!usedTouch && e.pointerType === 'touch') {
-            usedTouch = true;
+Game.Layout = (() => {
+    const MODES = ['auto', 'keyboard', 'touch'];
+    const KEY = 'dungeonDurgon.layout';
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    let mode = 'auto';
+    try {
+        const saved = storage && storage.getItem(KEY);
+        if (MODES.includes(saved)) mode = saved;
+    } catch (e) { /* none saved, or unreadable: auto */ }
+
+    /**
+     * What the device is, from what the browser says of its pointers:
+     *   'mobile'       a phone or tablet: its main pointer is a finger
+     *                  (coarse), or it can't hover and has no fine pointer at all
+     *   'touchscreen'  a computer with a touchscreen: its main pointer is a
+     *                  touchpad or mouse (fine), and it can be touched as well
+     *   'desktop'      a computer without one
+     * pointers: {coarse, noHover, anyFine, anyCoarse} (the media queries
+     * pointer: coarse, hover: none, any-pointer: fine, any-pointer: coarse)
+     * and touchPoints (navigator.maxTouchPoints).
+     */
+    function classify(p) {
+        if (p.coarse || (p.noHover && !p.anyFine)) return 'mobile';
+        return p.anyCoarse || p.touchPoints > 0 ? 'touchscreen' : 'desktop';
+    }
+
+    /**
+     * Whether auto lays out the handheld, on `device` with the last input
+     * `used` ('keys', 'touch' or null): on a phone or tablet, yes, until a
+     * real keyboard (or a mouse) is used, and again once it's touched. A
+     * computer stays on the keyboard, touchscreen or not: tapping its
+     * screen doesn't turn it into a handheld (choose Touch for that).
+     */
+    const autoHandheld = (device, used) => device === 'mobile' && used !== 'keys';
+
+    const browser = typeof window !== 'undefined' && !!window.matchMedia;
+    const queries = browser ? {
+        coarse: window.matchMedia('(pointer: coarse)'),
+        noHover: window.matchMedia('(hover: none)'),
+        anyFine: window.matchMedia('(any-pointer: fine)'),
+        anyCoarse: window.matchMedia('(any-pointer: coarse)')
+    } : null;
+    function device() {
+        if (!browser) return 'desktop';
+        const p = {touchPoints: navigator.maxTouchPoints || 0};
+        for (const name in queries) p[name] = queries[name].matches;
+        return classify(p);
+    }
+    let used = null;   // the last input used: 'touch', or 'keys' (a keyboard or mouse)
+    const handheld = () => mode !== 'auto' ? mode === 'touch' : autoHandheld(device(), used);
+    const sync = () => { if (browser) document.documentElement.classList.toggle('touch-layout', handheld()); };
+    const use = kind => {
+        if (used === kind) return;
+        const was = handheld();
+        used = kind;
+        if (handheld() !== was) sync();
+    };
+    if (browser) {
+        // (The handheld's own buttons don't send real key events.)
+        window.addEventListener('pointerdown', e => {
+            if (e.pointerType === 'touch') use('touch');
+            else if (e.pointerType === 'mouse') use('keys');
+        }, true);
+        window.addEventListener('keydown', e => { if (e.isTrusted) use('keys'); }, true);
+        // A tablet's keyboard (and touchpad) coming off or going on changes what it is.
+        for (const name in queries) queries[name].addEventListener('change', sync);
+        sync();
+    }
+
+    return {
+        MODES, handheld, device, classify, autoHandheld,
+        mode: () => mode,
+
+        /** Lay the controls out for 'auto', 'keyboard' or 'touch', and keep it. */
+        set(next) {
+            if (!MODES.includes(next)) return;
+            mode = next;
+            if (storage) storage.setItem(KEY, mode);
             sync();
         }
-    }, true);
-    pointers.addEventListener('change', sync);
-    sync();
-    return active;
+    };
 })();
+Game.handheld = Game.Layout.handheld;
 Game.controlHint = (keyboard, touch) => Game.handheld() ? touch : keyboard;
 
 /** A canvas font for text designed at `px` pixels: Game.font(18). */

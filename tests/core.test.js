@@ -121,7 +121,7 @@ function testScreenStack() {
             key('ArrowLeft'); pages.push(menu.page());
             key('q'); key('q'); key('q'); pages.push(menu.page());
             for (let i = 0; i < 40; i++) S.update(0.05, Date.now());
-            out.menuSettles = menu.yaw === menu.turn * 90;
+            out.menuSettles = menu.yaw === menu.turn * 72;
             out.pages = pages.join(',');
             key('Escape'); key('i'); out.reopensOn = S.top().page();
             S.top().showPage('items'); key('Escape');
@@ -191,7 +191,7 @@ function testScreenStack() {
 
     assert(result.base === 'game', 'a new game should start with only the game screen');
     assert(result.inventory === 'menu' && result.closedInventory === 'game', 'I should open the menu and Esc close it');
-    assert(result.pages === 'items,status,time,status,status' && result.reopensOn === 'status',
+    assert(result.pages === 'items,settings,status,settings,status' && result.reopensOn === 'status',
         'Q/E and left/right should turn the menu round its pages (passing fishing without a pole), and it should reopen on the last: ' + JSON.stringify(result));
     assert(result.withPole === 'fishing', 'with a fishing pole the menu should show the fishing page: ' + JSON.stringify(result));
     assert(result.menuSettles, 'the menu box should finish turning onto the page');

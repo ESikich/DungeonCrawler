@@ -695,7 +695,7 @@
             ctx.textAlign = 'center';
             ctx.font = Game.font(18);
             ctx.fillStyle = 'lime';
-            ctx.fillText(Game.controlHint('[Enter] Next', '[A / Start] Next'), canvas.width / 2, panelY + panelHeight - 24);
+            ctx.fillText(Game.controlHint('[Enter] Next', '[A] Next'), canvas.width / 2, panelY + panelHeight - 24);
         } else {
             ctx.fillStyle = '#e8e8f0';
             for (const line of card.lines) {
@@ -1280,7 +1280,7 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
-        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A / Start: next (') + (screen.page + 1) + '/' + (screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
             : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
             : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');
         ctx.fillText(keys, canvas.width / 2, panelY + panelHeight - 22);

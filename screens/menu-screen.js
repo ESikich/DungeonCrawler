@@ -1,6 +1,6 @@
 /** =========================
- *  The menu (Esc, or I): four pages on the walls of a box you stand inside.
- *  Q and E (or Tab, or [ and ]) turn the box a quarter turn to the next
+ *  The menu (Esc, or I): five pages on the walls of a five-sided room you
+ *  stand inside. Q and E (or Tab, or [ and ]) turn the room to the next
  *  page; the pages either side show at an angle, receding, so you can see
  *  what's next. It opens on the page it was last left on.
  *
@@ -20,14 +20,16 @@
  *                      stringer, what's been kept today, and the catch log;
  *                      only once you have a fishing pole (till then the
  *                      turns pass its wall by)
+ *    SETTINGS          the volumes and the controls' layout (Game.Settings)
  *
  *  On the items page the cursor moves over the gear slots and the pack.
  *  Enter uses the item under it (gear comes off, or goes on, and the menu
  *  stays open; anything else closes it, unless it couldn't be used: then
  *  why shows under it), D drops it, 1-9 use the pack square of that number.
- *  On the other pages left and right turn the box too. T opens the tackle
- *  box (Enter does too, on the fishing page), R twice restarts, O opens
- *  the settings. Esc (or I) closes it.
+ *  On the settings page up and down pick a setting and left and right
+ *  change it; on the others left and right turn the room too. T opens the
+ *  tackle box (Enter does too, on the fishing page), R twice restarts.
+ *  Esc (or I) closes it.
  *
  *  Drawing: each page is drawn flat on a canvas of its own, then onto the
  *  walls by casting a ray for each couple of screen columns (as the old
@@ -45,23 +47,26 @@
     const font = px => Game.font(SIZE[px] || px);
     let ctx = null;   // what's being drawn on: a page's canvas, or the screen
 
-    // --- The box (the canvas is 800 x 700) ---
-
-    const PAGE_W = 660, PAGE_H = 540;   // a page, as it shows facing you
-    const CX = 400, CY = 372;           // the middle of the page facing you, on screen
-    const FOCAL = PAGE_W / 2;           // the walls are 1 from the middle of the box, 2 wide
-    const WALL_H = 2 * PAGE_H / PAGE_W;
-    const STRIP = 2;                    // screen columns per ray
-    const TURN_RATE = 11;               // how quickly a turn eases in (per second)
+    // --- The room (the canvas is 800 x 700): a wall for each page ---
 
     const PAGES = [
         {id: 'status', title: 'HEALTH & STATS', draw: renderStatusPage},
         {id: 'time', title: 'TIME & WEATHER', draw: renderTimePage},
         {id: 'items', title: 'ITEMS & GEAR', draw: renderItemsPage},
-        {id: 'fishing', title: 'FISHING', draw: renderFishingPage, available: () => !!Game.Fishing.pole()}
+        {id: 'fishing', title: 'FISHING', draw: renderFishingPage, available: () => !!Game.Fishing.pole()},
+        {id: 'settings', title: 'SETTINGS', draw: renderSettingsPage}
     ];
+
+    const PAGE_W = 660, PAGE_H = 540;   // a page, as it shows facing you
+    const CX = 400, CY = 372;           // the middle of the page facing you, on screen
+    const TURN = 360 / PAGES.length;    // degrees from one wall to the next
+    const HALF = Math.tan(Math.PI / PAGES.length);   // the walls are 1 from the middle of the room, 2 * HALF wide
+    const FOCAL = PAGE_W / 2 / HALF;
+    const WALL_H = 2 * HALF * PAGE_H / PAGE_W;
+    const STRIP = 2;                    // screen columns per ray
+    const TURN_RATE = 11;               // how quickly a turn eases in (per second)
     const available = i => !PAGES[i].available || PAGES[i].available();
-    // The next page that can be shown from `i`, going `dir` (1 or -1) round the box.
+    // The next page that can be shown from `i`, going `dir` (1 or -1) round the room.
     const nextAvailable = (i, dir) => {
         for (let k = 1; k <= PAGES.length; k++) if (available(wrap(i + dir * k))) return wrap(i + dir * k);
         return i;
@@ -87,19 +92,20 @@
     }
 
     Screens.define('menu', {
-        // turn: the page facing you, counted on round the box (not wrapped,
-        // so a turn always goes the short way); yaw: where the box is turned
-        // to now, in degrees, easing to turn * 90.
+        // turn: the page facing you, counted on round the room (not wrapped,
+        // so a turn always goes the short way); yaw: where the room is turned
+        // to now, in degrees, easing to turn * TURN.
         // cursor: {area: 'pack', cell} or {area: 'gear', slot}; notice: why
         // the item under the cursor couldn't be used, {text, index};
-        // restarting: R was pressed once.
+        // restarting: R was pressed once; setting: the row picked on the settings page.
         create() {
             if (!available(lastPage)) lastPage = pageIndex('items');
             this.turn = lastPage;
-            this.yaw = lastPage * 90 - 24;   // swings in as it opens
+            this.yaw = lastPage * TURN - 24;   // swings in as it opens
             this.cursor = {area: 'pack', cell: 0};
             this.notice = null;
             this.restarting = false;
+            this.setting = 0;
         },
 
         /** The id of the page facing you (or being turned to). */
@@ -108,7 +114,7 @@
         },
 
         /**
-         * Turn the box `by` pages (1: the next page, to the right; -1: back),
+         * Turn the room `by` pages (1: the next page, to the right; -1: back),
          * passing by any page that can't be shown yet.
          */
         turnBy(by) {
@@ -126,14 +132,14 @@
             const i = pageIndex(id);
             if (i < 0 || !available(i)) return;
             let by = wrap(i - this.turn);
-            if (by > 2) by -= 4;
+            if (by > PAGES.length / 2) by -= PAGES.length;
             this.turn += by;
             this.notice = null;
             lastPage = i;
         },
 
         update(dt) {
-            const target = this.turn * 90;
+            const target = this.turn * TURN;
             this.yaw += (target - this.yaw) * (1 - Math.exp(-dt * TURN_RATE));
             if (Math.abs(target - this.yaw) < 0.05) this.yaw = target;
         },
@@ -172,13 +178,17 @@
             if (Keys.is(key, 'q') || key === '[' || (key === 'Tab' && e.shiftKey)) { this.turnBy(-1); return; }
             if (Keys.is(key, 'e') || key === ']' || key === 'Tab') { this.turnBy(1); return; }
             if (Keys.is(key, 't')) { if (Game.Tackle.owned()) Screens.open('tackle'); return; }
-            if (Keys.is(key, 'o')) { Screens.open('settings'); return; }
             if (Keys.is(key, 'r')) {
                 if (this.restarting) Game.Controller.resetGame();
                 else this.restarting = true;
                 return;
             }
             const step = Keys.direction(key);
+            if (page === 'settings') {
+                if (step && step[1]) this.setting = Game.Settings.move(this.setting, step[1]);
+                else if (step) Game.Settings.change(this.setting, step[0]);
+                return;
+            }
             if (page !== 'items') {
                 if (step && step[0]) this.turnBy(step[0]);
                 else if (page === 'fishing' && Keys.isConfirm(key, e) && Game.Tackle.owned()) Screens.open('tackle');
@@ -264,12 +274,12 @@
         }
     });
 
-    // --- The box ---
+    // --- The room ---
 
-    // Wall k faces you when the box is turned k quarter turns: its normal
+    // Wall k faces you when the room is turned k walls round: its normal
     // (pointing out, away from you) and the direction along it to the right.
-    const WALLS = [0, 1, 2, 3].map(k => {
-        const a = k * Math.PI / 2;
+    const WALLS = PAGES.map((page, k) => {
+        const a = k * TURN * Math.PI / 180;
         return {nx: Math.sin(a), nz: Math.cos(a), rx: Math.cos(a), rz: -Math.sin(a)};
     });
 
@@ -278,7 +288,7 @@
         const yaw = screen.yaw * Math.PI / 180;
         const fx = Math.sin(yaw), fz = Math.cos(yaw);   // straight ahead
         const facing = wrap(screen.turn);
-        const atRest = screen.yaw === screen.turn * 90;
+        const atRest = screen.yaw === screen.turn * TURN;
 
         // Draw the pages that can be seen (any not turned right away from you).
         const visible = WALLS.map(w => w.nx * fx + w.nz * fz > -0.3);
@@ -310,7 +320,7 @@
         // either side (and everything, mid-turn) a sliver at a time.
         if (atRest && canvases[facing]) ctx.drawImage(canvases[facing], CX - PAGE_W / 2, CY - PAGE_H / 2);
         const cos = Math.cos(yaw), sin = Math.sin(yaw);
-        // The ray through screen column x, turned with the box (its depth straight ahead is 1).
+        // The ray through screen column x, turned with the room (its depth straight ahead is 1).
         const ray = x => {
             const d = (x - CX) / FOCAL;
             return [d * cos + sin, -d * sin + cos];
@@ -324,8 +334,8 @@
                 const da = ax * w.nx + az * w.nz, db = bx * w.nx + bz * w.nz, dm = mx * w.nx + mz * w.nz;
                 if (da <= 0.01 || db <= 0.01) continue;
                 // Where along the wall the strip's edges land (0 left, 1 right).
-                let u0 = ((ax * w.rx + az * w.rz) / da + 1) / 2;
-                let u1 = ((bx * w.rx + bz * w.rz) / db + 1) / 2;
+                let u0 = ((ax * w.rx + az * w.rz) / da / HALF + 1) / 2;
+                let u1 = ((bx * w.rx + bz * w.rz) / db / HALF + 1) / 2;
                 if (u1 <= 0 || u0 >= 1) continue;
                 let x0 = x, x1 = x + STRIP;
                 if (u0 < 0) { x0 += (x1 - x0) * (0 - u0) / (u1 - u0); u0 = 0; }
@@ -374,14 +384,16 @@
         let keys;
         if (Game.handheld()) {
             const action = page === 'items' ? 'A: use/wear   '
-                : page === 'fishing' && Game.Tackle.owned() ? 'A: tackle box   ' : '';
+                : page === 'fishing' && Game.Tackle.owned() ? 'A: tackle box   '
+                : page === 'settings' ? 'Stick: choose and change   ' : '';
             keys = action + 'Select: next page   B: close';
         } else {
             keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
-                : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   O: settings   Esc: close'
-                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   O: settings   Esc: close'
-                : page === 'status' ? 'Left/Right: turn   R: restart   O: settings   Esc: close'
-                : 'Left/Right: turn   O: settings   Esc: close';
+                : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   Esc: close'
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   Esc: close'
+                : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
+                : page === 'settings' ? 'Up/Down: choose   Left/Right: change   Q/E: turn   Esc: close'
+                : 'Left/Right: turn   Esc: close';
         }
         text(keys, canvas.width / 2, 672, screen.restarting ? '#f88' : '#aab', 15, 'center', canvas.width - 40);
     }
@@ -426,6 +438,14 @@
         ctx.strokeRect(7.5, 7.5, PAGE_W - 15, PAGE_H - 15);
         text(page.title, 28, 20, '#ff6', 26);
         divider(60);
+    }
+
+    // ===== SETTINGS =====
+
+    function renderSettingsPage(screen) {
+        ctx.save();
+        Game.Settings.draw(ctx, 44, 96, PAGE_W - 88, screen.setting);
+        ctx.restore();
     }
 
     // ===== HEALTH & STATS =====

@@ -402,7 +402,7 @@
         ctx.font = Game.font(24);
         ctx.fillStyle = 'lime';
         const handheld = Game.handheld();
-        ctx.fillText(handheld ? 'Press Start or A' : 'Press Enter or Space to start', canvas.width / 2, canvas.height / 2 + 20);
+        ctx.fillText(handheld ? 'Press Start' : 'Press Enter to start', canvas.width / 2, canvas.height / 2 + 20);
         
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
@@ -603,7 +603,7 @@
         ctx.font = Game.font(18);
         ctx.fillStyle = 'lime';
         const pageText = state.pages.length > 1 ? `  (${state.page + 1}/${state.pages.length})` : '';
-        ctx.fillText(Game.controlHint('[Enter]', '[A / Start]') + (last ? ' Got it' : ' Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
+        ctx.fillText(Game.controlHint('[Enter]', '[A]') + (last ? ' Got it' : ' Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
     }
@@ -662,7 +662,7 @@
         // Restart instruction
         ctx.font = Game.font(24);
         ctx.fillStyle = '#88ff88';
-        ctx.fillText(Game.controlHint('Press R to restart', 'Press Start or A to restart'), centerX, canvas.height - 40);
+        ctx.fillText(Game.controlHint('Press R to restart', 'Press Start to restart'), centerX, canvas.height - 40);
         
         ctx.textAlign = 'left';
     }
