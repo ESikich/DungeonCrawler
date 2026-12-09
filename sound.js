@@ -25,17 +25,23 @@
  *                               that much higher: 1.05 is a little higher)
  *    preload(url)               fetch a sound now, so its first play() isn't
  *                               late (a footstep has to land with the step)
- *    playMusic(url, {delay, gap, fadeIn})
- *                               a piece of music on the music channel,
+ *    playMusic(key, {url, urls, delay, gap, fadeIn, afterCurrent})
+ *                               a piece of music on the music channel (or
+ *                               a list of them under one key, played
+ *                               shuffled, one after another),
  *                               from its start: at once, or after `delay`
  *                               seconds (music that comes with the weather
  *                               or the time of day waits, see
  *                               Game.Soundscape; a scene's or a boss's
  *                               doesn't). Asked to stop while it waits, it
- *                               never starts. When it ends,
+ *                               never starts. With `afterCurrent`, the song
+ *                               playing now finishes first, instead of
+ *                               fading out under it. When it ends,
  *                               `gap` seconds of quiet, then again. Another
  *                               piece fades out under it.
- *    stopMusic({fade})          fade the music out over `fade` seconds
+ *    stopMusic({fade, afterCurrent})
+ *                               fade the music out over `fade` seconds, or
+ *                               let the song playing now finish
  *
  *  Browsers only let a page make sound after the player has pressed a key
  *  or clicked, so nothing starts until then: until that first press the
@@ -63,8 +69,8 @@ Game.Sound = (function() {
     const buffers = {};        // url -> promise of the decoded AudioBuffer
     const loops = {};          // name -> {url, channel, gain, cutoff, pan, ease, nodes}
     const preloads = new Set(); // urls to fetch as soon as sound can start
-    let musicWanted = null;    // {url, delay, gap, fadeIn}: what should be playing, even before sound can start
-    let track = null;          // what is playing: {url, gap, gain: GainNode, source}
+    let musicWanted = null;    // what should be playing, even before sound can start (see Music, below)
+    let track = null;          // what is playing
 
     // A slider's share of the way up sounds about that loud when the gain is its square.
     const busGain = channel => settings[channel] * settings[channel];
@@ -148,33 +154,69 @@ Game.Sound = (function() {
     }
 
     // --- Music ---
+    //
+    // musicWanted: {key, urls, delay, gap, fadeIn}, what should be playing.
+    // track: what is playing, {key, urls, gap, gain: GainNode, source, start,
+    // end (audio-clock seconds the play-through runs), last and upcoming
+    // (urls), bag (the shuffle's urls still to come), finishing}.
+
+    const shuffled = list => {
+        const a = list.slice();
+        for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+        return a;
+    };
+
+    // The next url to play: the only one, or the next from a shuffle of
+    // them all (each once before any again, never the same twice running).
+    function nextUrl(t) {
+        if (t.urls.length === 1) return t.urls[0];
+        if (!t.bag.length) {
+            t.bag = shuffled(t.urls);
+            if (t.bag[t.bag.length - 1] === t.last) t.bag.unshift(t.bag.pop());
+        }
+        return t.bag.pop();
+    }
 
     // The delay counts from when the music was asked for, not from when it
     // finished loading, and on the audio clock (so it waits while the tab is hidden).
-    function startTrack({url, delay, gap, fadeIn}) {
-        const t = {url, gap, gain: audio.createGain(), source: null};
+    function startTrack({key, urls, delay, gap, fadeIn}) {
+        const t = {key, urls, gap, fadeIn, gain: audio.createGain(), source: null, start: 0, end: 0,
+            last: null, upcoming: null, bag: [], finishing: false};
         t.gain.gain.value = 0;
         t.gain.connect(buses.music);
         track = t;
-        const startAt = audio.currentTime + delay;
+        playNext(t, audio.currentTime + delay, true);
+    }
+
+    // Play the next url through from `startAt` (or as soon as it's loaded);
+    // as it ends, the next after the gap, or, if it's finishing, whatever's
+    // wanted now. While one plays, the next is fetched, ready.
+    function playNext(t, startAt, first) {
+        const url = t.upcoming || nextUrl(t);
+        t.upcoming = null;
+        t.last = url;
         load(url).then(buffer => {
             if (!buffer || track !== t) return;
             const when = Math.max(audio.currentTime, startAt);
-            t.gain.gain.setTargetAtTime(1, when, Math.max(0.01, fadeIn / 3));
-            playTrackAt(t, buffer, when);
+            if (first) t.gain.gain.setTargetAtTime(1, when, Math.max(0.01, t.fadeIn / 3));
+            const source = audio.createBufferSource();
+            source.buffer = buffer;
+            source.connect(t.gain);
+            source.onended = () => {
+                if (track !== t || t.source !== source) return;
+                if (!t.finishing) { playNext(t, audio.currentTime + t.gap, false); return; }
+                t.gain.disconnect();
+                track = null;
+                if (musicWanted) startTrack(musicWanted);
+            };
+            source.start(when);
+            Object.assign(t, {source, start: when, end: when + buffer.duration});
+            if (t.urls.length > 1) load(t.upcoming = nextUrl(t));
         });
     }
 
-    // Play it through from `when`; as it ends, line up the next time round,
-    // after the gap. Timed on the audio clock, so the gap waits while the tab is hidden.
-    function playTrackAt(t, buffer, when) {
-        const source = audio.createBufferSource();
-        source.buffer = buffer;
-        source.connect(t.gain);
-        source.onended = () => { if (track === t) playTrackAt(t, buffer, audio.currentTime + t.gap); };
-        source.start(when);
-        t.source = source;
-    }
+    // Whether `t` is playing a song now (not waiting out a gap, a delay, or a download).
+    const sounding = t => !!t.source && audio.currentTime >= t.start && audio.currentTime < t.end;
 
     function fadeOutTrack(t, fade) {
         t.gain.gain.cancelScheduledValues(audio.currentTime);
@@ -225,25 +267,34 @@ Game.Sound = (function() {
             return loops[name] ? loops[name].gain : 0;
         },
 
-        /** Play `url` as music, round and round with `gap` seconds of quiet between; see the top of the file. */
-        playMusic(url, {delay = 0, gap = 10, fadeIn = 2} = {}) {
-            if (musicWanted && musicWanted.url === url) return;
-            musicWanted = {url, delay, gap, fadeIn};
+        /**
+         * Play the music `key` (its url, or a name for a list of `urls`,
+         * shuffled), round and round with `gap` seconds of quiet between;
+         * see the top of the file. With `afterCurrent`, a song playing now
+         * finishes first (and `delay` counts from its end).
+         */
+        playMusic(key, {url, urls, delay = 0, gap = 10, fadeIn = 2, afterCurrent = false} = {}) {
+            if (musicWanted && musicWanted.key === key) return;
+            musicWanted = {key, urls: urls || [url || key], delay, gap, fadeIn};
             if (!audio) return;
+            if (track && track.key === key) { track.finishing = false; return; }   // it was finishing: carry on
+            if (track && afterCurrent && sounding(track)) { track.finishing = true; return; }
             if (track) fadeOutTrack(track, 2);
             startTrack(musicWanted);
         },
 
-        /** Fade the music out over `fade` seconds. */
-        stopMusic({fade = 4} = {}) {
+        /** Fade the music out over `fade` seconds; with `afterCurrent`, let the song playing now finish instead. */
+        stopMusic({fade = 4, afterCurrent = false} = {}) {
             musicWanted = null;
-            if (audio && track) fadeOutTrack(track, fade);
+            if (!audio || !track) return;
+            if (afterCurrent && sounding(track)) { track.finishing = true; return; }
+            fadeOutTrack(track, fade);
             track = null;
         },
 
-        /** The url of the music that should be playing, or null. */
+        /** The key of the music that should be playing, or null. */
         music() {
-            return musicWanted ? musicWanted.url : null;
+            return musicWanted ? musicWanted.key : null;
         },
 
         /** Fetch `url` now (or as soon as sound can start), ready to play. */

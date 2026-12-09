@@ -1,7 +1,8 @@
 /** =========================
  *  Camping: the bedroll's rules (sleep through the night by water and a
  *  tree or rock; shelter under a tree from a storm; nap under a tree when
- *  sleepy), collapsing from tiredness (Game.Tiredness), healing while asleep
+ *  sleepy; in the forest it keeps the rain and lightning off, see
+ *  bedrollShelters), collapsing from tiredness (Game.Tiredness), healing while asleep
  *  (less when hungry, see Game.Hunger), waking up, the warning that night is coming, and what turns up around
  *  camp (the start bedroll, the first night's fishing pole). The clock
  *  side of sleeping is Game.Clock.
@@ -55,6 +56,10 @@ Game.Camp = (function() {
         addMessage(night ? 'You roll out your bedroll and snuggle in...'
             : stormy ? 'You curl up under the tree and wait for the storm to pass...'
                 : 'You lie down in the shade for a nap...');
+        // Only the forest keeps the weather off a bedroll (see bedrollShelters).
+        if (Game.Weather.isStormy() && Game.Areas.where() !== 'forest') {
+            addMessage("Out here in the open, it won't keep the weather off. The forest would.");
+        }
         startSleeping(playerEid, kind, kind === 'nap' ? Game.Tiredness.NAP_MINUTES : undefined);
         return true;
     }
@@ -297,8 +302,29 @@ Game.Camp = (function() {
             : 'The sun is getting low. Night is coming!');
     }
 
+    /**
+     * Whether the player is in the bedroll now: asleep for the night,
+     * sheltering from bad weather, or napping (not out cold where they fell).
+     */
+    function inBedroll() {
+        const sleep = Game.state.sleep;
+        return !!sleep && sleep.kind !== 'collapse';
+    }
+
+    /**
+     * Whether the bedroll is keeping the weather off: in it, in the forest
+     * (under the trees, any level in). Then the rain doesn't wet you further
+     * (Game.BodyHeat) and the lightning can't hit you (Game.Thunderbolts).
+     * Out in the open, or at the shore, it does neither.
+     */
+    function bedrollShelters() {
+        return inBedroll() && Game.Areas.where() === 'forest';
+    }
+
     return {
         useBedroll,
+        inBedroll,
+        bedrollShelters,
         monsterInSight,
         collapse,
         checkSunsetWarning,

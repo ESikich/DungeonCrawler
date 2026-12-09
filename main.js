@@ -114,11 +114,13 @@ Game.Controller = (function() {
         },
 
         // Once a frame, in a game: ease the shown sky towards the weather,
-        // drift the clouds and drive the wind the trees and leaves follow.
+        // bring the lightning (and where it lands), drift the clouds and
+        // drive the wind the trees and leaves follow.
         updateSky() {
             if (!Game.world.playerEid || !Game.Screens.has('game')) return;
             const seconds = animationSeconds();
             Game.Weather.tick(seconds);
+            Game.Thunderbolts.update(seconds, Game.Screens.inPlay());
             const sky = Game.Weather.sky();
             Game.Clouds.drift(seconds, sky);
             Game.Wind.drive(seconds, sky.windX, sky.windY, Math.hypot(sky.windX, sky.windY), sky.gusts);

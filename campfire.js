@@ -1,8 +1,10 @@
 /** =========================
  *  Campfires: built with the tinderbox outdoors, on a square of open
  *  ground beside the player that they pick (see buildAt), from deadwood gathered off nearby trees, when it isn't
- *  raining or snowing. A fire burns a couple of hours (faster in rain or
- *  snow) and more wood keeps it going. Next to one, raw fish fillets cook
+ *  raining or snowing; or in the forest, deep enough for the weather
+ *  (see sheltered: a level in for a drizzle, all the way in for a
+ *  thunderstorm). A fire burns a couple of hours (faster in rain or snow,
+ *  unless it's sheltered like that) and more wood keeps it going. Next to one, raw fish fillets cook
  *  (see Game.Fishing.cookFillets); near one it's warmer, and wet clothes
  *  dry faster (see Game.BodyHeat); at night it lights up the dark (drawn by the
  *  renderer). Nobody walks into a fire.
@@ -43,6 +45,19 @@ Game.Campfire = (function() {
     // Cooking a stack of fillets: 5 minutes, and 10 more per lb.
     function cookMinutes(lb) {
         return Math.max(5, Math.min(40, Math.round(5 + 10 * lb)));
+    }
+
+    // --- The weather ---
+
+    /**
+     * Whether a fire can burn here in this weather: the weather is dry, or
+     * the player is in the forest at least as many levels deep as the
+     * weather is bad (Game.Weather.severity: 1 for a drizzle up to 3 for a
+     * thunderstorm, the deepest the forest goes).
+     */
+    function sheltered() {
+        const need = Game.Weather.severity();
+        return need === 0 || (Game.Areas.where() === 'forest' && Game.Areas.depth() >= need);
     }
 
     // --- The fires here ---
@@ -146,7 +161,7 @@ Game.Campfire = (function() {
         const pos = Game.ECS.getComponent(playerEid, 'position');
         if (!pos) return false;
         const beside = nearest(pos.x, pos.y, COOK_RANGE);
-        const wet = Game.Weather.precipType();
+        const wet = sheltered() ? null : Game.Weather.precipType() || 'storm';
         if (beside) {
             if (minutesLeft(beside) > MAX_MINUTES - BURN_MINUTES / 2) {
                 addMessage('The fire is burning well. It doesn\'t need more wood yet.');
@@ -159,7 +174,10 @@ Game.Campfire = (function() {
             return startWork({kind: 'feed', minutes: FEED_MINUTES, fire: beside.eid});
         }
         if (wet) {
-            addMessage('Everything is soaked! You can\'t get a fire going in the ' + (wet === 'snow' ? 'snow' : 'rain') + '.');
+            const what = wet === 'snow' ? 'snow' : wet === 'storm' ? 'storm' : 'rain';
+            addMessage(Game.Areas.where() === 'forest'
+                ? 'Everything is still soaked! Push deeper into the forest to get out of the ' + what + '.'
+                : 'Everything is soaked! You can\'t get a fire going in the ' + what + ' out here. Try the shelter of the forest.');
             return false;
         }
         if (!treeWithin(pos.x, pos.y, WOOD_RANGE)) {
@@ -290,7 +308,8 @@ Game.Campfire = (function() {
     function update() {
         if (!Game.Areas.outdoors()) return;
         const now = Game.Clock.preciseMinutes();
-        const wet = Game.Weather.precipType() !== null;
+        // Sheltered deep enough in the forest, the weather doesn't reach it.
+        const wet = Game.Weather.precipType() !== null && !sheltered();
         for (const f of fires()) {
             const gap = now - (f.fire.at === undefined ? now : f.fire.at);
             f.fire.at = now;
@@ -321,6 +340,7 @@ Game.Campfire = (function() {
         BUILD_MINUTES, FEED_MINUTES, BURN_MINUTES, MAX_MINUTES, WET_BURN, WOOD_RANGE, FIRE_WARMTH, COOK_RANGE, LIGHT_RADIUS,
         MINUTES_PER_SECOND,
         cookMinutes,
+        sheltered,
         fires,
         nearest,
         warmthAt,

@@ -250,6 +250,25 @@
             };
         },
 
+        /**
+         * How bad the weather is now (or at `t`), 0-3, in step with label():
+         *   0  dry (fog, cloud and wind don't count)
+         *   1  drizzle, flurries
+         *   2  rain, snow, rain and snow
+         *   3  heavy rain, heavy snow, sleet, a thunderstorm
+         * How deep into the forest you need to be to light a fire in it
+         * (Game.Campfire.sheltered).
+         */
+        severity(t) {
+            if (!this.isStormy(t)) return 0;
+            if (this.storminess(t) > 0.2) return 3;
+            const r = this.rain(t);
+            const type = this.precipType(t);
+            if (type === 'mix') return r > 0.5 ? 3 : 2;
+            if (type === 'snow') return r > 0.7 ? 3 : r > 0.3 ? 2 : 1;
+            return r > 0.7 ? 3 : r > 0.25 ? 2 : 1;
+        },
+
         /** Words for the weather now (or at `t`). */
         label(t) {
             const r = this.rain(t);
@@ -590,18 +609,23 @@
             this.lastStrike = -Infinity;
         },
 
-        /** Advance to `seconds` with storminess 0-1 over a play area. Returns a new strike, if one began. */
-        update(seconds, storm, width, height) {
+        /**
+         * Advance to `seconds` with storminess 0-1. Returns a new strike, if
+         * one began. A close one lands on screen: whoever drives this gives
+         * it its square (strike.tile, see Game.Thunderbolts), and the view
+         * draws its bolt there (strike.bolt, from makeBolt).
+         */
+        update(seconds, storm) {
             if (this.lastSeconds === null) { this.lastSeconds = seconds; return null; }
             const dt = clamp(seconds - this.lastSeconds, 0, 0.1);
             this.lastSeconds = seconds;
             if (this.strike && seconds - this.strike.start > this.strike.length) this.strike = null;
             if (storm <= 0 || dt <= 0 || this.strike || seconds - this.lastStrike < this.MIN_GAP) return null;
             if (this.random() >= this.RATE * storm * dt) return null;
-            return this.begin(seconds, this.random() < this.CLOSE_SHARE, width, height);
+            return this.begin(seconds, this.random() < this.CLOSE_SHARE);
         },
 
-        begin(seconds, close, width, height) {
+        begin(seconds, close) {
             // Return strokes: 1-4 flickers, each a quick rise and fall.
             const strokes = [];
             let t = 0;
@@ -617,16 +641,15 @@
                 power: close ? 1 : 0.35 + 0.35 * this.random(),
                 strokes,
                 length: last.at + last.length + 0.25,  // plus a short afterglow
-                bolt: close ? this.makeBolt(width, height) : null
+                tile: null,   // where a close one lands: {x, y}
+                bolt: null    // its bolt, drawn down to that square
             };
             this.lastStrike = seconds;
             return this.strike;
         },
 
-        /** A forked bolt from above the screen down to a point on the ground. */
-        makeBolt(width, height) {
-            const x = width * (0.1 + 0.8 * this.random());
-            const y = height * (0.25 + 0.65 * this.random());
+        /** A forked bolt from above the screen down to (x, y) on the ground, in pixels. */
+        makeBolt(x, y) {
             const main = this.zigzag(x + (this.random() - 0.5) * 120, -20, x, y, 7);
             const branches = [];
             const count = 1 + Math.floor(this.random() * 3);

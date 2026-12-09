@@ -185,13 +185,20 @@ Game.WeatherView = (function() {
     }
 
     // Lightning: the sky flashes (screen blend, so it lifts even the night),
-    // and a close strike draws its bolt with a glow.
+    // and a close strike draws its bolt with a glow, down to the square it
+    // landed on. The strikes themselves come from Game.Thunderbolts (they
+    // can hit the player), not from here.
+    let shookFor = null;   // the strike the screen last shook for
     function renderLightning(ctx, seconds) {
         if (!Game.Areas.outdoors()) return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
-        const storm = Game.Weather.sky().storm;
-        const strike = Game.Lightning.update(seconds, storm, W, H);
-        if (strike && strike.close) {
+        const strike = Game.Lightning.strike;
+        if (strike && strike.close && strike.tile && !strike.bolt) {
+            const T = Game.config.TILE_SIZE, origin = Game.Draw.gridOrigin(Game.world.grid);
+            strike.bolt = Game.Lightning.makeBolt(origin.x + (strike.tile.x + 0.5) * T, origin.y + (strike.tile.y + 0.5) * T);
+        }
+        if (strike && strike.close && shookFor !== strike) {
+            shookFor = strike;
             Game.VisualEffects.DungeonShake.apply(3, 300);
         }
         const flash = Game.Lightning.flash(seconds);

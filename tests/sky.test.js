@@ -458,7 +458,8 @@ function testWeatherRain() {
             let naturalRainBright = false;
             for (let t = 0; t < 10 * 1440; t += 5) if (W.rain(t) > 0 && W.cover(t) < 0.85) naturalRainBright = true;
 
-            // Lightning: only in storms; flickers, then fades; close strikes have a bolt on screen.
+            // Lightning: only in storms; flickers, then fades; a close strike waits for its square
+            // (Game.Thunderbolts gives it one), and its bolt comes down to the point it's given.
             const L = Game.Lightning;
             L.reset();
             let lr = 7;
@@ -478,7 +479,10 @@ function testWeatherRain() {
                     stormStrikes++;
                     if (s.close) {
                         close++;
-                        if (!(s.bolt.x >= 0 && s.bolt.x <= width && s.bolt.y >= 0 && s.bolt.y <= height)) boltOnScreen = false;
+                        if (s.tile !== null || s.bolt !== null) boltOnScreen = false;
+                        const b = L.makeBolt(width / 2, height / 2);
+                        const end = b.main[b.main.length - 1];
+                        if (!(b.x === width / 2 && end.x === width / 2 && end.y === height / 2 && b.main[0].y < 0)) boltOnScreen = false;
                     }
                     if (L.flash(now) < 0.3) flashBounded = false;
                 }
@@ -544,7 +548,7 @@ function testWeatherRain() {
     assert(result.calmStrikes === 0, 'no lightning without a storm');
     assert(result.stormStrikes > 20 && result.stormStrikes < 200, `storms should flash now and then (${result.stormStrikes} in 10 minutes)`);
     assert(result.close > 0 && result.close < result.stormStrikes, 'some strikes should be close (with a bolt), most distant');
-    assert(result.boltOnScreen, 'close strikes should hit the ground on screen');
+    assert(result.boltOnScreen, 'close strikes should wait for their square, and bolts come down from the sky to the point given');
     assert(result.flashBounded, 'lightning flashes should be bright at the strike and stay within 0..1');
     assert(result.storm > 0.999 && result.drizzleStorm === 0, 'thunderstorms only in heavy rain');
     assert(result.fireflyDry > 0 && result.fireflyWet === 0, 'fireflies should shelter from the rain');

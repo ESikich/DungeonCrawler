@@ -1,5 +1,6 @@
 // Builds the game's sounds from recordings in assets/source/sound: seamless
-// loops (LOOPS) and sounds played once, such as footsteps (ONE_SHOTS).
+// loops (LOOPS), sounds played once, such as footsteps (ONE_SHOTS), and
+// music (MUSIC).
 //
 // A recording cut out of a longer one starts and ends wherever it was cut,
 // so looped as it is it jumps (a click, and the sound changes) at the seam.
@@ -42,6 +43,15 @@
 // SHOT_LUFS at its loudest moment (it's too short for a steady level):
 // a little above the rain, so steps carry through a downpour.
 //
+// Music is played through, not looped seamlessly, so it's only brought to
+// MUSIC_LUFS over the whole piece (so one piece is as loud as the next) and
+// encoded. Music that came compressed (an MP3) goes in assets/sound/music
+// as it is, not through here: compressing it again would lose quality.
+//
+// Encoding is bit-exact: the same recording builds the same file every
+// time (Ogg would otherwise number each file's stream at random), so a
+// rebuild only changes the files whose sound changed.
+//
 // Needs ffmpeg: on the PATH, or named by the FFMPEG environment variable.
 //
 //   node scripts/build-sound-loops.js
@@ -55,6 +65,7 @@ const OUT = path.join(rootDir, 'assets', 'sound');
 const LENGTHS = path.join(rootDir, 'sound-loops.js');
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const TARGET_LUFS = -26;   // every loop's bed of rain, as loud as this
+const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as music/rain.mp3)
 const SHOT_LUFS = -22;     // a one-shot's loudest moment, as loud as this
 const CEILING = 0.89;      // the limiter keeps peaks under this (-1 dBFS: room for the encoder)
 const QUALITY = 5;   // Vorbis quality, 0-10 (5: about 160 kbit/s stereo, clean for rain)
@@ -73,6 +84,13 @@ const LOOPS = [
     {source: 'campfire.flac', out: 'camp/campfire.ogg', crossfade: 4, trim: 7, trimEnd: 5, width: 0.34}
 ];
 
+// source file -> a piece of music.
+const MUSIC = [
+    {source: 'nilsTheme.flac', out: 'music/nilsTheme.ogg'},
+    // Played while fishing, shuffled (see Game.Soundscape.FISHING_MUSIC).
+    ...[1, 2, 3, 4, 5, 6, 7].map(n => ({source: `fishing/fishing${n}.flac`, out: `music/fishing/fishing${n}.ogg`}))
+];
+
 // source file -> a sound played once, cut at `length` seconds.
 const ONE_SHOTS = [
     // Heel and toe in the first quarter second, then a second of silence.
@@ -89,6 +107,14 @@ function bedLoudness(wav) {
     const values = [...out.matchAll(/lavfi\.r128\.M=(-?[\d.]+)/g)].map(m => Number(m[1])).filter(v => v > -70).sort((a, b) => a - b);
     if (!values.length) throw new Error('could not measure the loudness');
     return values[Math.floor(values.length / 2)];
+}
+
+/** A sound's loudness over its whole length (integrated LUFS). */
+function integratedLoudness(wav) {
+    const out = ffmpeg(['-nostats', '-f', 'wav', '-i', '-', '-af', 'ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-', '-f', 'null', '-'], wav).toString();
+    const values = [...out.matchAll(/lavfi\.r128\.I=(-?[\d.]+)/g)].map(m => Number(m[1]));
+    if (!values.length) throw new Error('could not measure the loudness');
+    return values[values.length - 1];   // the running figure, at the end: the whole piece
 }
 
 /** A short sound's loudest moment (LUFS): padded with silence so a 400 ms window takes it all in. */
@@ -204,7 +230,7 @@ for (const loop of LOOPS) {
     const wav = writeWav(looped);
     const gain = TARGET_LUFS - bedLoudness(wav);   // dB
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=5:release=80:level=disabled:latency=1`];
-    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-c:a', 'libvorbis', '-q:a', String(loop.quality === undefined ? QUALITY : loop.quality), outPath], wav);
+    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(loop.quality === undefined ? QUALITY : loop.quality), outPath], wav);
     const frames = looped.samples.length / looped.channels;
     const back = decode(outPath);
     const backFrames = back.samples.length / back.channels;
@@ -217,6 +243,20 @@ for (const loop of LOOPS) {
     console.log(`${loop.source} (${secs(sound)}) -> ${loop.out} (${secs(looped)}, ${loop.crossfade} s crossfade, ${sign(+gain.toFixed(1))} dB to ${level.toFixed(1)} LUFS, ${kb} KB; decodes to ${sign(backFrames - frames)} samples)`);
 }
 
+for (const piece of MUSIC) {
+    const sound = decode(path.join(SOURCE, piece.source));
+    const outPath = path.join(OUT, piece.out);
+    fs.mkdirSync(path.dirname(outPath), {recursive: true});
+    const wav = writeWav(sound);
+    const gain = MUSIC_LUFS - integratedLoudness(wav);
+    const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=5:release=80:level=disabled:latency=1`];
+    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath], wav);
+    const level = integratedLoudness(writeWav(decode(outPath)));
+    const secs = (sound.samples.length / sound.channels / sound.rate).toFixed(1);
+    const kb = Math.round(fs.statSync(outPath).size / 1024);
+    console.log(`${piece.source} -> ${piece.out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS, ${kb} KB)`);
+}
+
 for (const shot of ONE_SHOTS) {
     const sound = cut(decode(path.join(SOURCE, shot.source)), shot.length);
     const outPath = path.join(OUT, shot.out);
@@ -224,7 +264,7 @@ for (const shot of ONE_SHOTS) {
     const wav = writeWav(sound);
     const gain = SHOT_LUFS - peakLoudness(wav);
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=1:release=50:level=disabled:latency=1`];
-    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath], wav);
+    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath], wav);
     const level = peakLoudness(writeWav(decode(outPath)));
     const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
     console.log(`${shot.source} -> ${shot.out} (${shot.length} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS at its loudest, ${kb} KB)`);

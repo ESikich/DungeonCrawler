@@ -42,6 +42,7 @@ const browserScripts = [
     'angler.js',
     'chunks.js',
     'areas.js',
+    'thunderbolts.js',
     'foliage.js',
     'foliage-art.js',
     'hud.js',

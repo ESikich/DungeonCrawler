@@ -246,7 +246,7 @@ function testRulesDontOpenScreens() {
     // The game's rules report what happened (events, return values); the
     // screens decide what to show. So the rules run without any screens.
     const rules = ['vision.js', 'combat.js', 'turn.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
-        'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js'];
+        'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js', 'thunderbolts.js'];
     const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
 }

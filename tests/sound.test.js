@@ -196,4 +196,114 @@ function testFootsteps() {
     assert(missing.length === 0, 'missing step sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testFootsteps};
+function testNilsTheme() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape, W = Game.Weather, S = Game.Sound;
+        const saved = {force: W.force, forceSnow: W.forceSnow, forceCover: W.forceCover};
+        const rain = force => { W.force = force; W.forceSnow = 0; W.forceCover = force > 0 ? 1 : null; W.reset(); };
+        S.stopMusic();
+        // A stand-in Nils beside the hero, unless he's here already.
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        let eid = Game.Angler.find(), made = false;
+        if (!eid) {
+            eid = Game.ECS.createEntity();
+            Game.ECS.addComponent(eid, 'npc', {id: 'angler'});
+            Game.ECS.addComponent(eid, 'position', {x: pos.x + 2, y: pos.y});
+            made = true;
+        }
+        const him = Game.ECS.getComponent(eid, 'position');
+        const home = {x: him.x, y: him.y};
+        Object.assign(him, {x: pos.x + 2, y: pos.y});
+        rain(0.5);
+        SS.update();
+        const beforeTalk = S.music();
+        Game.Events.emit('npc.talked', {eid, npc: 'angler'});
+        SS.update();
+        const talking = S.music();
+        him.x = pos.x + SS.NILS_NEAR + 5;
+        SS.update();
+        const walkedAway = S.music();
+        him.x = pos.x + 2;
+        SS.update();
+        const cameBack = S.music();   // walking back doesn't start it: only talking does
+        rain(0);
+        SS.update();
+        if (made) Game.ECS.destroyEntity(eid); else Object.assign(him, home);
+        S.stopMusic();
+        Object.assign(W, saved);
+        W.reset();
+        return {beforeTalk, talking, walkedAway, cameBack, nils: SS.NILS_THEME, rainMusic: SS.RAIN_MUSIC};
+    })()`);
+    assert(result.beforeTalk === result.rainMusic, 'in the rain, the rain music: ' + JSON.stringify(result));
+    assert(result.talking === result.nils, 'talking to Nils should bring his theme, over the rain music: ' + JSON.stringify(result));
+    assert(result.walkedAway === result.rainMusic, 'walking away from him should bring back the rain music: ' + JSON.stringify(result));
+    assert(result.cameBack === result.rainMusic, 'his theme comes from talking to him, not just from being near');
+    const missing = [result.nils].filter(url => !fs.existsSync(path.join(rootDir, url)));
+    assert(missing.length === 0, 'missing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
+}
+
+function testFishingMusic() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape, W = Game.Weather, S = Game.Sound, Screens = Game.Screens;
+        const saved = {force: W.force, forceSnow: W.forceSnow, forceCover: W.forceCover};
+        W.force = 0.5; W.forceSnow = 0; W.forceCover = 1; W.reset();
+        S.stopMusic();
+        Screens.reset('game');
+        SS.update();
+        const walking = S.music();
+        // Each fishing screen brings the fishing music (screens opened bare: only their names count).
+        const during = {};
+        for (const [name, args] of [['cast', {target: {x: 0, y: 0}}], ['fishing', {run: {}}], ['catch', {catch: {}}], ['cleaning', {cleaning: {}}]]) {
+            Screens.reset('game');
+            Screens.open(name, args);
+            SS.update();
+            during[name] = S.music();
+        }
+        Screens.reset('game');
+        Screens.open('stringer');
+        SS.update();
+        const stringer = S.music();   // the stringer itself isn't fishing...
+        Screens.reset('game');
+        SS.update();
+        const after = S.music();      // ...and once done, the rain's music is next (after the song finishes)
+        // Nils's theme playing (talked to him, still beside him), then fishing: the fishing music takes over...
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        let nils = Game.Angler.find(), made = false;
+        if (!nils) {
+            nils = Game.ECS.createEntity();
+            Game.ECS.addComponent(nils, 'npc', {id: 'angler'});
+            Game.ECS.addComponent(nils, 'position', {x: pos.x + 1, y: pos.y});
+            made = true;
+        }
+        const him = Game.ECS.getComponent(nils, 'position'), home = {x: him.x, y: him.y};
+        Object.assign(him, {x: pos.x + 1, y: pos.y});
+        Game.Events.emit('npc.talked', {eid: nils, npc: 'angler'});
+        SS.update();
+        const talking = S.music();
+        Screens.open('cast', {target: {x: 0, y: 0}});
+        SS.update();
+        const fishingByNils = S.music();
+        Screens.reset('game');
+        SS.update();
+        const doneByNils = S.music();   // ...and his theme doesn't come back after
+        if (made) Game.ECS.destroyEntity(nils); else Object.assign(him, home);
+        S.stopMusic();
+        Object.assign(W, saved);
+        W.reset();
+        return {walking, during, stringer, after, talking, fishingByNils, doneByNils,
+            fishing: SS.FISHING, rainMusic: SS.RAIN_MUSIC, nils: SS.NILS_THEME, tracks: SS.FISHING_MUSIC};
+    })()`);
+    assert(result.walking === result.rainMusic, 'walking about in the rain: the rain music');
+    for (const name of ['cast', 'fishing', 'catch', 'cleaning']) {
+        assert(result.during[name] === result.fishing, 'the ' + name + ' screen should bring the fishing music: ' + JSON.stringify(result.during));
+    }
+    assert(result.stringer !== result.fishing, 'the stringer alone is not fishing');
+    assert(result.after === result.rainMusic, 'done fishing, the rain music should come next: ' + JSON.stringify(result));
+    assert(result.talking === result.nils, 'talking to Nils brings his theme');
+    assert(result.fishingByNils === result.fishing, 'fishing beside Nils should bring the fishing music, not his theme: ' + JSON.stringify(result));
+    assert(result.doneByNils === result.rainMusic, 'done fishing beside him, his theme should not come back: ' + JSON.stringify(result));
+    const missing = result.tracks.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    assert(result.tracks.length > 1 && missing.length === 0, 'missing fishing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
+}
+
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testFootsteps, testNilsTheme, testFishingMusic};

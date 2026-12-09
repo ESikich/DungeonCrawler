@@ -18,7 +18,8 @@
  *
  *  Wetness builds in rain or snow (less under a tree or in a forest),
  *  and all at once wading into water; it dries off with time, faster in
- *  warm sun and wind, fastest by a fire.
+ *  warm sun and wind, fastest by a fire. In the bedroll in the forest
+ *  (Game.Camp.bedrollShelters) it stays as it is: no wetter, and no drier.
  *
  *  Like hunger (Game.Hunger) it follows the game clock wherever the player
  *  is, and asleep too. Stages each side do more the further out they go:
@@ -263,6 +264,8 @@ Game.BodyHeat = (function() {
 
     /** How wetness changes per minute at game minute `t` (positive: getting wetter). */
     function wetRate(t) {
+        // In the bedroll in the forest, no wetter, and no drier either.
+        if (Game.Camp.bedrollShelters()) return 0;
         const pos = playerPos();
         if (!Game.Areas.outdoors()) return -WET.dryUnderground;
         const c = Game.Weather.conditions(Math.round(t));

@@ -74,7 +74,12 @@ const {
     testSoundSettings,
     testRainSoundscape,
     testCampfireSound,
-    testFootsteps
+    testFootsteps,
+    testNilsTheme,
+    testFishingMusic,
+    testBedrollKeepsRainOff,
+    testLightningStrikes,
+    testFireInBadWeather
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -85,7 +90,8 @@ const {
     require('./angler.test'),
     require('./hunger.test'),
     require('./body-heat.test'),
-    require('./sound.test')
+    require('./sound.test'),
+    require('./storm.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -160,5 +166,10 @@ testSoundSettings();
 testRainSoundscape();
 testCampfireSound();
 testFootsteps();
+testNilsTheme();
+testFishingMusic();
+testBedrollKeepsRainOff();
+testLightningStrikes();
+testFireInBadWeather();
 
 console.log('Smoke tests passed');

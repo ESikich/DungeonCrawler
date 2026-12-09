@@ -47,6 +47,24 @@
  *  delay is 0 unless given.) It plays through,
  *  then after MUSIC_GAP seconds of quiet, again.
  *
+ *  Old Nils's theme: from the moment you talk to him, at once, for as long
+ *  as you stay within NILS_NEAR tiles of him (round again after the gap);
+ *  walk away and it fades, and the rain's music comes back if it's raining
+ *  (after its delay). While it plays it takes the place of the rain's.
+ *  Starting to fish ends it (the fishing music takes over, and his theme
+ *  doesn't come back after: talk to him again for that).
+ *
+ *  Fishing music: while fishing (picking a square to cast to, the cast
+ *  playing out, landing the catch) or cleaning fish (FISHING_SCREENS), at
+ *  once, the FISHING_MUSIC tracks shuffled, one after another. When that's
+ *  done, the song playing finishes (no fade), and then the music of the
+ *  place and weather comes back (after its own delay, from the song's end);
+ *  start fishing again before it's over and the song just carries on.
+ *  Fishing music comes first, before Nils's theme and the rain's.
+ *
+ *  musicWanted() picks which music should be playing; update() switches to
+ *  it, letting a fishing song finish rather than cutting it off.
+ *
  *  Game.Controller.update calls update() every frame.
  */
 
@@ -93,11 +111,24 @@ Game.Soundscape = (function() {
     const MUSIC_DELAY = 10;    // seconds before weather or time-of-day music starts
     const MUSIC_GAP = 10;      // seconds of quiet before the music plays again
     const MUSIC_FADE_OUT = 6;  // seconds it takes to fade when the rain stops
+    let rainMusic = false;     // past MUSIC_START and not yet down to MUSIC_STOP
+
+    const NILS_THEME = 'assets/sound/music/nilsTheme.ogg';
+    const NILS_NEAR = 8;       // tiles: his theme plays while you're this close to him
+    let nilsTalked = false;    // talked to him, and not walked away since
+
+    const FISHING = 'fishing';  // the key of the fishing music, a shuffled list
+    const FISHING_MUSIC = [1, 2, 3, 4, 5, 6, 7].map(n => `assets/sound/music/fishing/fishing${n}.ogg`);
+    // The screens that are fishing: aiming a cast, the cast out, the catch, cleaning fish.
+    const FISHING_SCREENS = ['cast', 'fishing', 'catch', 'cleaning'];
+
+    Game.Events.on('npc.talked', e => { if (e.npc === 'angler') nilsTalked = true; });
+    Game.Events.on('game.resetStart', () => { nilsTalked = false; rainMusic = false; });
 
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -203,6 +234,35 @@ Game.Soundscape = (function() {
             return gains.map((g, i) => g * RAIN[i].gain);
         },
 
+        /**
+         * The music that should be playing at rain intensity `rain`:
+         * {key, url or urls, delay, gap}, or null for none. Fishing comes
+         * first, then Nils's theme, then the rain.
+         */
+        /** Whether the player is fishing or cleaning fish (one of FISHING_SCREENS is open). */
+        fishing() {
+            return FISHING_SCREENS.some(name => Game.Screens.has(name));
+        },
+
+        musicWanted(rain) {
+            if (this.fishing()) {
+                nilsTalked = false;   // the talk's over: his theme doesn't come back after
+                return {key: FISHING, urls: FISHING_MUSIC, delay: 0, gap: MUSIC_GAP};
+            }
+            if (nilsTalked) {
+                const eid = Game.Screens.has('game') ? Game.Angler.find() : null;
+                const him = eid && Game.ECS.getComponent(eid, 'position');
+                const pos = him && Game.ECS.getComponent(Game.world.playerEid, 'position');
+                if (pos && Math.max(Math.abs(him.x - pos.x), Math.abs(him.y - pos.y)) <= NILS_NEAR) {
+                    return {key: NILS_THEME, delay: 0, gap: MUSIC_GAP};
+                }
+                nilsTalked = false;
+            }
+            if (!rainMusic && rain >= MUSIC_START) rainMusic = true;
+            else if (rainMusic && rain <= MUSIC_STOP) rainMusic = false;
+            return rainMusic ? {key: RAIN_MUSIC, delay: MUSIC_DELAY, gap: MUSIC_GAP} : null;
+        },
+
         update() {
             if (Game.world && Game.world.playerEid) Game.Sound.preload(FOOTSTEP);
             const surface = this.stepTaken();
@@ -219,9 +279,13 @@ Game.Soundscape = (function() {
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: 0.6});
-            const playing = Game.Sound.music() === RAIN_MUSIC;
-            if (!playing && rain >= MUSIC_START) Game.Sound.playMusic(RAIN_MUSIC, {delay: MUSIC_DELAY, gap: MUSIC_GAP});
-            else if (playing && rain <= MUSIC_STOP) Game.Sound.stopMusic({fade: MUSIC_FADE_OUT});
+            const music = this.musicWanted(rain), now = Game.Sound.music();
+            if (music ? music.key !== now : now) {
+                // A fishing song finishes before whatever comes next.
+                const afterCurrent = now === FISHING;
+                if (music) Game.Sound.playMusic(music.key, Object.assign({afterCurrent}, music));
+                else Game.Sound.stopMusic({fade: MUSIC_FADE_OUT, afterCurrent});
+            }
         }
     };
 })();
