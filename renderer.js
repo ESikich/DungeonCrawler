@@ -21,12 +21,12 @@ Game.Renderer = (function() {
     const tileImages = {};
     
     // Private helper functions
-    function renderGlyph(glyph, x, y, color) {
-        ctx.font = Game.font(Game.config.TILE_SIZE - 4);
-        ctx.fillStyle = color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(glyph, x + Game.config.TILE_SIZE / 2, y + Game.config.TILE_SIZE / 2);
+    function renderGlyph(glyph, x, y, color, target = ctx) {
+        target.font = Game.font(Game.config.TILE_SIZE - 4);
+        target.fillStyle = color;
+        target.textAlign = 'center';
+        target.textBaseline = 'middle';
+        target.fillText(glyph, x + Game.config.TILE_SIZE / 2, y + Game.config.TILE_SIZE / 2);
     }
     
     function getTileGlyphColor(tile) {
@@ -42,6 +42,7 @@ Game.Renderer = (function() {
 
     function loadTileImage(name, src) {
         const image = new Image();
+        image.onload = () => { groundVersion++; };
         image.src = src;
         tileImages[name] = image;
     }
@@ -78,12 +79,67 @@ Game.Renderer = (function() {
         return c;
     }
 
-    function renderTileImage(tile, x, y) {
+    function renderTileImage(tile, x, y, target) {
         const image = tileImages[tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
 
-        ctx.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
+        target.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
         return true;
+    }
+
+    function paintGroundTile(target, tile, x, y, deferCaster) {
+        const size = Game.config.TILE_SIZE;
+        target.fillStyle = tintedFill(tile);
+        target.fillRect(x, y, size, size);
+        if (deferCaster && Game.Shadows.isCaster(tile.kind)) return;
+        if (renderTileImage(tile, x, y, target)) return;
+        if (tile.glyph && tile.glyph !== '.' && !tile.features) {
+            renderGlyph(tile.glyph, x, y, getTileGlyphColor(tile), target);
+        }
+    }
+
+    // Keep the current ground and the adjoining screen during a slide. Shore
+    // plants, tree canopies, shadows, actors and weather are separate passes.
+    const groundCache = new Map();
+    let groundVersion = 0;
+    function drawOutdoorGround(grid, cols, rows, left, top) {
+        const size = Game.config.TILE_SIZE;
+        let entry = groundCache.get(grid);
+        if (!entry) {
+            // Reuse the oldest screen's canvas rather than make a new one per
+            // screen: phone browsers are slow to free canvas memory, and the
+            // game slows down as abandoned canvases pile up.
+            let surface;
+            if (groundCache.size === 2) {
+                const oldest = groundCache.keys().next().value;
+                surface = groundCache.get(oldest).surface;
+                groundCache.delete(oldest);
+            } else {
+                surface = document.createElement('canvas');
+            }
+            surface.width = cols * size;    // also clears it and resets its drawing state
+            surface.height = rows * size;
+            entry = {surface, brush: surface.getContext('2d'), cells: [], features: []};
+            entry.brush.textRendering = 'optimizeSpeed';
+            groundCache.set(grid, entry);
+        }
+        const font = Game.font(size - 4);
+        const redraw = entry.fade !== seasonTint.fade || entry.version !== groundVersion || entry.font !== font;
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const tile = grid[y][x];
+                const i = y * cols + x;
+                if (redraw || entry.cells[i] !== tile || entry.features[i] !== !!tile.features) {
+                    paintGroundTile(entry.brush, tile, x * size, y * size, true);
+                    entry.cells[i] = tile;
+                    entry.features[i] = !!tile.features;
+                }
+            }
+        }
+        entry.fade = seasonTint.fade;
+        entry.version = groundVersion;
+        entry.font = font;
+        ctx.drawImage(entry.surface, left, top);
     }
 
     // Draw a tree bending in the wind. The sprite is cut into horizontal
@@ -256,6 +312,7 @@ Game.Renderer = (function() {
             ctx = canvas.getContext('2d');
             // No ligatures: Azeret Mono would join 'fi' into one glyph, which reads as 'fı'.
             ctx.textRendering = 'optimizeSpeed';
+            document.fonts?.addEventListener('loadingdone', () => { groundVersion++; });
             
             if (!canvas || !ctx) {
                 throw new Error('Canvas not supported or not found');
@@ -471,18 +528,14 @@ Game.Renderer = (function() {
             const timed = grid === Game.world.grid && !Game.Slide.active();
             let t = P.begin();
 
-            // Outdoors: ground first, then shadows, then trees/rocks on top
-            // (trees swaying in the wind). Indoors tiles draw in one pass.
-            for (let y = 0; y < rows; y++) {
-                for (let x = 0; x < cols; x++) {
-                    this.renderTile(grid[y][x], x, y, vision, left, top, outdoors);
-                }
-            }
-
             if (!outdoors) {
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) this.renderTile(grid[y][x], x, y, vision, left, top);
+                }
                 if (timed) P.lap('render.ground', t);
                 return;
             }
+            drawOutdoorGround(grid, cols, rows, left, top);
             // Reeds, lily pads, weeds and rocks in the water (shore chunks).
             const featureSeconds = animationSeconds();
             for (let y = 0; y < rows; y++) {
@@ -614,22 +667,7 @@ Game.Renderer = (function() {
             const isSeen = isOutdoors || vision.seen.has(`${x},${y}`);
 
             if (isVisible) {
-                // Fully visible
-                ctx.fillStyle = tintedFill(tile);
-                ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
-
-                if (deferCasterImage && Game.Shadows.isCaster(tile.kind)) {
-                    return;
-                }
-
-                if (renderTileImage(tile, screenX, screenY)) {
-                    return;
-                }
-
-                // Water features (Game.WaterFeatures) draw over the plain tile instead of its wave mark.
-                if (tile.glyph && tile.glyph !== '.' && !tile.features) {
-                    renderGlyph(tile.glyph, screenX, screenY, getTileGlyphColor(tile));
-                }
+                paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage);
             } else if (isSeen) {
                 // Memory (dimmed)
                 const dimColor = tile.color.map(c => Math.floor(c / 4));

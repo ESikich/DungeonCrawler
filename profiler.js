@@ -168,6 +168,7 @@ Game.Perf = (function() {
             overlay.textContent =
                 `fps ${s.fps.toFixed(1)}   frame p50 ${s.dtP50.toFixed(1)} p95 ${s.dtP95.toFixed(1)} ms\n` +
                 `main-thread JS ${s.jsMean.toFixed(2)} ms/frame (p95 ${s.jsP95.toFixed(2)})\n` +
+                `canvases made ${canvasesMade}\n` +
                 (off.length ? `off: ${off.join(', ')}\n` : '') +
                 top.map(([k, v]) => `${k.padEnd(22)} ${v.toFixed(3)}`).join('\n');
         };
@@ -451,10 +452,43 @@ Game.Perf = (function() {
         box.querySelector('#perfClose').onclick = () => box.remove();
     }
 
+    // On a phone there's no F8: with ?profile the overlay opens by itself, with
+    // a row of buttons to turn features off, to see on the device what costs.
+    // It also counts the canvases made, since a count that keeps climbing
+    // while you play means something is being made and thrown away.
+    let canvasesMade = 0;
+    function touchPanel() {
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;right:8px;top:8px;z-index:2001;display:flex;flex-wrap:wrap;gap:4px;max-width:46vw;justify-content:flex-end';
+        for (const name of ['shadows', 'sway', 'clouds', 'leaves', 'tint', 'grey', 'fog', 'rain', 'fireflies', 'hud']) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const show = () => {
+                b.textContent = name;
+                b.style.cssText = 'font:12px monospace;padding:6px 8px;border-radius:6px;border:1px solid #555;' +
+                    (skip[name] ? 'background:#622;color:#fcc;text-decoration:line-through' : 'background:#123;color:#9f9');
+            };
+            b.addEventListener('click', () => { skip[name] = !skip[name]; applyCss(); show(); });
+            show();
+            bar.appendChild(b);
+        }
+        document.body.appendChild(bar);
+    }
+
     if (enabled && typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(frameBoundary);
+        const makeElement = Document.prototype.createElement;
+        Document.prototype.createElement = function(tag, options) {
+            if (String(tag).toLowerCase() === 'canvas') canvasesMade++;
+            return makeElement.call(this, tag, options);
+        };
         document.addEventListener('keydown', e => {
             if (e.key === 'F8') { toggleOverlay(); e.preventDefault(); }
+        });
+        window.addEventListener('load', () => {
+            if (params.has('bench') || !(Game.handheld && Game.handheld())) return;
+            toggleOverlay();
+            touchPanel();
         });
         if (params.has('bench')) {
             window.addEventListener('load', () => {

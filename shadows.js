@@ -64,8 +64,12 @@ Game.Shadows = (function() {
     // at each ground point, the share of the light's disc its spheres hide.
     // This gives real umbra and penumbra (sharp near the caster, soft far
     // away). All casters of a kind share it, and it only changes when the
-    // light moves, so it is cached. Stored as the light let through: black =
-    // full shadow, on opaque white.
+    // light moves, so it is cached. Stored as the light blocked: black, with
+    // alpha = the share of light the caster stops (transparent = fully lit).
+    // Shadows then pile up with ordinary source-over, which works out the same
+    // as multiplying the light let through: 1 - (1 - a)(1 - b). Multiply as a
+    // blend mode is expensive on phone GPUs (each draw copies what's beneath
+    // it first), and this layer is redrawn every frame as the trees sway.
     const shadowSprites = new Map();
     function shadowSprite(kind, light) {
         const T = Game.config.TILE_SIZE;
@@ -102,9 +106,7 @@ Game.Shadows = (function() {
         const step = Math.max(1, Math.ceil(Math.sqrt(width * height / SHADOW_PIXEL_BUDGET)));
         const cols = Math.ceil(width / step), rows = Math.ceil(height / step);
 
-        const canvas = document.createElement('canvas');
-        canvas.width = cols;
-        canvas.height = rows;
+        const canvas = takeCanvas(cols, rows);
         const c = canvas.getContext('2d');
         const image = c.createImageData(cols, rows);
         const data = image.data;
@@ -127,16 +129,19 @@ Game.Shadows = (function() {
                     }
                     lit *= 1 - cover;
                 }
-                const v = Math.round(255 * lit);
                 const i = (py * cols + px) * 4;
-                data[i] = data[i + 1] = data[i + 2] = v;
-                data[i + 3] = 255;
+                data[i] = data[i + 1] = data[i + 2] = 0;
+                data[i + 3] = Math.round(255 * (1 - lit));
             }
         }
         c.putImageData(image, 0, 0);
         sprite = {canvas, left, top, width: cols * step, height: rows * step};
-        if (shadowSprites.size > 64) shadowSprites.clear();
         shadowSprites.set(key, sprite);
+        if (shadowSprites.size > 64) {
+            const oldest = shadowSprites.keys().next().value;
+            giveBack(shadowSprites.get(oldest).canvas);
+            shadowSprites.delete(oldest);
+        }
         return sprite;
     }
 
@@ -172,14 +177,37 @@ Game.Shadows = (function() {
     const treeShadows = new Map();
 
 
+    // Canvases are reused, not made fresh for every shadow. The sun moves each
+    // game minute, so new shadow shapes are made all the time, and phone
+    // browsers are slow to free canvas memory: thrown-away canvases pile up
+    // and the game gets slower with every step. Working canvases go back to
+    // the pool as soon as they're used; a cached shape goes back when the
+    // cache drops it, unless the shadows on screen are still drawn from it.
+    const canvasPool = [];
+    const CANVAS_POOL_MAX = 24;
+    let scratch = null;   // one working canvas, for the raw shadow before it is softened
+
+    function takeCanvas(width, height) {
+        const canvas = canvasPool.pop() || document.createElement('canvas');
+        canvas.width = width;     // also clears it and resets its drawing state
+        canvas.height = height;
+        return canvas;
+    }
+
+    function giveBack(canvas) {
+        if (!canvas || canvasPool.length >= CANVAS_POOL_MAX) return;
+        if (rest && rest.canvases.has(canvas)) return;   // still drawn on screen
+        canvasPool.push(canvas);
+    }
+
     function shadowHash(a, b, c) {
         const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
         return h - Math.floor(h);
     }
 
     /**
-     * Rasterise shadow points into a sprite of the light let through (white =
-     * lit, on opaque white). A point is [x, y, leaf, h, wood]: `leaf` is its
+     * Rasterise shadow points into a sprite of the light blocked (black, alpha =
+     * share blocked; transparent = lit). A point is [x, y, leaf, h, wood]: `leaf` is its
      * leaves' optical depth times the ground area it covers, spread along a
      * streak in `dir`; `wood` the share of light its wood blocks, a
      * 1-pixel stamp along that streak. Leaf depth adds up (light through
@@ -241,22 +269,18 @@ Game.Shadows = (function() {
                 }
             }
         }
-        const raw = document.createElement('canvas');
+        const raw = scratch || (scratch = document.createElement('canvas'));
         raw.width = bw; raw.height = bh;
         const rc = raw.getContext('2d');
         const img = rc.createImageData(bw, bh);
         for (let o = 0; o < depth.length; o++) {
-            const v = Math.round(Math.exp(-depth[o]) * (1 - wood[o]) * 255);
-            img.data[o * 4] = img.data[o * 4 + 1] = img.data[o * 4 + 2] = v;
-            img.data[o * 4 + 3] = 255;
+            // Black, alpha = the light blocked (see shadowSprite).
+            img.data[o * 4 + 3] = Math.round((1 - Math.exp(-depth[o]) * (1 - wood[o])) * 255);
         }
         rc.putImageData(img, 0, 0);
-        // Soften (penumbra); opaque white around it keeps 'multiply' merging exact.
-        const canvas = document.createElement('canvas');
-        canvas.width = bw; canvas.height = bh;
+        // Soften (penumbra). Around it is transparent: no shadow.
+        const canvas = takeCanvas(bw, bh);
         const cc = canvas.getContext('2d');
-        cc.fillStyle = '#fff';
-        cc.fillRect(0, 0, bw, bh);
         if (soft * q > 0.3) cc.filter = `blur(${(soft * q).toFixed(2)}px)`;
         cc.drawImage(raw, 0, 0);
         return {canvas, left, top, width: bw / q, height: bh / q};
@@ -265,7 +289,7 @@ Game.Shadows = (function() {
     /**
      * Rasterise points whose blur grows with height: points are grouped into
      * bands of similar blur (steps of sqrt 2), each band is blurred on its
-     * own, and the bands are multiplied together (each passes its share of
+     * own, and the bands are layered together (each blocks its share of
      * the light), so the base stays crisp and the far tips go soft.
      */
     function rasterBlurBands(points, dir, streak, blurAt, size) {
@@ -288,17 +312,13 @@ Game.Shadows = (function() {
             right = Math.max(right, part.left + part.width); bottom = Math.max(bottom, part.top + part.height);
             q = Math.min(q, part.canvas.width / part.width);
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.ceil((right - left) * q));
-        canvas.height = Math.max(1, Math.ceil((bottom - top) * q));
+        const canvas = takeCanvas(Math.max(1, Math.ceil((right - left) * q)), Math.max(1, Math.ceil((bottom - top) * q)));
         const c = canvas.getContext('2d');
-        c.fillStyle = '#fff';
-        c.fillRect(0, 0, canvas.width, canvas.height);
-        c.globalCompositeOperation = 'multiply';
         c.imageSmoothingEnabled = true;
         for (const part of parts) {
             c.drawImage(part.canvas, (part.left - left) * q, (part.top - top) * q, part.width * q, part.height * q);
         }
+        for (const part of parts) giveBack(part.canvas);   // merged: the bands are done with
         return {canvas, left, top, width: canvas.width / q, height: canvas.height / q};
     }
 
@@ -365,7 +385,13 @@ Game.Shadows = (function() {
             upper: rasterBlurBands(upper, dir, streak, blurAt, scale)
         };
         treeShadows.set(key, cached);
-        if (treeShadows.size > TREE_SHADOW_CACHE_MAX) treeShadows.delete(treeShadows.keys().next().value);
+        if (treeShadows.size > TREE_SHADOW_CACHE_MAX) {
+            const oldest = treeShadows.keys().next().value;
+            const dropped = treeShadows.get(oldest);
+            treeShadows.delete(oldest);
+            if (dropped.lower) giveBack(dropped.lower.canvas);
+            if (dropped.upper) giveBack(dropped.upper.canvas);
+        }
         return cached;
     }
 
@@ -376,8 +402,39 @@ Game.Shadows = (function() {
     // rounds to no shift, so that is only the trees a gust is passing.
     let restCanvas = null;
     let restCtx = null;
-    let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters}
+    let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters, canvases}
     const SHADOW_REDRAW_SHARE = 0.75;   // past this share of casters to redraw, redraw them all
+
+    // The sun moves every game minute, and building the new shadow shapes in
+    // the frame the minute turns over is a visible hitch on a phone. So while
+    // the browser is idle, the shapes this screen uses are built for the next
+    // minute and for one step later (a step outdoors moves the clock several
+    // minutes), one shape per idle slot. The rebuild then finds them cached.
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback
+        ? (fn) => window.requestIdleCallback(fn, {timeout: 500})
+        : (fn) => setTimeout(fn, 30);
+    let preparing = null;   // what the queued shapes are for; a newer rebuild replaces it
+
+    function prepareAhead(used) {
+        const now = Game.Clock.minutes();
+        const day = Game.Clock.MINUTES_PER_DAY;
+        const ahead = new Set([1, Math.max(1, Math.round(Game.Clock.minutesPerTurn()))]);
+        const jobs = [];
+        for (const minutes of ahead) {
+            const light = directLight((now + minutes) % day);
+            if (!light.up || light.strength <= 0.01) continue;
+            for (const shape of used) {
+                jobs.push(shape.startsWith('tree:') ? () => treeShadow(shape.slice(5), light) : () => shadowSprite(shape, light));
+            }
+        }
+        const token = preparing = {};
+        const step = () => {
+            if (preparing !== token || !jobs.length) return;
+            jobs.shift()();
+            idle(step);
+        };
+        idle(step);
+    }
 
     function restCurrent(grid, originX, originY, W, H, T, rows, cols) {
         if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
@@ -396,7 +453,7 @@ Game.Shadows = (function() {
     /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
     function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols) {
         const sprites = {};
-        for (const kind in SHADOW_CASTERS) sprites[kind] = shadowSprite(kind, light);
+        const used = new Set();    // the shadow shapes this screen needs, prepared ahead for the next light
         const day = Game.TreeArt.today();
         const kinds = new Array(rows * cols);
         const casters = [];
@@ -408,7 +465,6 @@ Game.Shadows = (function() {
                 kinds[i] = kind;
                 const caster = SHADOW_CASTERS[kind];
                 if (!caster) continue;
-                const sprite = sprites[kind];
                 const tree = kind === 'tree';
                 const baseX = originX + x * T + Math.round(T / 2);
                 const baseY = originY + y * T + Math.round(T * caster.groundY);
@@ -419,15 +475,19 @@ Game.Shadows = (function() {
                     const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
                     const shadow = Game.TreeArt.shape(name) ? treeShadow(name, light) : null;
                     if (shadow) {
+                        used.add('tree:' + name);
                         const {lower, upper} = shadow;
                         if (lower) add(lower.canvas, baseX + lower.left, baseY + lower.top, lower.width, lower.height, false);
                         if (upper) add(upper.canvas, baseX + upper.left, baseY + upper.top, upper.width, upper.height, true, x, y);
                         continue;
                     }
                 }
+                const sprite = sprites[kind] || (sprites[kind] = shadowSprite(kind, light));
+                used.add(kind);
                 add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
             }
         }
+        prepareAhead(used);
 
         if (!restCanvas) {
             restCanvas = document.createElement('canvas');
@@ -439,25 +499,24 @@ Game.Shadows = (function() {
         }
         const g = restCtx;
         g.save();
-        g.globalCompositeOperation = 'source-over';
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, W, H);
+        g.clearRect(0, 0, W, H);
         g.beginPath();
         g.rect(originX, originY, cols * T, rows * T);
         g.clip();
-        g.globalCompositeOperation = 'multiply';
+        g.globalCompositeOperation = 'source-over';
         g.imageSmoothingEnabled = true;
         for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
         g.restore();
 
-        rest = {grid, originX, originY, W, H, T, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters};
+        rest = {grid, originX, originY, W, H, T, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
+            canvases: new Set(casters.map(c => c.canvas))};   // kept out of the canvas pool while on screen
     }
 
-    // Shadows go on one layer as the light let through (white = lit),
-    // multiplied together: where leafy shadows overlap the light passes both
-    // (darker, but never past full shade, as opaque shadow is already 0).
-    // The layer is then turned into a light multiplier and multiplied onto
-    // the scene.
+    // Shadows go on one layer as the light blocked (alpha), piled up with
+    // source-over: where leafy shadows overlap the light passes both (darker,
+    // but never past full shade). The layer is then turned into a light
+    // multiplier (white = lit) and multiplied onto the scene: the one
+    // multiply blend of the frame.
     function renderShadows(ctx, grid, originX, originY) {
         const light = directLight(Game.Clock.minutes()); // the sun, or the moon at night
         if (!light.up || light.strength <= 0.01) return;
@@ -484,7 +543,7 @@ Game.Shadows = (function() {
         g.drawImage(restCanvas, 0, 0);
 
         // A tree's canopy (and so most of its shadow) sways with the wind.
-        // The patches it covers at rest and swayed are redrawn from white,
+        // The patches it covers at rest and swayed are cleared and redrawn,
         // with every caster that reaches into them (1 px spare for smoothing).
         const casters = rest.casters;
         const seconds = animationSeconds();
@@ -523,26 +582,22 @@ Game.Shadows = (function() {
                 for (let i = 0; i < dirty.length; i += 4) g.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
                 g.clip();
             }
-            g.fillStyle = '#fff';
-            g.fillRect(0, 0, W, H);
-            g.globalCompositeOperation = 'multiply';
+            g.clearRect(0, 0, W, H);   // inside the clip: just the patches
             g.imageSmoothingEnabled = true;
             for (const c of all ? casters : redraw) g.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
         }
         g.restore();
 
-        // Light let through -> light multiplier: invert to the share of light
-        // blocked, scale by opacity (blue-leaning, as skylight fills
-        // shadows), then invert back, so lit ground = white.
+        // Light blocked (alpha a) -> light multiplier 1 - k·a per channel,
+        // blue-leaning as skylight fills shadows: colour the shadow
+        // 1 - k·(1 - tint) where it is, then put white behind it, which
+        // gives colour·a + white·(1 - a). Both are plain alpha blends.
         const k = SHADOW_OPACITY * light.strength;
         g.save();
-        g.globalCompositeOperation = 'difference';
-        g.fillStyle = '#fff';
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = `rgb(${SHADOW_TINT.map(t => 255 - Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);
-        g.globalCompositeOperation = 'multiply';
-        g.fillStyle = `rgb(${SHADOW_TINT.map(t => Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
-        g.fillRect(0, 0, W, H);
-        g.globalCompositeOperation = 'difference';
+        g.globalCompositeOperation = 'destination-over';
         g.fillStyle = '#fff';
         g.fillRect(0, 0, W, H);
 

@@ -553,12 +553,17 @@ Game.WaterFeatures = (function() {
         }
         const idle = window.requestIdleCallback
             ? (fn) => window.requestIdleCallback(fn, {timeout: 2000})
-            : (fn) => setTimeout(() => fn({timeRemaining: () => 8}), 50);
+            : (fn) => setTimeout(() => {
+                const end = performance.now() + 5;
+                fn({timeRemaining: () => Math.max(0, end - performance.now())});
+            }, 50);
         const step = (deadline) => {
-            while (jobs.length && deadline.timeRemaining() > 2) {
+            // Even a generous idle deadline should leave room for the next touch.
+            const end = performance.now() + 5;
+            do {
                 const job = jobs.shift();
                 if (typeof job === 'function') job(); else sprite(...job);
-            }
+            } while (jobs.length && performance.now() < end && deadline.timeRemaining() > 2);
             if (jobs.length) idle(step);
         };
         idle(step);
