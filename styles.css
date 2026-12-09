@@ -355,7 +355,11 @@ canvas {
   box-shadow: inset 0 3px 8px #080f0c;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
+  pointer-events: none;            /* the whole left pane takes the touch */
+  transition: transform 0.12s ease-out;
 }
+:where(.touch-layout) .left-pane { touch-action: none; -webkit-tap-highlight-color: transparent; }
+:where(.touch-layout) .joystick.is-held { transition: none; }
 :where(.touch-layout) .joystick .knob {
   position: absolute;
   left: 50%;
