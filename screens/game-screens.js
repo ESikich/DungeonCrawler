@@ -117,6 +117,7 @@
             let t = P.begin();
             if (!P.skip.hud) {
                 if (top) renderCampHint(playerEid);
+                Game.Renderer.renderMinimap();   // (on the handheld, zoomed in)
                 Game.HUD.render(ctx, Game.state, playerEid);
                 Game.HUD.renderMessages(ctx, Game.world.messages);
             }
@@ -307,7 +308,7 @@
         if (!p) return;
         const T = Game.config.TILE_SIZE;
         const origin = Game.Draw.gridOrigin(Game.world.grid);
-        ctx.save();
+        Game.Camera.begin(ctx);   // the squares are in the world; the panel isn't
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
                 if ((!dx && !dy) || Game.Campfire.whyNotHere(p.x + dx, p.y + dy)) continue;
@@ -319,6 +320,8 @@
         ctx.strokeStyle = why ? '#f66' : '#ffe066';
         ctx.lineWidth = 2;
         ctx.strokeRect(origin.x + spot.x * T + 1, origin.y + spot.y * T + 1, T - 2, T - 2);
+        Game.Camera.end(ctx);
+        ctx.save();
         const lines = [why || 'Build the fire here?', Game.controlHint('Arrows: pick a spot   Enter: build   Esc: cancel', 'Stick: pick a spot   A: build   B: cancel')];
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
@@ -366,7 +369,7 @@
             // Out of the way of the fire: in the half of the play area the player isn't in.
             const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const T = Game.config.TILE_SIZE, H = Game.config.SCREEN_PIXEL_HEIGHT;
-            const playerY = pos ? Game.Draw.gridOrigin(Game.world.grid).y + (pos.y + 0.5) * T : H / 2;
+            const playerY = pos ? Game.Camera.toScreen(0, Game.Draw.gridOrigin(Game.world.grid).y + (pos.y + 0.5) * T).y : H / 2;
             Game.Draw.progressBand(ctx, {
                 y: playerY > H / 2 ? H * 0.25 : H * 0.75,
                 title: d.title, share: d.share, detail: d.done + ' of ' + d.minutes + ' min',

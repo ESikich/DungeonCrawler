@@ -144,7 +144,7 @@
             if (!t) return;
             if (t.kind === 'dungeonEntrance' && this.outdoors()) Game.Dungeons.enter();
             if (t.kind === 'downStairs') Game.Dungeons.descend();
-            if (t.kind === 'dungeonExit') Game.Dungeons.climb({x: Math.sign(x - fromX), y: Math.sign(y - fromY)});
+            if (t.kind === 'dungeonExit') Game.Dungeons.climb();
         },
 
         /**

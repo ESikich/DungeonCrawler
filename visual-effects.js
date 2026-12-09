@@ -270,8 +270,10 @@ Game.VisualEffects = (function() {
             // Get current shake offset
             const shakeOffset = this.DungeonShake.getOffset();
             
-            // Render damage numbers with shake applied
+            // Render damage numbers with shake applied, where they are in the world (Game.Camera)
+            Game.Camera.begin(ctx);
             this.DamageNumbers.render(ctx, shakeOffset);
+            Game.Camera.end(ctx);
         },
         
         // Clear all effects

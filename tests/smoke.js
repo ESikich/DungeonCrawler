@@ -24,6 +24,8 @@ const {
     testWalkGlides,
     testOverworldMapToggle,
     testDungeonEntryAndExit,
+    testCaveMouths,
+    testHandheldCamera,
     testDungeonBacktrackingAndPersistence,
     testDungeonMaxDepthMatchesEntryLevel,
     testDungeonStairsRespectMaxDepth,
@@ -116,6 +118,8 @@ testTurnProcessing();
 testWalkGlides();
 testOverworldMapToggle();
 testDungeonEntryAndExit();
+testCaveMouths();
+testHandheldCamera();
 testDungeonBacktrackingAndPersistence();
 testDungeonMaxDepthMatchesEntryLevel();
 testDungeonStairsRespectMaxDepth();

@@ -49,28 +49,92 @@ Game.OverworldGen = (function() {
         return overworldRange(section, 905, 0, 8) === 0;
     }
 
+    // A cave mouth is a 3x3 of rock with the entrance in the middle, open
+    // only at the bottom: the tile below it is the way in (and where you come
+    // back out), and the one below that is kept open to walk up from.
+    const isLand = tile => !!tile && !Tile.isWater(tile) && tile.kind !== 'bridge';
+
+    /** Whether a cave mouth fits with its entrance at (x, y): all land, clear of the screen's edges. */
+    function caveMouthFits(x, y) {
+        if (x < 2 || x > Game.config.SCREEN_WIDTH - 3 || y < 2 || y > Game.config.SCREEN_HEIGHT - 4) return false;
+        for (let dy = -1; dy <= 2; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dy === 2 && dx !== 0) continue;
+                if (!isLand(grid[y + dy][x + dx])) return false;
+            }
+        }
+        return grid[y][x].walkable && grid[y + 1][x].walkable;
+    }
+
     function findOverworldDungeonEntrance(section) {
         const preferred = {
             x: overworldRange(section, 906, 3, Game.config.SCREEN_WIDTH - 4),
-            y: overworldRange(section, 907, 3, Game.config.SCREEN_HEIGHT - 4)
+            y: overworldRange(section, 907, 3, Game.config.SCREEN_HEIGHT - 5)
         };
-        let best = null;
-        let bestDistance = Infinity;
-
-        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
-                const tile = grid[y][x];
-                if (!tile || !tile.walkable || tile.kind === 'bridge') continue;
-
-                const distance = Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
-                if (distance < bestDistance) {
-                    best = {x: x, y: y};
-                    bestDistance = distance;
+        // The spots, nearest first: where a cave mouth fits and its way in
+        // still leads out to the screen's edges; failing that, where it fits;
+        // failing that, any open land.
+        const byDistance = fits => {
+            const spots = [];
+            for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
+                for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
+                    if (fits(x, y)) spots.push({x, y, distance: Math.abs(x - preferred.x) + Math.abs(y - preferred.y)});
                 }
             }
-        }
+            return spots.sort((a, b) => a.distance - b.distance).map(({x, y}) => ({x, y}));
+        };
+        const fitting = byDistance(caveMouthFits);
+        return fitting.find(spot => wayOutFromCaveMouth(spot.x, spot.y)) || fitting[0]
+            || byDistance((x, y) => x >= 2 && x <= Game.config.SCREEN_WIDTH - 3 && y >= 2 && y <= Game.config.SCREEN_HEIGHT - 4
+                && grid[y][x].walkable && isLand(grid[y][x]))[0]
+            || {x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: Math.floor(Game.config.SCREEN_HEIGHT / 2)};
+    }
 
-        return best || {x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: Math.floor(Game.config.SCREEN_HEIGHT / 2)};
+    /** Whether, with a cave mouth at (x, y), its way in would lead out to the screen's edges. */
+    function wayOutFromCaveMouth(x, y) {
+        const width = gridWidth(grid), height = gridHeight(grid);
+        // The mouth's rock and the entrance: all of its 3x3 but the way in.
+        const shut = (cx, cy) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1 && !(cx === x && cy === y + 1);
+        const open = (cx, cy) => inGrid(cx, cy) && !shut(cx, cy)
+            && (grid[cy][cx].walkable || (cx === x && (cy === y + 1 || cy === y + 2)));   // (the way in is cleared)
+        const seen = new Set([x + ',' + (y + 1)]);
+        const queue = [{x, y: y + 1}];
+        for (let head = 0; head < queue.length; head++) {
+            const c = queue[head];
+            if (c.x === 0 || c.y === 0 || c.x === width - 1 || c.y === height - 1) return true;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nx = c.x + dx, ny = c.y + dy, key = nx + ',' + ny;
+                if (seen.has(key) || !open(nx, ny)) continue;
+                seen.add(key);
+                queue.push({x: nx, y: ny});
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The cave mouth with its entrance at (x, y): rock on its sides and top,
+     * the entrance, and the way in below it. If that way in is shut off from
+     * the screen's edges (in a thicket, say), a path is cut straight down.
+     */
+    function placeCaveMouth(x, y) {
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 1) continue;
+                const tile = grid[y + dy] && grid[y + dy][x + dx];
+                if (tile && (tile.walkable || isLand(tile))) applyOverworldTile(x + dx, y + dy, Tile.rock());   // (deep water stays: it shuts the side as well)
+            }
+        }
+        applyOverworldTile(x, y, Tile.dungeonEntrance());
+        for (const dy of [1, 2]) {
+            const tile = grid[y + dy] && grid[y + dy][x];
+            if (tile && !tile.walkable) applyOverworldTile(x, y + dy, Tile.isWater(tile) ? Tile.bridge() : Tile.grass());
+        }
+        if (startAreaReach(x, y + 1).touchesEdge) return;
+        for (let ty = y + 3; ty < Game.config.SCREEN_HEIGHT; ty++) {
+            const tile = grid[ty][x];
+            if (!tile.walkable) applyOverworldTile(x, ty, Tile.isWater(tile) ? Tile.bridge() : Tile.grass());
+        }
     }
 
     function placeDungeonEntranceForSection(section) {
@@ -79,7 +143,7 @@ Game.OverworldGen = (function() {
         const entrance = section.x === 0 && section.y === 0
             ? { x: Math.floor(Game.config.SCREEN_WIDTH / 2), y: 4 }
             : findOverworldDungeonEntrance(section);
-        applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
+        placeCaveMouth(entrance.x, entrance.y);
         return entrance;
     }
 
@@ -1344,7 +1408,7 @@ Game.OverworldGen = (function() {
             for (let y = entrance.y + 1; y <= spawn.y; y++) {
                 applyOverworldTile(entrance.x, y, Tile.grass());
             }
-            applyOverworldTile(entrance.x, entrance.y, Tile.dungeonEntrance());
+            placeCaveMouth(entrance.x, entrance.y);
             matchOverworldSeams(section);
         });
         return {grid: built.grid, spawn, entrance};

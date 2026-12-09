@@ -179,12 +179,8 @@ Game.Dungeons = (function() {
         const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
         Game.Vision.resetPlayer(vision ? vision.baseRadius : 2);
         // What the player has seen of a floor is kept with the floor
-        // (place.seen), and their sight writes straight into it, as the live
-        // grid is the place's own: a floor they come back to is as explored
-        // as they left it, a mapping scroll's work included.
-        const place = Game.Places.live();
-        const sight = Game.ECS.getComponent(Game.world.playerEid, 'vision');
-        if (place && sight) sight.seen = place.seen || (place.seen = sight.seen);
+        // (place.seen, see Game.Vision.update): a floor they come back to is
+        // as explored as they left it, a mapping scroll's work included.
         Game.Vision.update(Game.world.playerEid);
         addMessage(message);
     }
@@ -213,19 +209,18 @@ Game.Dungeons = (function() {
         },
 
         /**
-         * Climb out of the dungeon onto the overworld, beside its entrance on
-         * the side the player came up (exitDirection {x, y}; below it if none).
+         * Climb out of the dungeon onto the overworld, on the tile below its
+         * entrance: the cave mouth's only way in and out (see Game.OverworldGen).
          */
-        exit(exitDirection) {
+        exit() {
             const dungeon = active();
             leavePlace();
             Game.Places.showOverworld(dungeon && dungeon.section ? dungeon.section : {x: 0, y: 0});
 
             const entrance = (dungeon && dungeon.entrance) || entranceHere() || {x: 12, y: 4};
-            const dir = exitDirection && (exitDirection.x !== 0 || exitDirection.y !== 0) ? exitDirection : {x: 0, y: 1};
             const p = playerPos();
-            p.x = clamp(entrance.x + dir.x, 0, gridWidth(Game.world.grid) - 1);
-            p.y = clamp(entrance.y + dir.y, 0, gridHeight(Game.world.grid) - 1);
+            p.x = clamp(entrance.x, 0, gridWidth(Game.world.grid) - 1);
+            p.y = clamp(entrance.y + 1, 0, gridHeight(Game.world.grid) - 1);
             if (Game.world.grid[p.y][p.x] && !Game.world.grid[p.y][p.x].walkable) {
                 Game.world.grid[p.y][p.x] = Tile.grass();
             }
@@ -238,9 +233,9 @@ Game.Dungeons = (function() {
         },
 
         /** Up a floor, by the up stair (out onto the overworld from the first floor). */
-        climb(exitDirection) {
+        climb() {
             if (Game.state.floor === -1) {
-                this.exit(exitDirection);
+                this.exit();
                 return;
             }
             const floor = Game.state.floor + 1;

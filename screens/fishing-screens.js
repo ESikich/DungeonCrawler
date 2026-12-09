@@ -502,7 +502,7 @@
         const origin = Game.Draw.gridOrigin(grid);
         const T = Game.config.TILE_SIZE;
         const R = aimRange();
-        ctx.save();
+        Game.Camera.begin(ctx);   // the water in reach, the line and the aim are in the world; the panel isn't
         for (let y = p.y - R; y <= p.y + R; y++) {
             for (let x = p.x - R; x <= p.x + R; x++) {
                 if (!inBounds(x, y) || !Game.Fishing.inRange(p.x, p.y, x, y, R)) continue;
@@ -525,6 +525,8 @@
         ctx.strokeStyle = h ? '#ffe066' : '#f66';
         ctx.lineWidth = 2;
         ctx.strokeRect(origin.x + cast.x * T + 1, origin.y + cast.y * T + 1, T - 2, T - 2);
+        Game.Camera.end(ctx);
+        ctx.save();
 
         const lines = [Game.Fishing.describeSpot(h), Game.controlHint('Arrows: aim   Enter: cast   Esc: put away', 'Stick: aim   A: cast   B: put away')];
         const rig = Game.Tackle.current();
@@ -745,12 +747,12 @@
         const origin = Game.Draw.gridOrigin(Game.world.grid);
         const T = Game.config.TILE_SIZE;
         const now = Date.now();
-        ctx.save();
+        Game.Camera.begin(ctx);   // the line and the bobber (or lure) are in the world; the panel isn't
         const px = origin.x + (p.x + 0.5) * T, py = origin.y + (p.y + 0.5) * T;
         if (f.plan.retrieve) {
             renderRetrieve(f, origin, T, px, py, now);
+            Game.Camera.end(ctx);
             renderFishingPanel(f, now);
-            ctx.restore();
             return;
         }
         // The line and the bobber: it bobs while waiting, dips on a bite, and comes in while reeling.
@@ -780,8 +782,8 @@
             ctx.arc(bx, by + 2, 9 + (now / 40) % 8, 0, Math.PI * 2);
             ctx.stroke();
         }
+        Game.Camera.end(ctx);
         renderFishingPanel(f, now);
-        ctx.restore();
     }
 
     // Lure colours, by what's tied on.

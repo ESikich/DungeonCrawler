@@ -49,6 +49,7 @@ const browserScripts = [
     'tree-art.js',
     'weather-view.js',
     'shadows.js',
+    'camera.js',
     'renderer.js',
     'visual-effects.js',
     'visual-integration.js',

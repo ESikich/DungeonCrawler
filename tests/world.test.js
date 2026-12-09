@@ -230,8 +230,7 @@ function testDungeonEntryAndExit() {
                 area: Game.Areas.where(),
                 floor: Game.state.floor,
                 returnedWalkable: returnTile && returnTile.walkable,
-                returnedOppositeExitSide: overworldPos.x === entrance.x + 1 &&
-                    overworldPos.y === entrance.y
+                returnedBelow: overworldPos.x === entrance.x && overworldPos.y === entrance.y + 1
             };
         })();
     `);
@@ -241,7 +240,52 @@ function testDungeonEntryAndExit() {
     assert(result.hasDownStairs, 'dungeon should still place down stairs');
     assert(result.area === 'overworld' && result.floor === 0, 'Dungeons.exit() should return to the overworld');
     assert(result.returnedWalkable, 'player should return to a walkable overworld tile');
-    assert(result.returnedOppositeExitSide, 'player should return on the side matching their stair approach direction');
+    assert(result.returnedBelow, 'player should come out below the entrance, whichever way they left the stair');
+}
+
+function testCaveMouths() {
+    const result = run(`
+        (function() {
+            const G = Game.OverworldGen, W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
+            const bad = [];
+            let mouths = 0;
+            // Each cave mouth: rock (or water) on its sides and top, the way in below, and from there out to an edge.
+            const check = (grid, e, where) => {
+                if (!e) return;
+                mouths++;
+                const at = (dx, dy) => grid[e.y + dy] && grid[e.y + dy][e.x + dx];
+                if (!at(0, 0) || at(0, 0).kind !== 'dungeonEntrance') bad.push(where + ': no entrance');
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    if ((dx === 0 && dy === 0) || (dx === 0 && dy === 1)) continue;
+                    const t = at(dx, dy);
+                    if (!t || t.walkable) bad.push(where + ': open at ' + dx + ',' + dy);
+                }
+                if (!at(0, 1) || !at(0, 1).walkable) bad.push(where + ': no way in below');
+                const seen = new Set([e.x + ',' + (e.y + 1)]), queue = [{x: e.x, y: e.y + 1}];
+                let edge = false;
+                while (queue.length && !edge) {
+                    const c = queue.shift();
+                    if (c.x === 0 || c.y === 0 || c.x === W - 1 || c.y === H - 1) edge = true;
+                    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        const nx = c.x + dx, ny = c.y + dy, k = nx + ',' + ny;
+                        if (seen.has(k) || nx < 0 || ny < 0 || nx >= W || ny >= H || !grid[ny][nx].walkable) continue;
+                        seen.add(k); queue.push({x: nx, y: ny});
+                    }
+                }
+                if (!edge) bad.push(where + ': way in cut off');
+            };
+            const start = G.generateStart();
+            check(start.grid, start.entrance, 'start');
+            for (let sy = -6; sy <= 6; sy++) for (let sx = -6; sx <= 6; sx++) {
+                if (sx === 0 && sy === 0) continue;
+                const built = G.generateOverworldSection({x: sx, y: sy});
+                check(built.grid, built.entrance, sx + ',' + sy);
+            }
+            return {mouths, bad: bad.slice(0, 8), badCount: bad.length};
+        })();
+    `);
+    assert(result.mouths >= 5, 'there should be cave mouths to check: ' + result.mouths);
+    assert(result.badCount === 0, result.badCount + ' cave mouths are wrong: ' + result.bad.join('; '));
 }
 
 function testDungeonBacktrackingAndPersistence() {
@@ -1027,6 +1071,42 @@ function testOverworldWaterAndBridgeShapes() {
     assert(result.bridgeComponents <= 1, 'overworld chunks should have at most one bridge');
 }
 
+function testHandheldCamera() {
+    const result = run(`
+        (function() {
+            const C = Game.Camera, L = Game.Layout, before = L.mode();
+            const T = Game.config.TILE_SIZE, W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const saved = {x: p.x, y: p.y};
+            const at = (x, y) => { p.x = x; p.y = y; Game.Walk.reset(); return C.view(); };
+            L.set('keyboard');
+            const keyboard = C.view();
+            L.set('touch');
+            const middle = at(12, 8), corner = at(0, 0), far = at(W - 1, H - 1);
+            // A grid smaller than the view is shown whole, in the middle.
+            const grid = Game.world.grid;
+            Game.world.grid = Array.from({length: 6}, () => Array.from({length: 6}, () => Game.Tile.grass()));
+            const small = at(1, 1);
+            Game.world.grid = grid;
+            p.x = saved.x; p.y = saved.y; Game.Walk.reset();
+            L.set(before);
+            const origin = (g) => Game.Util.gridOrigin(g);
+            return {keyboard, middle, corner, far, small, cols: C.COLS, rows: C.ROWS, W: W * T, H: H * T,
+                smallOrigin: origin({length: 6, 0: {length: 6}})};
+        })();
+    `);
+    const r = result;
+    assert(r.keyboard === null, 'with the keyboard the whole screen should show');
+    assert(r.cols === 14 && r.rows === 10, 'the handheld view should be 14 tiles by 10');
+    assert(r.middle && r.middle.left === (12 + 1 - r.cols / 2) * 32 && r.middle.top === (8 + 1 - r.rows / 2) * 32,
+        'on the handheld the view should be whole tiles, the player just left of and above the middle: ' + JSON.stringify(r.middle));
+    assert(r.middle.w === r.middle.scale * r.cols * 32 && r.middle.h === r.middle.scale * r.rows * 32 && Number.isInteger(r.middle.scale * 32),
+        'the view should be whole-pixel tiles: ' + JSON.stringify(r.middle));
+    assert(r.corner.left === 0 && r.corner.top === 0, 'in a corner the view should stop at the edges: ' + JSON.stringify(r.corner));
+    assert(Math.abs(r.far.left - (r.W - r.cols * 32)) <= 1 && Math.abs(r.far.top - (r.H - r.rows * 32)) <= 1, 'in the far corner too: ' + JSON.stringify(r.far));
+    assert(r.small && r.small.left < r.smallOrigin.x && r.small.top < r.smallOrigin.y, 'a grid smaller than the view should show whole: ' + JSON.stringify(r));
+}
+
 module.exports = {
     testScreenSlideHoldsMoves,
     testHeldKeyStepsOncePerGlide,
@@ -1037,6 +1117,8 @@ module.exports = {
     testTurnProcessing,
     testOverworldMapToggle,
     testDungeonEntryAndExit,
+    testCaveMouths,
+    testHandheldCamera,
     testDungeonBacktrackingAndPersistence,
     testDungeonMaxDepthMatchesEntryLevel,
     testDungeonStairsRespectMaxDepth,

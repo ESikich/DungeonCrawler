@@ -57,11 +57,20 @@ Game.Vision = (function() {
             return canSee;
         },
 
-        /** Work out what `eid` sees now, and add it to what it has seen. */
+        /**
+         * Work out what `eid` sees now, and add it to what it has seen. What
+         * the player has seen is kept with the place it's of (place.seen),
+         * so each overworld screen, chunk and dungeon floor remembers its own
+         * (the minimap's fog of war, and dungeon floors as they were left).
+         */
         update(eid) {
             const pos = Game.ECS.getComponent(eid, 'position');
             const v = Game.ECS.getComponent(eid, 'vision');
             if (!pos || !v) return;
+            if (eid === Game.world.playerEid && Game.Places) {
+                const place = Game.Places.live();
+                if (place && place.grid === Game.world.grid) v.seen = place.seen || (place.seen = new Set());
+            }
             v.visible.clear();
             v.visible.add(pos.x + ',' + pos.y);
             v.seen.add(pos.x + ',' + pos.y);

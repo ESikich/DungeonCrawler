@@ -284,6 +284,11 @@ Game.Renderer = (function() {
         return true;
     }
 
+    // The minimap (see renderMinimap): its tiles, drawn when they change.
+    const MINIMAP_PAD = 8, MINIMAP_MAX = 160;   // px round it, and most px across
+    const MINIMAP_MIN = 80, MINIMAP_OVER = 150; // px: the least room beside the view; across, over it
+    const minimap = {canvas: null, grid: null, key: null};
+
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
 
@@ -376,7 +381,7 @@ Game.Renderer = (function() {
             const P = Game.Perf;
             const off = P.skip;
             let t = P.begin();
-            ctx.save();
+            Game.Camera.begin(ctx);   // (on the handheld, zoomed in around the player)
             ctx.translate(shakeOffset.x, shakeOffset.y);
             const sliding = Game.Slide.active();
             if (sliding) {
@@ -406,7 +411,7 @@ Game.Renderer = (function() {
             // Fireflies glow, so they go on top of the night lighting.
             if (!sliding && !off.fireflies) this.renderFireflies(world);
             t = P.lap('render.fireflies', t);
-            ctx.restore();
+            Game.Camera.end(ctx);
         },
 
         // Campfires (Game.Campfire): the animated sprite (8 frames of 32×32
@@ -479,6 +484,74 @@ Game.Renderer = (function() {
                     ctx.closePath();
                     ctx.fill();
                 });
+            }
+            ctx.restore();
+        },
+
+        // On the handheld, zoomed in (Game.Camera): the whole of the area in
+        // the space beside the view, top right, as far as it's been seen (fog
+        // of war: what's in sight now bright, what was seen before dimmer,
+        // the rest dark), with the view's square on it and the player.
+        renderMinimap() {
+            const v = Game.Camera.view();
+            const grid = Game.world.grid;
+            const eid = Game.world.playerEid;
+            const sight = eid && Game.ECS.getComponent(eid, 'vision');
+            const pos = eid && Game.ECS.getComponent(eid, 'position');
+            if (!v || !grid || !sight || !pos) return;
+            const cols = gridWidth(grid), rows = gridHeight(grid);
+            const W = Game.config.SCREEN_PIXEL_WIDTH;
+            // Beside the view if there's room; otherwise over its top right corner.
+            const room = W - (v.x + v.w) - 2 * MINIMAP_PAD;
+            const beside = room >= MINIMAP_MIN;
+            const cell = Math.max(1, Math.floor((beside ? Math.min(room, MINIMAP_MAX) : MINIMAP_OVER) / cols));
+            const mw = cols * cell, mh = rows * cell;
+            const mx = beside ? v.x + v.w + MINIMAP_PAD + Math.floor((room - mw) / 2) : v.x + v.w - mw - MINIMAP_PAD;
+            const my = v.y + MINIMAP_PAD;
+            // The tiles only change as the player moves or sees more: drawn
+            // to a canvas of their own then, and that drawn each frame.
+            const key = cols + 'x' + rows + ':' + cell + ':' + pos.x + ',' + pos.y + ':' + sight.seen.size + ':' + Math.floor(Date.now() / 1000);
+            if (!minimap.canvas) minimap.canvas = document.createElement('canvas');
+            const c = minimap.canvas;
+            if (minimap.grid !== grid || minimap.key !== key) {
+                minimap.grid = grid;
+                minimap.key = key;
+                if (c.width !== mw || c.height !== mh) { c.width = mw; c.height = mh; }
+                const g = c.getContext('2d');
+                updateSeasonTint(Game.TreeArt.today());
+                g.fillStyle = '#07070c';
+                g.fillRect(0, 0, mw, mh);
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) {
+                        const k = x + ',' + y;
+                        if (!sight.seen.has(k)) continue;
+                        g.fillStyle = getMapTileColor(grid[y][x]);
+                        g.fillRect(x * cell, y * cell, cell, cell);
+                        if (!sight.visible.has(k)) {
+                            g.fillStyle = 'rgba(0,0,0,0.45)';
+                            g.fillRect(x * cell, y * cell, cell, cell);
+                        }
+                    }
+                }
+            }
+            ctx.save();
+            ctx.fillStyle = 'rgba(0,0,0,0.6)';
+            ctx.fillRect(mx - 3, my - 3, mw + 6, mh + 6);
+            ctx.drawImage(c, mx, my);
+            ctx.strokeStyle = 'rgba(160,170,190,0.6)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(mx - 2.5, my - 2.5, mw + 5, mh + 5);
+            // The player, and the view's square (not mid-slide: it's between two screens then).
+            ctx.fillStyle = '#ff3b3b';
+            ctx.fillRect(mx + pos.x * cell, my + pos.y * cell, cell, cell);
+            if (!Game.Slide.active()) {
+                const T = Game.config.TILE_SIZE, o = gridOrigin(grid);
+                const vx = (v.left - o.x) / T, vy = (v.top - o.y) / T;
+                const x0 = Math.max(0, vx), y0 = Math.max(0, vy);
+                const x1 = Math.min(cols, vx + Game.Camera.COLS), y1 = Math.min(rows, vy + Game.Camera.ROWS);
+                ctx.strokeStyle = '#fff';
+                ctx.strokeRect(Math.round(mx + x0 * cell) + 0.5, Math.round(my + y0 * cell) + 0.5,
+                    Math.round((x1 - x0) * cell) - 1, Math.round((y1 - y0) * cell) - 1);
             }
             ctx.restore();
         },

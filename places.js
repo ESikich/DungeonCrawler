@@ -5,8 +5,9 @@
  *  Places (Game.world.places) are kept by key: 'ow:x,y' an overworld
  *  screen, 'ow:x,y/...' a forest or shore chunk inside one,
  *  'dungeon:<id>:<floor>' a dungeon floor. A place is {grid, entities}; an
- *  overworld screen also has its section, a dungeon floor its rooms and
- *  what the player has seen of it (see Game.Dungeons). The
+ *  overworld screen also has its section, a dungeon floor its rooms; any
+ *  place, once the player has been there, what they've seen of it (seen,
+ *  see Game.Vision). The
  *  live grid (Game.world.grid) is the place's own, not a copy, so what
  *  changes on screen is kept as it happens; only the things there
  *  (monsters, items on the ground) move in and out of the ECS: save()
