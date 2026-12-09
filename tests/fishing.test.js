@@ -464,6 +464,7 @@ function testFishing() {
                 caught: !!landed && landed.catch === run.result.catch};
             rt.landTimes = [0, 3, 8].map(d => F.landMinutes(d));
             landed.catch.page = 'choice';
+            landed.shownAt = -Infinity;   // (up long enough to take a key)
             press('r');
             rt.backToCast = Game.Screens.name();
             // Striking outside the zone loses it.
@@ -991,6 +992,83 @@ function testFishingRules() {
     assert(r.keptCounts, 'a kept fish should count toward today\'s limit (' + r.keptDebug + ')');
 }
 
+function testHandheldFishingButtons() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const F = Game.Fishing, S = Game.Screens;
+            const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
+            const g0 = Game.world.grid;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
+            Game.Places.save();
+            Game.state.timeMinutes = 12 * 60; Game.Weather.force = 0;
+            Game.Areas.enterShore(1, 0, Game.Tile.water());
+            S.reset('game');
+            const water = F.startTarget();
+            S.open('cast', {target: water});
+            const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
+            const land = () => {
+                const c = F.cast(water.x, water.y, seq([0.999, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01])).catch;
+                c.page = 'choice';
+                return S.open('catch', {catch: c});
+            };
+            const out = {};
+            // Pressed the moment the fish comes up (mashing the strike): taken, and nothing happens.
+            let screen = land();
+            out.earlyTaken = S.control('B');
+            out.earlyStillUp = S.is('catch');
+            screen.shownAt = -Infinity;
+            out.aTaken = S.control('A');
+            out.aKept = !S.has('catch') && F.stringerFish().length === 1;
+            screen = land(); screen.shownAt = -Infinity;
+            S.control('B');
+            out.bReleased = !S.has('catch') && F.stringerFish().length === 1;
+            // One that must go back: A does nothing, B lets it go.
+            screen = land(); screen.shownAt = -Infinity;
+            screen.catch.mustRelease = 'You have to let it go: testing.';
+            S.control('A');
+            out.aRefused = S.is('catch');
+            S.control('B');
+            out.bLetGo = !S.has('catch') && F.stringerFish().length === 1;
+            // The guide page turns by its keys: not taken.
+            screen = land(); screen.catch.page = 'guide';
+            out.guideNotTaken = S.control('A') === false;
+            S.close('catch');
+            // The stringer: A cleans the fish picked and B lets it go, each moving down; Start is done.
+            screen = land(); screen.shownAt = -Infinity; S.control('A');
+            out.two = F.stringerFish().length;
+            S.find('cast').cancel();
+            out.stringer = S.name();
+            const s = Game.state.stringer;
+            s.fish.forEach((f, i) => F.markStringer(i, 'clean'));
+            s.row = 0;
+            S.control('B');
+            out.afterB = {first: s.fish[0].choice, row: s.row};
+            S.control('B');
+            out.afterLast = {second: s.fish[1].choice, row: s.row};
+            S.control('A');
+            out.reCleaned = s.fish[1].choice;
+            S.control('Select');
+            out.selectBack = S.name();
+            S.find('cast').cancel();
+            S.control('Start');
+            out.startDone = S.name();
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert(r.earlyTaken && r.earlyStillUp, 'a button pressed as the fish comes up should do nothing: ' + JSON.stringify(r));
+    assert(r.aTaken && r.aKept && r.bReleased, 'on the catch, A should keep it and B let it go: ' + JSON.stringify(r));
+    assert(r.aRefused && r.bLetGo, 'a fish that must go back: A does nothing, B lets it go: ' + JSON.stringify(r));
+    assert(r.guideNotTaken, 'the guide page should turn by its keys');
+    assert(r.two === 2 && r.stringer === 'stringer', 'two fish on the stringer: ' + JSON.stringify(r));
+    assert(r.afterB.first === 'release' && r.afterB.row === 1 && r.afterLast.second === 'release' && r.afterLast.row === 1 && r.reCleaned === 'clean',
+        'on the stringer, B should let the fish go and A clean it, each moving down to the last: ' + JSON.stringify(r));
+    assert(r.selectBack === 'cast' && r.startDone !== 'stringer', 'Select should go back to fishing, Start finish: ' + JSON.stringify(r));
+}
+
 module.exports = {
     testFishingPoleDelivery,
     testShoreChunks,
@@ -998,5 +1076,6 @@ module.exports = {
     testFishing,
     testShoreTime,
     testTackle,
-    testFishingRules
+    testFishingRules,
+    testHandheldFishingButtons
 };

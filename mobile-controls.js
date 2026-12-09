@@ -27,9 +27,16 @@ Game.MobileControls = (() => {
         }
     }
 
-    function press(id, button, key = keyFor(button.dataset.control)) {
-        held.set(id, {button, key});
+    // A button (no key given) goes first to the top screen, which can take
+    // it itself (Game.Screens.control); otherwise it's pressed as its key.
+    function press(id, button, key) {
         button.classList.add('is-held');
+        if (key === undefined) {
+            const control = button.dataset.control;
+            if (Game.Screens.control(control)) { held.set(id, {button, key: null}); return; }
+            key = keyFor(control);
+        }
+        held.set(id, {button, key});
         const event = new KeyboardEvent('keydown', {key, code: key === ' ' ? 'Space' : key, cancelable: true});
         Game.Keys.press(key, event);
         Game.Screens.input(key, event);
@@ -147,7 +154,7 @@ Game.MobileControls = (() => {
         if (!input) return;
         held.delete(id);
         const others = [...held.values()];
-        if (!others.some(other => other.key === input.key)) Game.Keys.release(input.key);
+        if (input.key !== null && !others.some(other => other.key === input.key)) Game.Keys.release(input.key);
         if (!others.some(other => other.button === input.button)) input.button.classList.remove('is-held');
     }
 

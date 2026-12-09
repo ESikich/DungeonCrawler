@@ -65,6 +65,7 @@ const {
     testShoreTime,
     testTackle,
     testFishingRules,
+    testHandheldFishingButtons,
     testTiredness,
     testAngler,
     testHunger,
@@ -153,6 +154,7 @@ testShoreChunks();
 testWaterFeatures();
 testFishing();
 testFishingRules();
+testHandheldFishingButtons();
 testShoreTime();
 testTackle();
 testAngler();

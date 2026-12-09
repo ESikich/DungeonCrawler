@@ -146,8 +146,8 @@ function testCampfireSound() {
         return {none, beside, right, left, far, low, out};
     })()`);
     assert(result.none === 0, 'no fire, no crackle');
-    assert(Math.abs(result.beside.gain - 1) < 1e-9, 'beside a fire it should be heard at full: ' + JSON.stringify(result.beside));
-    assert(result.right.gain > 0 && result.right.gain < 1 && result.right.cutoff < result.beside.cutoff, 'farther off it should be quieter and more muffled: ' + JSON.stringify(result));
+    assert(Math.abs(result.beside.gain - run('Game.Soundscape.CAMPFIRE.gain')) < 1e-9, 'beside a fire it should be heard at full: ' + JSON.stringify(result.beside));
+    assert(result.right.gain > 0 && result.right.gain < result.beside.gain && result.right.cutoff < result.beside.cutoff, 'farther off it should be quieter and more muffled: ' + JSON.stringify(result));
     assert(result.right.pan > 0 && result.left.pan < 0, 'it should come from the side the fire is on');
     assert(result.far.gain === 0, 'out of earshot it should be silent');
     assert(result.low.gain > 0 && result.low.gain < result.beside.gain, 'a fire burning low should be quieter');

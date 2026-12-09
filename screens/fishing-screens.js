@@ -151,24 +151,45 @@
 
     // --- A fish landed (catch: the choice waiting, see Game.Fishing.decide): the field guide page for a new kind, then keep or let go ---
 
+    // Keys are ignored this long (ms) after the choice comes up: the strike or
+    // reel-in being mashed shouldn't land in it and keep or lose the fish.
+    const CHOICE_SETTLE = 350;
+
     Screens.define('catch', {
         create(args) {
             if (!args.catch) return false;
             this.catch = args.catch;
+            this.shownAt = Date.now();
+        },
+
+        /** The choice has been up long enough to take a key. */
+        settled() {
+            return Date.now() - this.shownAt >= CHOICE_SETTLE;
         },
 
         input(key, e) {
             e.preventDefault();
             const c = this.catch;
             if (c.page === 'guide') {
-                if (Keys.isConfirm(key, e) || key === 'Escape' || key === 'ArrowRight') c.page = 'choice';
+                if (Keys.isConfirm(key, e) || key === 'Escape' || key === 'ArrowRight') { c.page = 'choice'; this.shownAt = Date.now(); }
                 return;
             }
+            if (e.repeat || !this.settled()) return;
             if (Keys.is(key, 'k')) this.decide(true);
             else if (Keys.is(key, 'r')) this.decide(false);
             else if (Keys.direction(key)) {
                 if (!c.mustRelease) c.choice = c.choice === 'keep' ? 'release' : 'keep';
             } else if (Keys.isConfirm(key, e)) this.decide(c.choice === 'keep');
+        },
+
+        // Handheld: A keeps it (when it may be kept), B lets it go. The guide page turns as by keys.
+        control(button) {
+            const c = this.catch;
+            if (c.page === 'guide') return false;
+            if (!this.settled()) return true;
+            if (button === 'A' && !c.mustRelease) this.decide(true);
+            else if (button === 'B') this.decide(false);
+            return true;
         },
 
         /** Keep it or let it go, then back to aiming. Returns Game.Fishing.decide's result. */
@@ -206,6 +227,20 @@
             } else if (key === 'Escape') {
                 Screens.close(this);   // keep fishing
             }
+        },
+
+        // Handheld: A cleans the fish picked and B lets it go, each then on to
+        // the next one down; Start is done, Select goes back to fishing.
+        control(button) {
+            const s = Game.state.stringer;
+            if (!s || !s.fish.length) { this.done(); return true; }
+            if (button === 'A' || button === 'B') {
+                const want = button === 'A' ? 'clean' : 'release';
+                Game.Fishing.markStringer(s.row, want);
+                if (s.fish[s.row].choice === want) s.row = Math.min(s.row + 1, s.fish.length - 1);   // (no room for the fillets: stays)
+            } else if (button === 'Start') this.done();
+            else Screens.close(this);
+            return true;
         },
 
         /** Done choosing: cleaning plays out over time, or with nothing to clean, the pole goes away now. */
@@ -673,12 +708,12 @@
             // Keeping it means cleaning it later: what that costs, under the button.
             const keepNote = card.cleanMinutes ? card.cleanMinutes + ' min to clean'
                 + (card.stringerMinutes ? ' (' + (card.stringerMinutes + card.cleanMinutes) + ' in all)' : '') : '';
-            const buttons = [['keep', '[K] Keep it', card.canKeep, keepNote], ['release', '[R] Let it go', true, 'no time']];
+            const buttons = [['keep', Game.controlHint('[K] Keep it', '[A] Keep it'), card.canKeep, keepNote], ['release', Game.controlHint('[R] Let it go', '[B] Let it go'), true, 'no time']];
             const bw = 220, gap = 30, bh = 50;
             let bx = Math.round(canvas.width / 2 - bw - gap / 2);
             const by = panelY + panelHeight - 100;
             for (const [id, text, enabled, note] of buttons) {
-                const selected = card.choice === id;
+                const selected = !Game.handheld() && card.choice === id;   // (handheld: A and B each pick one outright)
                 ctx.fillStyle = selected ? 'rgba(120,190,255,0.25)' : 'rgba(255,255,255,0.05)';
                 ctx.fillRect(bx, by, bw, bh);
                 ctx.strokeStyle = selected ? '#7bf' : '#456';
@@ -696,7 +731,7 @@
             }
             ctx.font = Game.font(17);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(card.canKeep ? Game.controlHint('Arrows to choose, Enter to confirm', 'Stick to choose, A to confirm') : Game.controlHint('[Enter] Let it go', '[A] Let it go'), canvas.width / 2, panelY + panelHeight - 26);
+            ctx.fillText(card.canKeep ? Game.controlHint('Arrows to choose, Enter to confirm', 'A: keep it   B: let it go') : Game.controlHint('[Enter] Let it go', '[B] Let it go'), canvas.width / 2, panelY + panelHeight - 26);
         }
         ctx.restore();
     }
@@ -954,9 +989,9 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(17);
         ctx.fillStyle = 'lime';
-        ctx.fillText(Game.controlHint('[Enter] Done   [Esc] Keep fishing', '[A] Done   [B] Keep fishing'), canvas.width / 2, panelY + panelHeight - 44);
+        ctx.fillText(Game.controlHint('[Enter] Done   [Esc] Keep fishing', '[Start] Done   [Select] Keep fishing'), canvas.width / 2, panelY + panelHeight - 44);
         ctx.fillStyle = '#9ab';
-        ctx.fillText(Game.controlHint('Up/Down pick, Space switch, [C] clean all, [R] let all go', 'Up/Down: pick   Left/Right: switch'), canvas.width / 2, panelY + panelHeight - 22);
+        ctx.fillText(Game.controlHint('Up/Down pick, Space switch, [C] clean all, [R] let all go', 'Up/Down: pick   A: clean it   B: let it go'), canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
     }
 

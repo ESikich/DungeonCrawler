@@ -22,6 +22,9 @@
  *    update(dt, now)  each frame, while on top
  *    input(key, e)    a key, while on top (call e.preventDefault() to keep it)
  *    click(e)         a mouse press, while on top
+ *    control(button)  a handheld button ('A', 'B', 'Start' or 'Select'), while on
+ *                     top: return true to take it; otherwise it comes to input()
+ *                     as a key (see Game.MobileControls)
  *    render(ctx, top) draw (top: whether it's the top screen)
  *    opaque           a full scene: nothing under it is drawn
  *    showsBelow       draw the screen under it too
@@ -135,6 +138,12 @@ Game.Screens = (function() {
         input(key, e) {
             const top = this.top();
             if (top && top.input) top.input(key, e);
+        },
+
+        /** A handheld button: whether the top screen took it itself (see control above). */
+        control(button) {
+            const top = this.top();
+            return !!(top && top.control && top.control(button));
         },
 
         click(e) {

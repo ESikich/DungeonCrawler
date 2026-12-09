@@ -90,7 +90,7 @@ Game.Soundscape = (function() {
     const STORM = {name: 'thunderstorm', url: 'assets/sound/weather/thunderstorm.ogg', gain: 1};   // as loud as the rain, between claps
     const STORM_BAND = [0.1, 0.3];   // storminess where the storm loop takes over from the rain
 
-    const CAMPFIRE = {name: 'campfire', url: 'assets/sound/camp/campfire.ogg'};
+    const CAMPFIRE = {name: 'campfire', url: 'assets/sound/camp/campfire.ogg', gain: 0.75};   // beside a fire
     const FIRE_NEAR = 1.5;       // tiles: within this, a fire is heard at full
     const FIRE_HEAR = 8;         // ...fading to nothing by this far away
     const FIRE_LOW = 0.55;       // a fire burning low, this loud
@@ -156,7 +156,7 @@ Game.Soundscape = (function() {
             if (!best || bestD >= FIRE_HEAR) return silent;
             const near = 1 - smooth((bestD - FIRE_NEAR) / (FIRE_HEAR - FIRE_NEAR));
             return {
-                gain: near * (Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
+                gain: near * CAMPFIRE.gain * (Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
                 pan: clamp((best.x - pos.x) / FIRE_PAN, -0.8, 0.8),
                 cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, near)
             };
