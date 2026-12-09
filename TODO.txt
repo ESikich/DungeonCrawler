@@ -17,4 +17,3 @@ Todo:
 - princess
 - biomes
 - stats when leveling
-- discovered interiors of dungeons should be persistent

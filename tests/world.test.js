@@ -286,9 +286,15 @@ function testDungeonBacktrackingAndPersistence() {
             const moved = Game.ECS.getComponent(mover, 'position');
             moved.x = spot.x; moved.y = spot.y;
             const firstGrid = Game.world.grid;
+            // What the player has seen of the floor: what they see now, plus
+            // a far corner marked as seen (as a mapping scroll would).
+            const sight = () => Game.ECS.getComponent(Game.world.playerEid, 'vision').seen;
+            sight().add('0,0');
+            const seenBefore = sight().size;
 
             Game.Dungeons.descend();
             const reachedLowerFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -2;
+            const lowerFloorFresh = !sight().has('0,0') && sight().size < seenBefore + 200;
 
             Game.Dungeons.climb();
             const returnedToFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
@@ -303,10 +309,19 @@ function testDungeonBacktrackingAndPersistence() {
             const sameGrid = Game.world.grid === firstGrid && Game.world.places[Game.Areas.placeKey()].grid === firstGrid;
             const monstersKept = after.length === Math.max(0, before.length - 1) && (!moved ||
                 after.some(e => { const q = Game.ECS.getComponent(e, 'position'); return q.x === spot.x && q.y === spot.y; }));
+            const seenKept = sight().has('0,0') && sight().size >= seenBefore;
 
             Game.Dungeons.climb();
+            const finalArea = Game.Areas.where(), finalFloor = Game.state.floor;
+            // Out and back in: the first floor is still as explored.
+            Game.Dungeons.enter();
+            const seenKeptAfterLeaving = Game.state.floor === -1 && sight().has('0,0');
+            Game.Dungeons.exit();
 
             return {
+                lowerFloorFresh,
+                seenKept,
+                seenKeptAfterLeaving,
                 reachedLowerFloor,
                 returnedToFirstFloor,
                 arrivedOnDownStairs,
@@ -314,8 +329,8 @@ function testDungeonBacktrackingAndPersistence() {
                 sameGrid,
                 monstersKept,
                 hadMonsters: before.length,
-                finalArea: Game.Areas.where(),
-                finalFloor: Game.state.floor
+                finalArea,
+                finalFloor
             };
         })();
     `);
@@ -326,6 +341,9 @@ function testDungeonBacktrackingAndPersistence() {
     assert(result.markerPersisted, 'returning to a dungeon floor should restore the existing layout');
     assert(result.sameGrid, 'a dungeon floor should come back as its own grid, not a copy');
     assert(result.monstersKept, 'the monsters on a dungeon floor should come back as they were left (' + result.hadMonsters + ' before)');
+    assert(result.lowerFloorFresh, 'a floor reached for the first time should start unexplored, not with the floor above\'s map');
+    assert(result.seenKept, 'climbing back to a dungeon floor should keep what the player had seen of it');
+    assert(result.seenKeptAfterLeaving, 'leaving a dungeon and coming back should keep what the player had seen of its floors');
     assert(result.finalArea === 'overworld' && result.finalFloor === 0, 'Dungeons.climb() from floor -1 should exit to the overworld');
 }
 

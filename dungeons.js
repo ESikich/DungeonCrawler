@@ -8,7 +8,8 @@
  *  (maxDepth), and no deeper after. Its floors are places (see Game.Places)
  *  keyed 'dungeon:<id>:<floor>', floor -1 the first one down: a floor is
  *  generated the first time it's reached and kept from then on, with its
- *  rooms (place.rooms). Its stairs are tiles on its grid: an up stair
+ *  rooms (place.rooms) and what the player has seen of it (place.seen,
+ *  tile keys 'x,y'). Its stairs are tiles on its grid: an up stair
  *  ('dungeonExit') where the player came down, and down stairs
  *  ('downStairs') unless it's the dungeon's last floor.
  *
@@ -177,6 +178,13 @@ Game.Dungeons = (function() {
 
         const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
         Game.Vision.resetPlayer(vision ? vision.baseRadius : 2);
+        // What the player has seen of a floor is kept with the floor
+        // (place.seen), and their sight writes straight into it, as the live
+        // grid is the place's own: a floor they come back to is as explored
+        // as they left it, a mapping scroll's work included.
+        const place = Game.Places.live();
+        const sight = Game.ECS.getComponent(Game.world.playerEid, 'vision');
+        if (place && sight) sight.seen = place.seen || (place.seen = sight.seen);
         Game.Vision.update(Game.world.playerEid);
         addMessage(message);
     }
