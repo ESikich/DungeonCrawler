@@ -38,6 +38,7 @@ const {
     testCloudShadows,
     testWeatherRain,
     testWeatherSimulation,
+    testWeatherForecast,
     testSnowAndWind,
     testFallingLeaves,
     testFireflies,
@@ -118,6 +119,7 @@ testWindSway();
 testCloudShadows();
 testWeatherRain();
 testWeatherSimulation();
+testWeatherForecast();
 testSnowAndWind();
 testFallingLeaves();
 testFireflies();

@@ -110,6 +110,26 @@ function testScreenStack() {
             key('Escape'); out.paused = S.name();
             key('w'); out.pauseIgnoresMoves = S.name();
             key('Escape'); out.resumed = S.name();
+            // The menu's pages turn with Q and E (and left/right off the items
+            // page), wrap round the box, and it opens on the page left on. The
+            // fishing page is passed by till there's a fishing pole.
+            key('i');
+            const menu = S.top();
+            const pages = [menu.page()];
+            key('e'); pages.push(menu.page());
+            key('e'); pages.push(menu.page());
+            key('ArrowLeft'); pages.push(menu.page());
+            key('q'); key('q'); key('q'); pages.push(menu.page());
+            for (let i = 0; i < 40; i++) S.update(0.05, Date.now());
+            out.menuSettles = menu.yaw === menu.turn * 90;
+            out.pages = pages.join(',');
+            key('Escape'); key('i'); out.reopensOn = S.top().page();
+            S.top().showPage('items'); key('Escape');
+            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('fishingPole'))));
+            key('i'); key('e'); out.withPole = S.top().page();
+            key('Escape');
+            inv.items.splice(inv.items.findIndex(it => it.effect === 'fish'), 1);
             // The catch log only while fishing: not on land, but from aiming a cast.
             key('l'); out.logOnLand = S.name();
             S.open('cast', {target: {x: 0, y: 0}});
@@ -171,6 +191,10 @@ function testScreenStack() {
 
     assert(result.base === 'game', 'a new game should start with only the game screen');
     assert(result.inventory === 'menu' && result.closedInventory === 'game', 'I should open the menu and Esc close it');
+    assert(result.pages === 'items,status,time,status,status' && result.reopensOn === 'status',
+        'Q/E and left/right should turn the menu round its pages (passing fishing without a pole), and it should reopen on the last: ' + JSON.stringify(result));
+    assert(result.withPole === 'fishing', 'with a fishing pole the menu should show the fishing page: ' + JSON.stringify(result));
+    assert(result.menuSettles, 'the menu box should finish turning onto the page');
     assert(result.paused === 'menu' && result.pauseIgnoresMoves === 'menu' && result.resumed === 'game', 'Esc should open the menu and close it: ' + JSON.stringify(result));
     assert(result.logOnLand === 'game' && result.log === 'log', 'L should open the catch log only while fishing: ' + JSON.stringify(result));
     assert(result.baseStays, 'closing should never remove the base scene');

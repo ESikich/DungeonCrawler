@@ -244,30 +244,24 @@ Game.HUD = (function() {
             }
         },
 
-        // The date, moon, temperature and clock, right-aligned at rightX; in
-        // a smaller size if they'd run wider than maxWidth (fonts differ).
+        // The temperature and clock, right-aligned at rightX; in a smaller
+        // size if they'd run wider than maxWidth (fonts differ). The date and
+        // the moon are on the menu's time and weather page.
         renderClock(ctx, rightX, y, maxWidth) {
             const isDay = Game.Clock.phase() === 'day';
             const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
             const temp = Game.Weather.tempText() + feelsText();
-            const date = Game.Clock.dateText().toUpperCase();
             ctx.save();
             ctx.textAlign = 'right';
             for (let px = 16; px >= 11; px--) {
                 ctx.font = Game.font(px);
-                if (ctx.measureText(label + temp + date).width + 54 <= maxWidth) break;
+                if (ctx.measureText(label + temp).width + 12 <= maxWidth) break;
             }
             ctx.fillStyle = isDay ? 'rgb(255, 218, 128)' : 'rgb(142, 170, 255)';
             ctx.fillText(label, rightX, y);
-            // The temperature, the moon's current phase, then the date, left of the clock.
-            let width = ctx.measureText(label).width;
+            // The temperature, left of the clock.
             ctx.fillStyle = COLORS.textDim;
-            ctx.fillText(temp, rightX - width - 12, y);
-            width += ctx.measureText(temp).width + 12;
-            const moonX = rightX - width - 14;
-            drawMoon(ctx, moonX, y + 8, 7, Game.Clock.moonPhase(), 1);
-            ctx.fillStyle = COLORS.textDim;
-            ctx.fillText(date, moonX - 16, y);
+            ctx.fillText(temp, rightX - ctx.measureText(label).width - 12, y);
             ctx.restore();
         },
 
@@ -276,6 +270,7 @@ Game.HUD = (function() {
             ctx.font = Game.font(20);
             ctx.fillStyle = COLORS.textDim;
             const keys = ['WASD MOVE', 'M MAP'];
+            if (Game.Fishing.pole()) keys.push('F FISH');
             if (Game.Areas.where() === 'shore') keys.push('L LOG');
             keys.push('ESC MENU');
             const widths = keys.map(k => ctx.measureText(k).width);

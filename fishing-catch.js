@@ -722,12 +722,35 @@ Object.assign(Game.Fishing, (function() {
         return best ? {x: best.x, y: best.y} : null;
     }
 
+    // --- The fishing pole: kept on the menu's fishing page (it takes no pack
+    // slot), and fished with by pressing F ---
+
+    function inventory() {
+        return Game.world && Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+    }
+
+    /** The fishing pole the player has, or null. */
+    function pole() {
+        const inv = inventory();
+        return inv ? inv.items.find(it => it.effect === 'fish') || null : null;
+    }
+
+    /**
+     * Fish with the pole (F): beside water, down to the shore; at the shore,
+     * aim a cast. Returns whether it did anything (nothing without a pole).
+     */
+    function usePole() {
+        const p = pole();
+        return !!p && Game.Items.useInventoryItem(inventory().items.indexOf(p));
+    }
+
     return {
         landMinutes, LOST_MINUTES, SERVING_LB, CLEAN_MINUTES_PER_SECOND, WAIT_MINUTES_PER_SECOND, HOOKSET,
         RAW_SICK_CHANCE, RAW_SICK_HP,
         weightText, cleanMinutes, fishItem, addFillets, cookFillets, eatFillets, inRange, startTarget,
         cast, hooksetFor, startCast, updateFishing, setHook, reelIn, decide, catchCard,
-        stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning
+        stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning,
+        pole, usePole
     };
 })());
 

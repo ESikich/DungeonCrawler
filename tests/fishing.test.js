@@ -364,8 +364,18 @@ function testFishing() {
             Game.Weather.force = 0;
             Game.Items.useInventoryItem(0);                 // down to the shore
             Game.Screens.reset('game');
-            Game.Screens.open('menu').use();                // the pole again: aim
+            Game.Screens.input('f', {key: 'f', preventDefault() {}});   // the pole again (F): aim
             out.mode = Game.Screens.name();
+            out.poleNoSlot = Game.Items.packItems(inv).length === 0;
+            // Fishing gear can be picked up with the pack full.
+            const filler = [];
+            while (!Game.Items.packFull(inv)) { const rock = {id: 'filler', name: 'Rock'}; filler.push(rock); inv.items.push(rock); }
+            Game.Items.create('tackleBox', p.x, p.y);
+            Game.Items.pickupAt(p.x, p.y);
+            out.boxWhenFull = Game.Tackle.owned();
+            if (Game.Screens.is('notice')) Game.Screens.close();   // its "You found..." card
+            for (const rock of filler) inv.items.splice(inv.items.indexOf(rock), 1);
+            inv.items.splice(inv.items.findIndex(it => it.effect === 'tackle'), 1);
             const aim = Game.Screens.find('cast') && Game.Screens.find('cast').target;
             out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);
             const realSpot = aim && F.habitatAt(Game.world.grid, aim.x, aim.y);
@@ -582,6 +592,8 @@ function testFishing() {
     assert(r.iceNightBurbot > 0.3, 'burbot should bite on winter nights');
     assert(r.cohoRun > r.cohoSummer * 1.5, 'coho should run in the fall');
     assert(r.mode === 'cast' && r.aimInRange && r.aimOnWater, 'using the pole at the shore should aim at water in range');
+    assert(r.boxWhenFull, 'the tackle box should go on the fishing page even with the pack full');
+    assert(r.poleNoSlot, 'the fishing pole should take no pack slot');
     assert(r.aimCapped, 'the aim should stop at ' + 4 + ' tiles');
     assert(r.stringerMode === 'stringer', 'Esc with fish on the stringer should ask what to do with them (got ' + r.stringerMode + ')');
     assert(r.cleaned.cleaningMode === 'cleaning' && r.cleaned.partway.took === Math.min(2, r.cleaned.cleanTime)

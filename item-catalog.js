@@ -302,13 +302,14 @@
                     'Someone left it on the shore',
                     'while you were sleeping.',
                     '',
-                    'Stand next to water and use it',
-                    'to head down to the shore. Use it',
-                    'again there to cast: pick a spot',
+                    'Stand next to water and press',
+                    'F to head down to the shore. Press',
+                    'F again there to cast: pick a spot',
                     'in the water up to 4 steps away.'
                 ]
             },
             effect: 'fish',
+            fishingGear: true,   // kept on the menu's fishing page, not in the pack
             reusable: true
         },
         // Left beside the fishing pole: rigs, lures and live bait (see Game.Tackle).
@@ -320,25 +321,27 @@
             glyph: '=',
             color: 'green',
             rarity: 'common',
-            desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. Use it to change rigs or gather bait.',
+            desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. Open it to change rigs or gather bait.',
             notice: {
                 title: 'You found a Tackle Box!',
                 lines: [
                     'Bobbers, sinkers and hooks, two jigs,',
                     'a spinner, and a few worms.',
                     '',
-                    'Use it to pick how you fish: a bobber,',
+                    'Open it to pick how you fish: a bobber,',
                     'a bottom rig, a jig, or casting lures.',
                     'Different fish want different things.',
                     '',
-                    'Live bait runs out. Use the box to dig',
+                    'Live bait runs out. Open the box to dig',
                     'worms in grass, or net minnows and find',
                     'leeches in the shallows. Lures can snag.',
                     '',
-                    'While casting, press T to open it.'
+                    'Press T to open it: in the menu, or',
+                    'while casting.'
                 ]
             },
             effect: 'tackle',
+            fishingGear: true,   // kept on the menu's fishing page, not in the pack
             reusable: true
         },
         // Sold by Old Nils (see Game.Angler), and one lies on the first dungeon floor the player

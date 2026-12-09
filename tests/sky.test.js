@@ -1129,7 +1129,41 @@ function testFallFoliage() {
     assert(ratio > 0.2 && ratio < 0.5, 'A sprite with a third of the leaves should drop about a third as many (got ' + ratio.toFixed(2) + ')');
 }
 
+// The forecast: five days of four parts each, matching what the weather then does.
+function testWeatherForecast() {
+    const result = run(`
+        (function() {
+            const W = Game.Weather;
+            const days = W.forecast(5);
+            const out = {days: days.length, parts: days.every(d => d.periods.length === 4)};
+            out.consecutive = days.every((d, i) => d.day === days[0].day + i);
+            out.allNamed = days.every(d => d.periods.every(p => W.FORECAST_WORDS[p.kind] === p.word && p.low <= p.temp && p.temp <= p.high));
+            out.cached = W.forecast(5) === days;
+            // The night runs from midnight into the next morning.
+            const night = days[0].periods[3];
+            out.nightSpan = night.to - night.from === 360 && night.from === (days[0].day + 1) * 1440;
+            // Summaries: rain all afternoon, one passing shower, a snowy spell, thunder, a clear sky.
+            const hour = (o) => Object.assign({rain: 0, snow: 0, storm: 0, fog: 0, cover: 0, temp: 50}, o);
+            const six = (o, wetHours = 6) => [0, 1, 2, 3, 4, 5].map(i => hour(i < wetHours ? o : {cover: 0.9}));
+            out.kinds = [
+                W.summarize(six({rain: 0.4, cover: 1})).kind,
+                W.summarize(six({rain: 0.2, cover: 1}, 1)).kind,
+                W.summarize(six({rain: 0.4, snow: 1, cover: 1})).kind,
+                W.summarize(six({rain: 0.5, storm: 0.6, cover: 1}, 2)).kind,
+                W.summarize(six({cover: 0}, 0).map(h => Object.assign(h, {cover: 0}))).kind
+            ].join(',');
+            return out;
+        })()
+    `);
+    assert(result.days === 5 && result.parts && result.consecutive, 'the forecast should be five days in a row of four parts each: ' + JSON.stringify(result));
+    assert(result.allNamed, 'each part of the forecast should have a word for its weather and a temperature in its range');
+    assert(result.cached, 'the forecast should be worked out once an hour, not every frame');
+    assert(result.nightSpan, 'the night should run from midnight to six the next morning');
+    assert(result.kinds === 'rain,overcast,snow,storm,clear', 'forecast summaries should read rain, snow, storms and clear skies: ' + result.kinds);
+}
+
 module.exports = {
+    testWeatherForecast,
     testMoonPhases,
     testDayNightClock,
     testWindSway,

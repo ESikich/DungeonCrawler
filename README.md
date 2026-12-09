@@ -17,21 +17,21 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 - `WASD` or arrow keys: move
 - `Esc` or `I`: the menu (see below)
 - `M`: overworld map
+- `F`: fish, once you have a fishing pole: beside water, head down to the shore; at the shore, aim a cast
 - `L`: catch log, only while fishing (at the shore, or aiming a cast)
 - `R`: restart
 - `` ` `` (backquote): dev panel: text (weight, size, CRT blur; kept between visits), date and time, weather
 
 ### The menu
 
-Everything about the hero on one page (`screens/menu-screen.js`):
+Four pages on the walls of a box you stand inside (`screens/menu-screen.js`). `Q` and `E` (or `Tab`, or `[` and `]`) turn the box to the next page, and the pages on either side show at an angle. The menu opens on the page you last left it on.
 
-- **Condition:** meters for health, energy (tiredness), food (hunger), warmth (cold fills out to the left, hot to the right) and wetness, each with its stage. The marks on each bar are where the stages change.
-- **Stats:** level and XP, STR/AGI/ACC/EVA (shown in red or green, with by how much, when effects, hunger or the cold change them), and gold.
-- **Gear:** a slot each for head, body, hands, legs and feet. Waders go in the legs slot. Worn gear doesn't take a pack slot, so it can't come off when the pack is full.
-- **Pack:** a square for each of the 18 pack slots, with the item under the cursor described beside them.
-- **Tackle box:** the rig on the line, and how much of each bait and lure is left. The ones the rig uses are outlined.
+- **Health & stats:** the hero's portrait, level and XP, strength, agility, accuracy and evasion (shown in red or green, with by how much, when effects, hunger or the cold change them), gold, and effects. Meters for health, energy (tiredness), food (hunger), warmth (cold fills out to the left, hot to the right) and wetness, each with its stage. The marks on each bar are where the stages change.
+- **Time & weather:** the time and date, the day as a bar from midnight to midnight with sunrise and sunset marked, the moon's phase, where you are, the weather (clouds, humidity, dew point, pressure, wind and gusts), a compass showing where the wind blows from, and a 5-day forecast: a picture of the weather and the average temperature and a word for each morning, afternoon, evening and night. The forecast reads the weather simulation ahead, so it always comes true.
+- **Items & gear:** a slot each for head, body, hands, legs and feet, a square for each of the 18 pack slots, and the item under the cursor described below them. Waders go in the legs slot. Worn gear doesn't take a pack slot, so it can't come off when the pack is full.
+- **Fishing:** shown once you have a fishing pole (until then, turning passes its wall by). The pole; the tackle box (the rig on the line, and how much of each bait and lure is left, with the ones the rig uses outlined), the stringer, what you've kept today, and the catch log (how many of each fish you've caught and the best one). The pole and the tackle box are kept here, not in the pack, so they never take a pack slot and can be picked up with the pack full.
 
-Arrow keys move the cursor over the gear and the pack. `Enter` uses the item: gear goes on or comes off and the menu stays open; anything else closes it, unless it couldn't be used, in which case the reason shows in its place. `1`-`9` use that pack square, `D` drops, `T` opens the tackle box, and `R` twice restarts.
+On the items page, the arrow keys move the cursor over the gear and the pack. `Enter` uses the item: gear goes on or comes off and the menu stays open; anything else closes it, unless it couldn't be used, in which case the reason shows in its place. `1`-`9` use that pack square and `D` drops. On the other pages, left and right turn the box too. `T` opens the tackle box (so does `Enter` on the fishing page), and `R` twice restarts.
 
 A bedroll lies near the start; picking it up shows a short welcome, and the rules below are learned from the messages when you try to use it. It has three uses, from the inventory:
 

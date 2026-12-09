@@ -561,11 +561,17 @@ Game.Items = (function() {
         pickupHandlers[kind] = handler;
     }
 
-    // --- The pack: worn gear (waders) is on the player, not in the pack ---
+    // --- The pack: worn gear (waders) is on the player, not in the pack, and
+    // the fishing pole and tackle box (fishingGear) are kept on the menu's fishing page ---
 
-    /** The items in `inv` that take a pack slot: all but the gear being worn. */
+    /** Whether `item` takes a pack slot. */
+    function takesSlot(item) {
+        return !item.worn && !item.fishingGear;
+    }
+
+    /** The items in `inv` that take a pack slot: all but the gear being worn, and the fishing gear. */
     function packItems(inv) {
-        return inv ? inv.items.filter(it => !it.worn) : [];
+        return inv ? inv.items.filter(takesSlot) : [];
     }
 
     /** Whether `inv` has no room for another item. */
@@ -726,7 +732,7 @@ Game.Items = (function() {
                     pickupHandlers[item.kind](item);
                     Game.ECS.destroyEntity(eid);
                 } else {
-                    if (packFull(inv)) {
+                    if (!item.fishingGear && packFull(inv)) {
                         addMessage('Inventory full!'); 
                         continue; 
                     }
@@ -819,6 +825,7 @@ Game.Items = (function() {
         dropInventoryItem,
         SLOTS: ['head', 'body', 'hands', 'legs', 'feet'],
         packItems,
+        takesSlot,
         packFull,
         wornIn,
         /** Show `item`'s notice (how it works), the first time only: for items got some other way than picking up. */

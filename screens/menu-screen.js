@@ -1,21 +1,38 @@
 /** =========================
- *  The menu (Esc, or I): everything about the hero on one page.
+ *  The menu (Esc, or I): four pages on the walls of a box you stand inside.
+ *  Q and E (or Tab, or [ and ]) turn the box a quarter turn to the next
+ *  page; the pages either side show at an angle, receding, so you can see
+ *  what's next. It opens on the page it was last left on.
  *
- *    CONDITION   meters for health, energy (tiredness), food (hunger),
- *                warmth (body heat, cold to the left, hot to the right)
- *                and wetness, each with its stage
- *    STATS       level and XP, STR/AGI/ACC/EVA (what's raising or lowering
- *                them in green or red), gold, effects
- *    GEAR        a slot each for head, body, hands, legs and feet: what's worn
- *    PACK        a square for each pack slot (worn gear doesn't take one),
- *                and the item under the cursor described beside it
- *    TACKLE BOX  the rig on the line, and the bait and lures in the box
+ *    HEALTH & STATS    the hero's portrait, level and XP, strength, agility,
+ *                      accuracy and evasion (what's raising or lowering
+ *                      them in green or red),
+ *                      gold; meters for health, energy, food, warmth and
+ *                      wetness, each with its stage; effects
+ *    TIME & WEATHER    the date and time, the day as a bar from midnight to
+ *                      midnight with sunrise and sunset, the moon, where you
+ *                      are, the weather, the wind on a compass, and a 5-day
+ *                      forecast (morning, afternoon, evening and night)
+ *    ITEMS & GEAR      a slot each for head, body, hands, legs and feet, a
+ *                      square for each pack slot, the item under the cursor
+ *    FISHING           the fishing pole, the tackle box
+ *                      (the rig on the line, the bait and lures), the
+ *                      stringer, what's been kept today, and the catch log;
+ *                      only once you have a fishing pole (till then the
+ *                      turns pass its wall by)
  *
- *  The cursor moves over the gear slots and the pack. Enter uses the item
- *  under it (gear comes off, or goes on, and the menu stays open; anything
- *  else closes it, unless it couldn't be used: then why shows under it),
- *  D drops it, 1-9 use the pack square of that number, T opens the tackle
- *  box, R twice restarts. Esc (or I) closes it.
+ *  On the items page the cursor moves over the gear slots and the pack.
+ *  Enter uses the item under it (gear comes off, or goes on, and the menu
+ *  stays open; anything else closes it, unless it couldn't be used: then
+ *  why shows under it), D drops it, 1-9 use the pack square of that number.
+ *  On the other pages left and right turn the box too. T opens the tackle
+ *  box (Enter does too, on the fishing page), R twice restarts. Esc (or I)
+ *  closes it.
+ *
+ *  Drawing: each page is drawn flat on a canvas of its own, then onto the
+ *  walls by casting a ray for each couple of screen columns (as the old
+ *  first-person shooters drew their walls): the wall it hits, where along
+ *  it, and how far, which says how tall that sliver of the page is drawn.
  *  ========================= */
 
 (function() {
@@ -26,33 +43,99 @@
     // Laid out in sizes from 10 up; drawn a little bigger, so the small ones are easy to read.
     const SIZE = {10: 12, 11: 12, 14: 15, 15: 16, 16: 16, 17: 17, 18: 18};
     const font = px => Game.font(SIZE[px] || px);
-    let ctx = null;
+    let ctx = null;   // what's being drawn on: a page's canvas, or the screen
 
-    // --- Layout (the canvas is 800 x 700) ---
+    // --- The box (the canvas is 800 x 700) ---
 
-    const PANEL = {x: 16, y: 6, w: 768, h: 688};
+    const PAGE_W = 660, PAGE_H = 540;   // a page, as it shows facing you
+    const CX = 400, CY = 372;           // the middle of the page facing you, on screen
+    const FOCAL = PAGE_W / 2;           // the walls are 1 from the middle of the box, 2 wide
+    const WALL_H = 2 * PAGE_H / PAGE_W;
+    const STRIP = 2;                    // screen columns per ray
+    const TURN_RATE = 11;               // how quickly a turn eases in (per second)
+
+    const PAGES = [
+        {id: 'status', title: 'HEALTH & STATS', draw: renderStatusPage},
+        {id: 'time', title: 'TIME & WEATHER', draw: renderTimePage},
+        {id: 'items', title: 'ITEMS & GEAR', draw: renderItemsPage},
+        {id: 'fishing', title: 'FISHING', draw: renderFishingPage, available: () => !!Game.Fishing.pole()}
+    ];
+    const available = i => !PAGES[i].available || PAGES[i].available();
+    // The next page that can be shown from `i`, going `dir` (1 or -1) round the box.
+    const nextAvailable = (i, dir) => {
+        for (let k = 1; k <= PAGES.length; k++) if (available(wrap(i + dir * k))) return wrap(i + dir * k);
+        return i;
+    };
+    const pageIndex = id => PAGES.findIndex(p => p.id === id);
+    const wrap = i => ((i % PAGES.length) + PAGES.length) % PAGES.length;
+    let lastPage = pageIndex('items');   // the page the menu was last left on
+    const canvases = [];                 // a canvas for each page, made when first drawn
+
+    // --- The items page's layout ---
+
     const PACK_COLS = 6;
-    const PACK_CELL = 52, PACK_GAP = 6;
-    const GEAR_CELL = 52, GEAR_GAP = 6;
+    const PACK_CELL = 58, PACK_GAP = 6;
+    const GEAR_CELL = 54, GEAR_GAP = 6;
     // The paper doll: column and row of each gear slot.
     const DOLL = {head: [1, 0], hands: [0, 1], body: [1, 1], legs: [1, 2], feet: [1, 3]};
-    const Y = {condition: 78, gear: 258, tackle: 570, keys: 671};
-    const GEAR_X = 112, PACK_X = 316;
-    const gearPos = slot => ({x: GEAR_X + DOLL[slot][0] * (GEAR_CELL + GEAR_GAP), y: Y.gear + 26 + DOLL[slot][1] * (GEAR_CELL + GEAR_GAP)});
-    const packPos = i => ({x: PACK_X + (i % PACK_COLS) * (PACK_CELL + PACK_GAP), y: Y.gear + 26 + Math.floor(i / PACK_COLS) * (PACK_CELL + PACK_GAP)});
+    const GEAR_X = 28, GEAR_Y = 100, PACK_X = 210, PACK_Y = 100;
+    const gearPos = slot => ({x: GEAR_X + DOLL[slot][0] * (GEAR_CELL + GEAR_GAP), y: GEAR_Y + DOLL[slot][1] * (GEAR_CELL + GEAR_GAP)});
+    const packPos = i => ({x: PACK_X + (i % PACK_COLS) * (PACK_CELL + PACK_GAP), y: PACK_Y + Math.floor(i / PACK_COLS) * (PACK_CELL + PACK_GAP)});
 
     function inventory() {
         return Game.ECS.getComponent(Game.world.playerEid, 'inventory');
     }
 
     Screens.define('menu', {
+        // turn: the page facing you, counted on round the box (not wrapped,
+        // so a turn always goes the short way); yaw: where the box is turned
+        // to now, in degrees, easing to turn * 90.
         // cursor: {area: 'pack', cell} or {area: 'gear', slot}; notice: why
         // the item under the cursor couldn't be used, {text, index};
         // restarting: R was pressed once.
         create() {
+            if (!available(lastPage)) lastPage = pageIndex('items');
+            this.turn = lastPage;
+            this.yaw = lastPage * 90 - 24;   // swings in as it opens
             this.cursor = {area: 'pack', cell: 0};
             this.notice = null;
             this.restarting = false;
+        },
+
+        /** The id of the page facing you (or being turned to). */
+        page() {
+            return PAGES[wrap(this.turn)].id;
+        },
+
+        /**
+         * Turn the box `by` pages (1: the next page, to the right; -1: back),
+         * passing by any page that can't be shown yet.
+         */
+        turnBy(by) {
+            const dir = Math.sign(by);
+            for (let n = 0; n < Math.abs(by); n++) {
+                const from = wrap(this.turn), to = nextAvailable(from, dir);
+                this.turn += dir * (wrap((to - from) * dir) || PAGES.length);
+            }
+            this.notice = null;
+            lastPage = wrap(this.turn);
+        },
+
+        /** Turn straight to page `id` (the short way round). */
+        showPage(id) {
+            const i = pageIndex(id);
+            if (i < 0 || !available(i)) return;
+            let by = wrap(i - this.turn);
+            if (by > 2) by -= 4;
+            this.turn += by;
+            this.notice = null;
+            lastPage = i;
+        },
+
+        update(dt) {
+            const target = this.turn * 90;
+            this.yaw += (target - this.yaw) * (1 - Math.exp(-dt * TURN_RATE));
+            if (Math.abs(target - this.yaw) < 0.05) this.yaw = target;
         },
 
         capacity() {
@@ -85,15 +168,25 @@
                 Screens.close(this);
                 return;
             }
+            const page = this.page();
+            if (Keys.is(key, 'q') || key === '[' || (key === 'Tab' && e.shiftKey)) { this.turnBy(-1); return; }
+            if (Keys.is(key, 'e') || key === ']' || key === 'Tab') { this.turnBy(1); return; }
+            if (Keys.is(key, 't')) { if (Game.Tackle.owned()) Screens.open('tackle'); return; }
+            if (Keys.is(key, 'r')) {
+                if (this.restarting) Game.Controller.resetGame();
+                else this.restarting = true;
+                return;
+            }
             const step = Keys.direction(key);
+            if (page !== 'items') {
+                if (step && step[0]) this.turnBy(step[0]);
+                else if (page === 'fishing' && Keys.isConfirm(key, e) && Game.Tackle.owned()) Screens.open('tackle');
+                return;
+            }
             if (step) this.move(step[0], step[1]);
             else if (Keys.isConfirm(key, e)) this.use();
             else if (Keys.is(key, 'd')) this.drop();
-            else if (Keys.is(key, 't')) { if (Game.Tackle.owned()) Screens.open('tackle'); }
-            else if (Keys.is(key, 'r')) {
-                if (this.restarting) Game.Controller.resetGame();
-                else this.restarting = true;
-            } else if (key >= '1' && key <= '9') {
+            else if (key >= '1' && key <= '9') {
                 const cell = key.charCodeAt(0) - '1'.charCodeAt(0);
                 if (cell < Items.packItems(inventory()).length) {
                     this.cursor = {area: 'pack', cell};
@@ -166,12 +259,126 @@
         },
 
         render(context) {
-            ctx = context;
-            renderMenu(this, Game.world.playerEid);
+            renderMenu(this, context);
         }
     });
 
-    // --- Drawing ---
+    // --- The box ---
+
+    // Wall k faces you when the box is turned k quarter turns: its normal
+    // (pointing out, away from you) and the direction along it to the right.
+    const WALLS = [0, 1, 2, 3].map(k => {
+        const a = k * Math.PI / 2;
+        return {nx: Math.sin(a), nz: Math.cos(a), rx: Math.cos(a), rz: -Math.sin(a)};
+    });
+
+    function renderMenu(screen, screenCtx) {
+        const canvas = screenCtx.canvas;
+        const yaw = screen.yaw * Math.PI / 180;
+        const fx = Math.sin(yaw), fz = Math.cos(yaw);   // straight ahead
+        const facing = wrap(screen.turn);
+        const atRest = screen.yaw === screen.turn * 90;
+
+        // Draw the pages that can be seen (any not turned right away from you).
+        const visible = WALLS.map(w => w.nx * fx + w.nz * fz > -0.3);
+        PAGES.forEach((page, k) => {
+            if (!visible[k]) return;
+            const c = pageCanvas(k);
+            if (!c) return;
+            ctx = c.getContext('2d');
+            ctx.save();
+            ctx.textBaseline = 'top';
+            ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+            // A page that can't be shown yet is a bare wall.
+            if (available(k)) {
+                renderPageFrame(page);
+                page.draw(screen);
+            } else {
+                Game.Draw.panel(ctx, 1, 1, PAGE_W - 2, PAGE_H - 2, 'rgba(16,16,34,1)', '#448');
+            }
+            ctx.restore();
+        });
+
+        ctx = screenCtx;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.82)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true;
+
+        // Facing a page squarely, it's drawn as it is, crisp; the walls
+        // either side (and everything, mid-turn) a sliver at a time.
+        if (atRest && canvases[facing]) ctx.drawImage(canvases[facing], CX - PAGE_W / 2, CY - PAGE_H / 2);
+        const cos = Math.cos(yaw), sin = Math.sin(yaw);
+        // The ray through screen column x, turned with the box (its depth straight ahead is 1).
+        const ray = x => {
+            const d = (x - CX) / FOCAL;
+            return [d * cos + sin, -d * sin + cos];
+        };
+        WALLS.forEach((w, k) => {
+            if (!visible[k] || !canvases[k] || (atRest && k === facing)) return;
+            const src = canvases[k];
+            const shade = 0.42 * (1 - Math.max(0, w.nx * fx + w.nz * fz));
+            for (let x = 0; x < canvas.width; x += STRIP) {
+                const [ax, az] = ray(x), [bx, bz] = ray(x + STRIP), [mx, mz] = ray(x + STRIP / 2);
+                const da = ax * w.nx + az * w.nz, db = bx * w.nx + bz * w.nz, dm = mx * w.nx + mz * w.nz;
+                if (da <= 0.01 || db <= 0.01) continue;
+                // Where along the wall the strip's edges land (0 left, 1 right).
+                let u0 = ((ax * w.rx + az * w.rz) / da + 1) / 2;
+                let u1 = ((bx * w.rx + bz * w.rz) / db + 1) / 2;
+                if (u1 <= 0 || u0 >= 1) continue;
+                let x0 = x, x1 = x + STRIP;
+                if (u0 < 0) { x0 += (x1 - x0) * (0 - u0) / (u1 - u0); u0 = 0; }
+                if (u1 > 1) { x1 -= (x1 - x0) * (u1 - 1) / (u1 - u0); u1 = 1; }
+                const depth = 1 / dm;
+                const h = WALL_H * FOCAL / depth;
+                const top = CY - h / 2;
+                ctx.drawImage(src, u0 * PAGE_W, 0, Math.max(0.5, (u1 - u0) * PAGE_W), PAGE_H, x0, top, x1 - x0, h);
+                if (shade > 0.01) {
+                    ctx.fillStyle = 'rgba(0,0,8,' + shade.toFixed(3) + ')';
+                    ctx.fillRect(x0, top, x1 - x0, h);
+                }
+            }
+        });
+
+        renderOverlay(screen, canvas);
+        ctx.restore();
+    }
+
+    function pageCanvas(k) {
+        if (!canvases[k]) {
+            if (typeof document === 'undefined') return null;
+            const c = document.createElement('canvas');
+            c.width = PAGE_W;
+            c.height = PAGE_H;
+            canvases[k] = c;
+        }
+        return canvases[k];
+    }
+
+    // Off the walls: the pages either side named at the top, with the keys
+    // to turn to them, and a dot for each page; the keys at the bottom.
+    function renderOverlay(screen, canvas) {
+        ctx.textBaseline = 'top';
+        const facing = wrap(screen.turn);
+        text('< Q  ' + PAGES[nextAvailable(facing, -1)].title, 18, 18, '#99a', 15);
+        text(PAGES[nextAvailable(facing, 1)].title + '  E >', canvas.width - 18, 18, '#99a', 15, 'right');
+        const shown = PAGES.map((p, i) => i).filter(available);
+        shown.forEach((i, n) => {
+            ctx.fillStyle = i === facing ? '#ffe066' : '#445';
+            ctx.beginPath();
+            ctx.arc(CX + (n - (shown.length - 1) / 2) * 18, 27, i === facing ? 5 : 4, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        const page = screen.page();
+        const keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
+            : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   Esc: close'
+            : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   Esc: close'
+            : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
+            : 'Left/Right: turn   Esc: close';
+        text(keys, canvas.width / 2, 672, screen.restarting ? '#f88' : '#aab', 15, 'center', canvas.width - 40);
+    }
+
+    // --- Drawing a page ---
 
     // Text at (x, y); squeezed to maxWidth if given and it would run wider.
     function text(str, x, y, color, px, align = 'left', maxWidth) {
@@ -186,78 +393,120 @@
         text(str, x, y, '#88f', 15);
     }
 
-    function divider(y) {
+    function divider(y, x0 = 16, x1 = PAGE_W - 16) {
         ctx.strokeStyle = 'rgba(120,140,255,0.25)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(PANEL.x + 16, y + 0.5);
-        ctx.lineTo(PANEL.x + PANEL.w - 16, y + 0.5);
+        ctx.moveTo(x0, y + 0.5);
+        ctx.lineTo(x1, y + 0.5);
         ctx.stroke();
     }
 
-    function renderMenu(screen, playerEid) {
-        const canvas = ctx.canvas;
-        ctx.save();
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = 'rgba(0,0,0,0.75)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        Game.Draw.panel(ctx, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 'rgba(16,16,34,0.97)', '#88f');
-
-        renderHeader(playerEid);
-        divider(Y.condition - 10);
-        renderCondition(playerEid, PANEL.x + 28, Y.condition, 380);
-        renderStats(playerEid, PANEL.x + 448, Y.condition, 292);
-        divider(Y.gear - 12);
-        renderGear(screen);
-        renderPack(screen);
-        divider(Y.tackle - 12);
-        renderTackle();
-        divider(Y.keys - 10);
-        const keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
-            : 'Enter: use/wear  D: drop  T: tackle  R: restart  Esc: close';
-        text(keys, canvas.width / 2, Y.keys, screen.restarting ? '#f88' : '#aab', 15, 'center', PANEL.w - 40);
-        ctx.restore();
+    // A text line cut short with … to fit `w`.
+    function fit(str, w, px) {
+        ctx.font = font(px);
+        let s = str;
+        while (s.length > 1 && ctx.measureText(s).width > w) s = s.slice(0, -2) + '…';
+        return s;
     }
 
-    // Where the hero is, the date and time, the moon, the weather.
-    function renderHeader(playerEid) {
-        const x = PANEL.x + 28, y = PANEL.y + 16;
-        text('MENU', x, y, '#ff6', 30);
-        const area = {
-            overworld: 'Overworld',
-            forest: 'Forest (L' + Game.Areas.depth() + ')',
-            shore: 'Shore',
-            dungeon: 'Dungeon floor ' + Game.state.floor
-        }[Game.Areas.where()] || '';
-        const right = PANEL.x + PANEL.w - 28;
-        const day = Game.Clock.phase() === 'day';
-        text(Game.Clock.dateText() + '   ' + Game.Clock.text(), right, y + 2, day ? 'rgb(255,218,128)' : 'rgb(142,170,255)', 17, 'right');
-        const w = Game.Weather.conditions();
-        const feels = Math.round(Game.BodyHeat.feelsLike());
-        const temp = Math.round(w.temp) + '°F' + (Math.abs(feels - w.temp) >= 3 ? ' (feels ' + feels + '°)' : '');
-        const weather = area + '   ' + Game.Weather.label() + ', ' + temp + ', wind ' + Game.WeatherSim.compass(w.windDir) + ' ' + Math.round(w.wind) + ' mph';
-        text(weather, right, y + 26, '#bbc', 14, 'right', PANEL.w - 190);
-        ctx.font = font(17);
-        const timeW = ctx.measureText(Game.Clock.dateText() + '   ' + Game.Clock.text()).width;
-        Game.HUD.drawMoon(ctx, right - timeW - 18, y + 11, 8, Game.Clock.moonPhase(), 1);
+    // The page itself: a panel with its title across the top.
+    function renderPageFrame(page) {
+        Game.Draw.panel(ctx, 1, 1, PAGE_W - 2, PAGE_H - 2, 'rgba(16,16,34,1)', '#88f');
+        ctx.strokeStyle = 'rgba(136,136,255,0.25)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(7.5, 7.5, PAGE_W - 15, PAGE_H - 15);
+        text(page.title, 28, 20, '#ff6', 26);
+        divider(60);
+    }
+
+    // ===== HEALTH & STATS =====
+
+    function renderStatusPage() {
+        const playerEid = Game.world.playerEid;
+        const x = 28, right = PAGE_W - 28;
+        // The hero's portrait, framed.
+        const P = 128, py = 76;
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(x, py, P, P);
+        const portrait = Game.Draw.sprite('heroPortrait');
+        if (portrait) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(portrait, x, py, P, P);
+            ctx.restore();
+        } else {
+            ctx.save();
+            ctx.textBaseline = 'middle';
+            text('@', x + P / 2, py + P / 2, '#fff', 60, 'center');
+            ctx.restore();
+        }
+        ctx.strokeStyle = '#667';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, py + 1, P - 2, P - 2);
+        renderStats(playerEid, x + P + 24, py, right - (x + P + 24));
+
+        divider(226);
+        renderCondition(playerEid, x, 240, right - x);
+
+        divider(418);
+        heading('EFFECTS', x, 432);
+        const effects = Game.Effects.labels(playerEid);
+        if (!effects.length) text('None right now.', x, 458, '#667', 16);
+        else {
+            ctx.font = font(16);
+            Game.Draw.wrapLines(ctx, effects.join('   '), right - x).slice(0, 3)
+                .forEach((line, i) => text(line, x, 458 + i * 22, '#8f8', 16));
+        }
+    }
+
+    function renderStats(playerEid, x, y, w) {
+        const prog = Game.ECS.getComponent(playerEid, 'progress');
+        const base = Game.ECS.getComponent(playerEid, 'stats') || {};
+        if (prog) {
+            text('Level ' + prog.level, x, y, '#fff', 24);
+            text(prog.xp + '/' + prog.next + ' XP', x + w, y + 6, '#88f', 15, 'right');
+            const share = Math.min(1, prog.xp / Math.max(1, prog.next));
+            ctx.fillStyle = '#223';
+            ctx.fillRect(x, y + 34, w, 8);
+            ctx.fillStyle = '#48f';
+            ctx.fillRect(x, y + 34, Math.round(w * share), 8);
+        }
+        // Each stat as it is now; when effects, hunger or the cold change it, by how much.
+        const STATS = [['Strength', 'strength'], ['Agility', 'agility'], ['Accuracy', 'accuracy'], ['Evasion', 'evasion']];
+        STATS.forEach(([label, key], i) => {
+            const sx = x + i * (w / 4), sy = y + 60;
+            const now = Game.Effects.stat(playerEid, key);
+            const diff = base[key] !== undefined ? now - base[key] : 0;
+            text(label, sx, sy, '#aab', 15);
+            text(String(now), sx, sy + 20, diff < 0 ? '#f88' : diff > 0 ? '#8f8' : '#fff', 22);
+            if (diff) {
+                ctx.font = font(22);
+                const nw = ctx.measureText(String(now)).width;
+                text('(' + (diff > 0 ? '+' : '') + diff + ')', sx + nw + 6, sy + 25, diff < 0 ? '#c66' : '#6c6', 14);
+            }
+        });
+        text('Gold', x, y + 114, '#aab', 16);
+        text(String(Game.state.playerGold || 0), x + 52, y + 112, '#fc0', 20);
+        text('Turn ' + Game.state.turnCount, x + w, y + 114, '#778', 15, 'right');
     }
 
     // A meter: label, bar (filled to `share` in `color`, with marks at
     // `ticks`, shares where the stages change), the stage in its colour.
+    const LABEL_W = 86, WORD_W = 140, BAR_H = 16;
     function meter(x, y, w, label, share, color, word, wordColor, ticks = []) {
-        const labelW = 70, wordW = 122;
-        const bx = x + labelW, bw = w - labelW - wordW, bh = 14;
-        text(label, x, y, '#aab', 16);
+        const bx = x + LABEL_W, bw = w - LABEL_W - WORD_W;
+        text(label, x, y, '#aab', 17);
         ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        ctx.fillRect(bx, y + 2, bw, bh);
+        ctx.fillRect(bx, y + 2, bw, BAR_H);
         ctx.fillStyle = color;
-        ctx.fillRect(bx, y + 2, Math.round(bw * Math.max(0, Math.min(1, share))), bh);
+        ctx.fillRect(bx, y + 2, Math.round(bw * Math.max(0, Math.min(1, share))), BAR_H);
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        for (const t of ticks) ctx.fillRect(Math.round(bx + bw * t), y + 2, 1, bh);
+        for (const t of ticks) ctx.fillRect(Math.round(bx + bw * t), y + 2, 1, BAR_H);
         ctx.strokeStyle = '#556';
         ctx.lineWidth = 1;
-        ctx.strokeRect(bx + 0.5, y + 2.5, bw - 1, bh - 1);
-        text(word, x + w, y, wordColor, 16, 'right');
+        ctx.strokeRect(bx + 0.5, y + 2.5, bw - 1, BAR_H - 1);
+        text(word, x + w, y, wordColor, 17, 'right');
     }
 
     const stageWord = (stage, fallback) => stage.tag ? stage.tag[0] + stage.tag.slice(1).toLowerCase() : fallback;
@@ -265,7 +514,7 @@
     function renderCondition(playerEid, x, y, w) {
         heading('CONDITION', x, y);
         const H = Game.HUD.STAGE_COLORS;
-        const row = i => y + 24 + i * 28;
+        const row = i => y + 28 + i * 30;
 
         const hp = Game.ECS.getComponent(playerEid, 'health');
         const maxHp = Game.Effects.maxHp(playerEid);
@@ -295,12 +544,11 @@
     // blue and hot to the right in orange.
     function renderWarmth(x, y, w) {
         const H = Game.HUD.STAGE_COLORS;
-        const labelW = 70, wordW = 122;
-        const bx = x + labelW, bw = w - labelW - wordW, bh = 14, mid = bx + bw / 2;
+        const bx = x + LABEL_W, bw = w - LABEL_W - WORD_W, bh = BAR_H, mid = bx + bw / 2;
         const level = Math.max(-100, Math.min(100, Game.BodyHeat.level()));
         const stage = Game.BodyHeat.stage();
         const color = H.heat[stage.key] || (level < 0 ? '#9cf' : '#ec6');
-        text('Warmth', x, y, '#aab', 16);
+        text('Warmth', x, y, '#aab', 17);
         const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
         g.addColorStop(0, 'rgba(90,140,255,0.16)');
         g.addColorStop(0.5, 'rgba(255,255,255,0.05)');
@@ -320,46 +568,295 @@
         ctx.strokeStyle = '#556';
         ctx.lineWidth = 1;
         ctx.strokeRect(bx + 0.5, y + 2.5, bw - 1, bh - 1);
-        text(stageWord(stage, 'Comfortable'), x + w, y, stage.tag ? color : '#9b9', 16, 'right');
+        text(stageWord(stage, 'Comfortable'), x + w, y, stage.tag ? color : '#9b9', 17, 'right');
     }
 
-    function renderStats(playerEid, x, y, w) {
-        heading('STATS', x, y);
-        const prog = Game.ECS.getComponent(playerEid, 'progress');
-        const base = Game.ECS.getComponent(playerEid, 'stats') || {};
-        if (prog) {
-            text('Level ' + prog.level, x, y + 24, '#fff', 18);
-            text(prog.xp + '/' + prog.next + ' XP', x + w, y + 26, '#88f', 15, 'right');
-            const share = Math.min(1, prog.xp / Math.max(1, prog.next));
-            ctx.fillStyle = '#223';
-            ctx.fillRect(x, y + 48, w, 6);
-            ctx.fillStyle = '#48f';
-            ctx.fillRect(x, y + 48, Math.round(w * share), 6);
+    // ===== TIME & WEATHER =====
+
+    const hhmm = m => {
+        if (m === null || m === undefined) return '--:--';
+        const r = Math.round(m) % 1440;
+        return String(Math.floor(r / 60)).padStart(2, '0') + ':' + String(r % 60).padStart(2, '0');
+    };
+
+    function renderTimePage() {
+        const x = 28, right = PAGE_W - 28;
+        const C = Game.Clock;
+        const day = C.phase() === 'day';
+
+        // The time, big, and beside it the date and where you are.
+        text(C.text(), x, 72, day ? 'rgb(255,218,128)' : 'rgb(142,170,255)', 40);
+        ctx.font = font(40);
+        const dx = x + ctx.measureText(C.text()).width + 24;
+        text(C.dateText(), dx, 76, '#ccd', 17);
+        const area = {
+            overworld: 'The overworld',
+            forest: 'The forest, level ' + Game.Areas.depth(),
+            shore: 'The shore',
+            dungeon: 'Dungeon floor ' + Game.state.floor
+        }[Game.Areas.where()] || '';
+        text(area, dx, 98, '#99a', 15);
+
+        // The moon, at the top right, with its phase.
+        const mx = right - 26, my = 96;
+        Game.HUD.drawMoon(ctx, mx, my, 24, C.moonPhase(), 1);
+        text(C.moonPhaseName(), mx - 36, 78, '#ccd', 16, 'right');
+        text(Math.round(C.moonIllumination() * 100) + '% lit', mx - 36, 100, '#889', 15, 'right');
+
+        renderDayBar(x, 130, right - x);
+        divider(194);
+        renderWeather(x, 206, right - x);
+        divider(298);
+        renderForecast(x, 308, right - x);
+    }
+
+    // The day from midnight to midnight: night blue, day gold, twilight
+    // between, sunrise and sunset marked, and a marker at now.
+    function renderDayBar(x, y, w) {
+        const C = Game.Clock;
+        const {sunrise, sunset} = C.solarDay();
+        const bh = 16;
+        const at = m => x + w * m / 1440;
+        const g = ctx.createLinearGradient(x, 0, x + w, 0);
+        const night = '#1a2250', dayCol = '#d9b65a', dusk = '#b0605a';
+        if (sunrise === null || sunset === null) {
+            const up = C.solarDay().noonAltitude > 0;
+            g.addColorStop(0, up ? dayCol : night);
+            g.addColorStop(1, up ? dayCol : night);
+        } else {
+            const s = m => Math.max(0, Math.min(1, m / 1440));
+            g.addColorStop(0, night);
+            g.addColorStop(s(sunrise - 50), night);
+            g.addColorStop(s(sunrise), dusk);
+            g.addColorStop(s(sunrise + 50), dayCol);
+            g.addColorStop(s(sunset - 50), dayCol);
+            g.addColorStop(s(sunset), dusk);
+            g.addColorStop(s(sunset + 50), night);
+            g.addColorStop(1, night);
         }
-        // Each stat as it is now; when effects, hunger or the cold change it, by how much.
-        const STATS = [['STR', 'strength'], ['AGI', 'agility'], ['ACC', 'accuracy'], ['EVA', 'evasion']];
-        STATS.forEach(([label, key], i) => {
-            const sx = x + (i % 2) * (w / 2), sy = y + 66 + Math.floor(i / 2) * 26;
-            const now = Game.Effects.stat(playerEid, key);
-            const diff = base[key] !== undefined ? now - base[key] : 0;
-            text(label, sx, sy, '#aab', 16);
-            text(String(now), sx + 46, sy - 1, diff < 0 ? '#f88' : diff > 0 ? '#8f8' : '#fff', 18);
-            if (diff) {
-                ctx.font = font(18);
-                const nw = ctx.measureText(String(now)).width;
-                text('(' + (diff > 0 ? '+' : '') + diff + ')', sx + 52 + nw, sy + 1, diff < 0 ? '#c66' : '#6c6', 14);
-            }
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y + 18, w, bh);
+        ctx.strokeStyle = '#556';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 18.5, w - 1, bh - 1);
+        // The hours, every six.
+        for (let hr = 0; hr <= 24; hr += 6) {
+            const hx = Math.round(at(hr * 60));
+            ctx.fillStyle = 'rgba(255,255,255,0.25)';
+            ctx.fillRect(Math.min(hx, x + w - 1), y + 18 + bh, 1, 4);
+            text(String(hr).padStart(2, '0'), Math.min(Math.max(hx, x + 8), x + w - 8), y + 18 + bh + 5, '#667', 11, 'center');
+        }
+        text('Sunrise ' + hhmm(sunrise), x, y, '#db8', 15);
+        text('Sunset ' + hhmm(sunset), x + w, y, '#d98', 15, 'right');
+        // Now: a bright tick through the bar.
+        const nx = Math.round(at(C.minutes()));
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(nx - 1, y + 13, 3, bh + 10);
+        ctx.beginPath();
+        ctx.moveTo(nx - 6, y + 9);
+        ctx.lineTo(nx + 7, y + 9);
+        ctx.lineTo(nx + 0.5, y + 16);
+        ctx.fill();
+    }
+
+    // The weather now: in a word, the temperature, the details, the wind.
+    function renderWeather(x, y, w) {
+        const W = Game.Weather;
+        const c = W.conditions();
+        text(W.label(), x, y, '#fff', 20);
+        text(Math.round(c.temp) + '°F', x, y + 28, '#ffd9a0', 30);
+        const feels = Math.round(Game.BodyHeat.feelsLike());
+        if (Math.abs(feels - c.temp) >= 3) text('feels like ' + feels + '°', x, y + 66, feels < c.temp ? '#9cf' : '#fb8', 14);
+
+        // The details in two columns.
+        const rows = [
+            ['Clouds', Math.round((c.cover || 0) * 100) + '%'],
+            ['Humidity', Math.round(c.humidity || 0) + '%'],
+            ['Dew point', Math.round(c.dew) + '°F'],
+            ['Pressure', c.pressure ? c.pressure.toFixed(0) + ' mb' : '-'],
+            ['Wind', Math.round(c.wind) + ' mph'],
+            ['Gusts', Math.round(Math.max(c.gust || 0, c.wind)) + ' mph']
+        ];
+        const colX = x + 188, colW = 156;
+        rows.forEach(([label, value], i) => {
+            const rx = colX + Math.floor(i / 3) * (colW + 12), ry = y + 2 + (i % 3) * 23;
+            text(label, rx, ry, '#889', 14);
+            text(value, rx + colW, ry, '#dde', 14, 'right');
         });
-        text('Gold', x, y + 124, '#aab', 16);
-        text(String(Game.state.playerGold || 0), x + 46, y + 123, '#fc0', 18);
-        text('Turn ' + Game.state.turnCount, x + w, y + 124, '#778', 15, 'right');
-        // Effects (potions, scrolls...) as a line under it all.
-        const effects = Game.Effects.labels(playerEid);
-        ctx.font = font(14);
-        const line = effects.length ? effects.join('  ') : 'No effects';
-        let fitted = line;
-        while (fitted.length > 1 && ctx.measureText(fitted).width > w) fitted = fitted.slice(0, -2) + '…';
-        text(fitted, x, y + 150, effects.length ? '#8f8' : '#667', 14);
+
+        renderCompass(x + w - 34, y + 32, 30, c.windDir, c.wind);
+    }
+
+    // A compass rose with an arrow blowing the way the wind goes (from the
+    // compass point it's named after, across to the other side).
+    function renderCompass(cx, cy, r, from, speed) {
+        ctx.save();
+        ctx.strokeStyle = '#445';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.textBaseline = 'middle';
+        [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([l, deg]) => {
+            const a = deg * Math.PI / 180;
+            text(l, cx + Math.sin(a) * (r - 9), cy - Math.cos(a) * (r - 9), l === 'N' ? '#f88' : '#667', 11, 'center');
+        });
+        if (speed >= 0.5) {
+            const a = from * Math.PI / 180;
+            const ux = Math.sin(a), uy = -Math.cos(a);   // towards where it comes from
+            const len = r - 18;
+            const tailX = cx + ux * len, tailY = cy + uy * len;
+            const headX = cx - ux * len, headY = cy - uy * len;
+            ctx.strokeStyle = '#9cf';
+            ctx.fillStyle = '#9cf';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(headX, headY);
+            ctx.stroke();
+            const px = -uy, py = ux;
+            ctx.beginPath();
+            ctx.moveTo(headX - ux * 2, headY - uy * 2);
+            ctx.lineTo(headX + ux * 7 + px * 5, headY + uy * 7 + py * 5);
+            ctx.lineTo(headX + ux * 7 - px * 5, headY + uy * 7 - py * 5);
+            ctx.fill();
+        } else {
+            text('calm', cx, cy, '#889', 12, 'center');
+        }
+        ctx.restore();
+        text('from ' + Game.WeatherSim.compass(from), cx, cy + r + 6, '#aab', 13, 'center');
+    }
+
+    // Five days, a column each, in four parts (morning, afternoon, evening,
+    // night): a picture of the weather and the average temperature, and
+    // under them the weather in a word. What's
+    // already over today is faded.
+    function renderForecast(x, y, w) {
+        heading('5-DAY FORECAST', x, y);
+        const days = Game.Weather.forecast(5);
+        const labelW = 72, colW = (w - labelW) / days.length;
+        const headY = y + 22, rowY = y + 40, rowH = 45;
+        const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        Game.Weather.FORECAST_PERIODS.forEach((p, r) => {
+            text(p.name, x, rowY + r * rowH + 15, '#aab', 12);
+        });
+        days.forEach((d, i) => {
+            const cx = x + labelW + i * colW;
+            if (i % 2 === 0) {
+                ctx.fillStyle = 'rgba(255,255,255,0.06)';
+                ctx.fillRect(cx, headY - 3, colW, rowY - headY + 3 + rowH * d.periods.length);
+            }
+            const date = Game.Astro.date(d.day);
+            text(i === 0 ? 'Today' : WEEKDAYS[date.weekday] + ' ' + MONTHS[date.month - 1] + ' ' + date.day, cx + colW / 2, headY, i === 0 ? '#ffe066' : '#aab', 12, 'center', colW - 2);
+            d.periods.forEach((p, r) => {
+                const cy = rowY + r * rowH;
+                ctx.save();
+                if (p.past) ctx.globalAlpha = 0.3;
+                weatherIcon(p.kind, cx + 26, cy + 13, p.id === 'evening' || p.id === 'night', p.heavy);
+                text(p.temp + '°', cx + colW - 14, cy + 4, tempColor(p.temp), 16, 'right');
+                text(p.word, cx + colW / 2, cy + 27, '#dde', 13, 'center', colW - 4);
+                ctx.restore();
+            });
+        });
+    }
+
+    // Cold blue through mild white to hot orange.
+    function tempColor(f) {
+        return f < 20 ? '#8ab8ff' : f < 40 ? '#b8d4ff' : f < 65 ? '#e6e6ee' : f < 82 ? '#ffd9a0' : '#ffa070';
+    }
+
+    // A little picture of weather `kind` (see Game.Weather.FORECAST_WORDS),
+    // about 24 pixels across, centred at (cx, cy); the moon for the sun by night.
+    function weatherIcon(kind, cx, cy, night, heavy) {
+        const sky = (dx, dy, r) => {
+            if (night) Game.HUD.drawMoon(ctx, cx + dx, cy + dy, r, 0.18, 1);
+            else sun(cx + dx, cy + dy, r);
+        };
+        const dark = '#7c8496', light = '#d4d8e2', grey = '#a4aab8';
+        switch (kind) {
+            case 'clear': sky(0, 0, 8); break;
+            case 'partly': sky(-4, -4, 6); cloud(cx + 3, cy + 4, 9, light); break;
+            case 'mostly': sky(-6, -6, 5); cloud(cx + 1, cy + 2, 11, light); break;
+            case 'overcast': cloud(cx - 4, cy - 3, 8, dark); cloud(cx + 2, cy + 2, 10, grey); break;
+            case 'fog':
+                ctx.fillStyle = grey;
+                for (let i = -1; i <= 1; i++) ctx.fillRect(cx - 10 + (i === 0 ? 3 : 0), cy + i * 6 - 1, 18, 2);
+                break;
+            case 'showers': sky(-6, -6, 5); cloud(cx + 1, cy, 10, light); drops(cx + 1, cy + 7, 2); break;
+            case 'rain': cloud(cx, cy - 2, 11, heavy ? dark : grey); drops(cx, cy + 6, heavy ? 4 : 3); break;
+            case 'flurries': sky(-6, -6, 5); cloud(cx + 1, cy, 10, light); flakes(cx + 1, cy + 8, 2); break;
+            case 'snow': cloud(cx, cy - 2, 11, grey); flakes(cx, cy + 7, heavy ? 4 : 3); break;
+            case 'mix': cloud(cx, cy - 2, 11, grey); drops(cx - 4, cy + 6, 1); flakes(cx + 4, cy + 8, 1); break;
+            case 'storm':
+                cloud(cx, cy - 3, 11, dark);
+                ctx.fillStyle = '#ffd84a';
+                ctx.beginPath();
+                ctx.moveTo(cx + 1, cy + 1);
+                ctx.lineTo(cx - 4, cy + 8);
+                ctx.lineTo(cx, cy + 8);
+                ctx.lineTo(cx - 2, cy + 14);
+                ctx.lineTo(cx + 5, cy + 5);
+                ctx.lineTo(cx + 1, cy + 5);
+                ctx.lineTo(cx + 4, cy + 1);
+                ctx.fill();
+                break;
+        }
+    }
+
+    function sun(cx, cy, r) {
+        ctx.strokeStyle = '#ffd84a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            ctx.moveTo(cx + Math.cos(a) * (r + 2), cy + Math.sin(a) * (r + 2));
+            ctx.lineTo(cx + Math.cos(a) * (r + 4.5), cy + Math.sin(a) * (r + 4.5));
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#ffd84a';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // A cloud `r` wide either side of cx, its flat bottom at cy + r / 2.
+    function cloud(cx, cy, r, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx - r * 0.45, cy + r * 0.1, r * 0.4, 0, Math.PI * 2);
+        ctx.arc(cx + r * 0.05, cy - r * 0.15, r * 0.52, 0, Math.PI * 2);
+        ctx.arc(cx + r * 0.55, cy + r * 0.15, r * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(cx - r * 0.45, cy + r * 0.1, r, r * 0.4);
+    }
+
+    function drops(cx, cy, n) {
+        ctx.strokeStyle = '#6fb0ff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+            const dx = cx + (i - (n - 1) / 2) * 5;
+            ctx.moveTo(dx + 1.5, cy);
+            ctx.lineTo(dx - 1, cy + 5);
+        }
+        ctx.stroke();
+    }
+
+    function flakes(cx, cy, n) {
+        ctx.fillStyle = '#fff';
+        for (let i = 0; i < n; i++) {
+            const dx = cx + (i - (n - 1) / 2) * 6, dy = cy + (i % 2) * 3;
+            ctx.fillRect(dx - 2, dy - 0.5, 4, 1);
+            ctx.fillRect(dx - 0.5, dy - 2, 1, 4);
+        }
+    }
+
+    // ===== ITEMS & GEAR =====
+
+    function renderItemsPage(screen) {
+        renderGear(screen);
+        renderPack(screen);
     }
 
     // A square slot: what's in it (its sprite, or its glyph), or the
@@ -393,7 +890,7 @@
     }
 
     function renderGear(screen) {
-        heading('GEAR', PANEL.x + 28, Y.gear);
+        heading('GEAR', GEAR_X, GEAR_Y - 26);
         const inv = inventory();
         const c = screen.cursor;
         for (const name of Object.keys(DOLL)) {
@@ -406,13 +903,15 @@
         const inv = inventory();
         const items = Items.packItems(inv);
         const cap = inv ? inv.capacity : 0;
-        heading('PACK  ' + items.length + '/' + cap, PACK_X, Y.gear);
+        heading('PACK  ' + items.length + '/' + cap, PACK_X, PACK_Y - 26);
         const c = screen.cursor;
         for (let i = 0; i < cap; i++) {
             const p = packPos(i);
             slot(p.x, p.y, PACK_CELL, items[i], '', c.area === 'pack' && c.cell === i);
         }
-        renderDetail(screen, PACK_X, packPos(cap - 1).y + PACK_CELL + 12, PACK_COLS * (PACK_CELL + PACK_GAP) - PACK_GAP);
+        const bottom = Math.max(gearPos('feet').y + GEAR_CELL, packPos(Math.max(0, cap - 1)).y + PACK_CELL);
+        divider(bottom + 16);
+        renderDetail(screen, GEAR_X, bottom + 32, PAGE_W - GEAR_X * 2);
     }
 
     // The item under the cursor: its name, what it is, and why it couldn't be used just now.
@@ -425,46 +924,67 @@
         }
         const item = picked.item;
         const name = (item.name || 'Item') + (item.worn ? '  (worn)' : '');
-        text(name, x, y, Game.Draw.rarityColor(item.rarity), 18);
-        ctx.font = font(14);
+        text(name, x, y, Game.Draw.rarityColor(item.rarity), 20);
+        ctx.font = font(16);
         const notice = screen.notice && screen.notice.index === picked.index ? screen.notice.text : null;
         if (!notice) {
-            Game.Draw.wrapLines(ctx, item.desc || 'No description.', w).slice(0, 3)
-                .forEach((line, i) => text(line, x, y + 24 + i * 18, '#9cf', 14));
+            Game.Draw.wrapLines(ctx, item.desc || 'No description.', w).slice(0, 4)
+                .forEach((line, i) => text(line, x, y + 30 + i * 21, '#9cf', 16));
         } else {
             // In place of the description: why it couldn't be used.
-            const nl = Game.Draw.wrapLines(ctx, notice, w - 16).slice(0, 3);
-            const by = y + 24;
+            const nl = Game.Draw.wrapLines(ctx, notice, w - 16).slice(0, 4);
+            const by = y + 30;
             ctx.fillStyle = 'rgba(90,60,10,0.9)';
-            ctx.fillRect(x, by, w, 10 + nl.length * 18);
+            ctx.fillRect(x, by, w, 10 + nl.length * 21);
             ctx.strokeStyle = '#fc6';
             ctx.lineWidth = 1;
-            ctx.strokeRect(x + 0.5, by + 0.5, w - 1, 10 + nl.length * 18 - 1);
-            nl.forEach((line, i) => text(line, x + 8, by + 5 + i * 18, '#ffe9b0', 14));
+            ctx.strokeRect(x + 0.5, by + 0.5, w - 1, 10 + nl.length * 21 - 1);
+            nl.forEach((line, i) => text(line, x + 8, by + 5 + i * 21, '#ffe9b0', 16));
         }
+    }
+
+    // ===== FISHING =====
+
+    function renderFishingPage() {
+        const x = 28, right = PAGE_W - 28;
+        renderPole(x, 70);
+        divider(144);
+        renderTackle(x, 154);
+        divider(256);
+        renderStringer(x, 264, right - x);
+        divider(308);
+        renderCatchLog(x, 316, right - x);
+    }
+
+    // The fishing pole: its slot, and how to fish with it.
+    function renderPole(x, y) {
+        const pole = Game.Fishing.pole();
+        heading('POLE', x, y);
+        slot(x, y + 22, 46, pole, '', false);
+        text(pole ? pole.name : 'Fishing Pole', x + 62, y + 26, '#fff', 17);
+        text('Press F beside water to fish.', x + 62, y + 50, '#8f8', 15);
     }
 
     // The tackle box: the rig on the line, then a square for each bait and
     // lure with how many are left (the ones the rig uses outlined).
-    function renderTackle() {
-        const x = PANEL.x + 28, y = Y.tackle;
+    function renderTackle(x, y) {
         const T = Game.Tackle;
         heading('TACKLE BOX', x, y);
         if (!T.owned()) {
-            text('No tackle box yet.', x, y + 28, '#667', 16);
+            text('No tackle box yet.', x, y + 30, '#667', 16);
             return;
         }
         const s = T.state();
         const rig = T.current();
-        text('On the line: ', x + 130, y - 1, '#aab', 15);
+        text('On the line: ', x + 140, y - 1, '#aab', 15);
         ctx.font = font(15);
-        text(rig ? rig.name : '-', x + 130 + ctx.measureText('On the line: ').width, y - 2, '#ffe066', 16);
-        const size = 48, gap = 18;
+        text(rig ? rig.name : '-', x + 140 + ctx.measureText('On the line: ').width, y - 2, '#ffe066', 16);
+        const size = 50, gap = 18;
         const cells = Object.keys(T.BAIT).map(k => ({group: 'bait', id: k, name: T.BAIT[k].name, n: s.bait[k] || 0}))
             .concat(Object.keys(T.LURES).map(k => ({group: 'lure', id: k, name: T.LURES[k].name, n: s.lures[k] || 0})));
         let cx = x;
         cells.forEach((cell, i) => {
-            if (i === Object.keys(T.BAIT).length) cx += 22;   // bait, then lures
+            if (i === Object.keys(T.BAIT).length) cx += 24;   // bait, then lures
             const used = rig && (rig.bait === cell.id || rig.lure === cell.id);
             const top = y + 26;
             ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -493,8 +1013,50 @@
             }
             ctx.restore();
             const short = cell.name.replace('Topwater plugs', 'Topwater').replace('Crankbaits', 'Cranks');
-            text(short, cx + size / 2, top + size + 5, cell.n ? '#aab' : '#556', 11, 'center');
+            text(short, cx + size / 2, top + size + 6, cell.n ? '#aab' : '#556', 11, 'center', size + gap - 2);
             cx += size + gap;
+        });
+    }
+
+    // What's on the stringer, and what's been kept today against the limits.
+    function renderStringer(x, y, w) {
+        const F = Game.Fishing;
+        heading('STRINGER', x, y);
+        const fish = F.stringerFish();
+        const line = fish.length
+            ? fish.map(f => (F.BY_ID[f.species] ? F.BY_ID[f.species].name : f.species) + ' ' + F.weightText(f.size.lb)).join(', ')
+            : 'Nothing on the stringer.';
+        text(fit(line, w - 110, 16), x + 110, y - 1, fish.length ? '#dde' : '#667', 16);
+        const kept = Game.FishingRules.todaysLimits();
+        text(fit('Kept today: ' + (kept.length ? kept.join(', ') : 'none'), w, 15), x, y + 22, '#889', 15);
+    }
+
+    // Every kind of fish: how many caught and the best, or ??? for one not caught yet.
+    function renderCatchLog(x, y, w) {
+        const F = Game.Fishing;
+        const log = Game.state.fishLog || {};
+        const species = F.SPECIES;
+        const known = species.filter(sp => log[sp.id]).length;
+        heading('CATCH LOG  ' + known + '/' + species.length, x, y);
+        const perCol = Math.ceil(species.length / 2);
+        const colW = (w - 24) / 2, rowH = 19;
+        species.forEach((sp, i) => {
+            const e = log[sp.id];
+            const rx = x + Math.floor(i / perCol) * (colW + 24), ry = y + 22 + (i % perCol) * rowH;
+            const icon = e && Game.Draw.sprite('fish.' + sp.id);
+            if (icon) {
+                ctx.save();
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(icon, rx, ry - 1, 18, 18);
+                ctx.restore();
+            }
+            if (!e) {
+                text('???', rx + 24, ry, '#445', 15);
+                return;
+            }
+            text(fit(sp.name, colW - 150, 15), rx + 24, ry, Game.Draw.rarityColor(sp.rarity), 15);
+            text('x' + e.caught, rx + colW - 96, ry, '#aab', 15, 'right');
+            text(e.bestInches + ' in', rx + colW, ry, '#ffe066', 15, 'right');
         });
     }
 })();

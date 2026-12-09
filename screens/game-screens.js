@@ -100,6 +100,7 @@
             // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
+            else if (Keys.is(key, 'f')) { if (Game.Fishing.usePole()) Game.Turn.process(); }
             else if (Keys.is(key, 'l') && Game.Areas.where() === 'shore') Screens.open('log');
             else if (Keys.is(key, 'r')) controller.resetGame();
             else return;

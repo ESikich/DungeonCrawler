@@ -426,7 +426,7 @@ Game.Angler = (function() {
     // last page is what he says over his menu.
     const INTRO = [
         "Well, hello there! Name's Nils. I've fished these waters longer than you've been alive. New to this? Let me give you the short version.",
-        "Casting is easy. Use your pole down here at the water, pick a spot with the arrow keys and press Enter. Then wait. When a fish bites, a marker sweeps across a bar: strike with Space while it's in the green. Too soon or too late and it spits the hook.",
+        "Casting is easy. Get your pole out (press F) down here at the water, pick a spot with the arrow keys and press Enter. Then wait. When a fish bites, a marker sweeps across a bar: strike with Space while it's in the green. Too soon or too late and it spits the hook.",
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
         "Your tackle box changes what you catch: press T while you're casting. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.",
@@ -502,7 +502,7 @@ Game.Angler = (function() {
             if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
-            else if (s.item && !room) { ok = false; why = 'your pack is full'; }
+            else if (s.item && !room && !Game.Items.dataFor(s.item).fishingGear) { ok = false; why = 'your pack is full'; }
             else if (gold < s.price) { ok = false; why = 'not enough gold'; }
             const have = s.bait ? ts.bait[s.bait] || 0 : s.lure ? ts.lures[s.lure] || 0
                 : inv ? inv.items.filter(it => it.id === s.item).length : 0;

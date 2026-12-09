@@ -179,6 +179,77 @@
             return this.precipType(t) !== null || this.storminess(t) > 0.2;
         },
 
+        // The parts of a day in the forecast: hours from midnight (night runs into the next morning).
+        FORECAST_PERIODS: [
+            {id: 'morning', name: 'Morning', from: 6, to: 12},
+            {id: 'afternoon', name: 'Afternoon', from: 12, to: 18},
+            {id: 'evening', name: 'Evening', from: 18, to: 24},
+            {id: 'night', name: 'Night', from: 24, to: 30}
+        ],
+        // Short, to fit a forecast cell: few clouds is partly cloudy, cloudy is mostly cloudy.
+        FORECAST_WORDS: {
+            clear: 'Clear', partly: 'Few clouds', mostly: 'Cloudy', overcast: 'Overcast', fog: 'Fog',
+            showers: 'Showers', rain: 'Rain', flurries: 'Flurries', snow: 'Snow', mix: 'Sleet', storm: 'Storms'
+        },
+        _forecastCache: {key: null, value: null},
+
+        /**
+         * The weather for `days` days from today, a day at a time, each in
+         * four parts (FORECAST_PERIODS): {day, periods: [{id, name, from, to
+         * (absolute minutes), kind (a FORECAST_WORDS key), word, heavy, temp
+         * (the average, °F), high, low, past (over already)}]}. It's the
+         * simulation itself, read ahead an hour at a time, so it comes true.
+         * Worked out again once an hour of game time.
+         */
+        forecast(days = 5) {
+            const now = this.now();
+            const today = Math.floor(now / 1440);
+            const key = Math.floor(now / 60) + '|' + days + '|' + this.force + '|' + this.forceCover + '|' + this.forceSnow +
+                '|' + this.forceFog + '|' + JSON.stringify(this.overrides) + '|' + Game.WeatherSim.seed();
+            if (this._forecastCache.key === key) return this._forecastCache.value;
+            const out = [];
+            for (let d = 0; d < days; d++) {
+                const day = today + d;
+                const periods = this.FORECAST_PERIODS.map(p => {
+                    const from = day * 1440 + p.from * 60, to = day * 1440 + p.to * 60;
+                    const hours = [];
+                    for (let t = from + 30; t < to; t += 60) {
+                        hours.push({rain: this.rain(t), snow: this.snow(t), storm: this.storminess(t), fog: this.fog(t),
+                            cover: this.cover(t), temp: this.conditions(t).temp});
+                    }
+                    return Object.assign({id: p.id, name: p.name, from, to, past: to <= now}, this.summarize(hours));
+                });
+                out.push({day, periods});
+            }
+            this._forecastCache = {key, value: out};
+            return out;
+        },
+
+        /** A few hours' weather (from forecast) in a word: {kind, word, heavy, temp, high, low}. */
+        summarize(hours) {
+            const n = hours.length;
+            const avg = f => hours.reduce((s, h) => s + f(h), 0) / n;
+            const temps = hours.map(h => h.temp);
+            const wet = hours.filter(h => h.rain > 0);
+            const maxRain = Math.max(0, ...hours.map(h => h.rain));
+            const storm = Math.max(0, ...hours.map(h => h.storm));
+            let kind;
+            if (wet.length && storm > 0.2) kind = 'storm';
+            else if (wet.length >= 2 || maxRain > 0.3) {
+                const snow = wet.reduce((s, h) => s + h.snow, 0) / wet.length;
+                const brief = wet.length <= n / 3 && maxRain <= 0.5;   // a shower or two, not a rainy spell
+                kind = snow > 0.75 ? (brief ? 'flurries' : 'snow') : snow < 0.25 ? (brief ? 'showers' : 'rain') : 'mix';
+            } else if (avg(h => h.fog) > 0.5) kind = 'fog';
+            else {
+                const cover = avg(h => h.cover);
+                kind = cover < 0.15 ? 'clear' : cover < 0.5 ? 'partly' : cover < 0.85 ? 'mostly' : 'overcast';
+            }
+            return {
+                kind, word: this.FORECAST_WORDS[kind], heavy: maxRain > 0.6,
+                temp: Math.round(avg(h => h.temp)), high: Math.round(Math.max(...temps)), low: Math.round(Math.min(...temps))
+            };
+        },
+
         /** Words for the weather now (or at `t`). */
         label(t) {
             const r = this.rain(t);
