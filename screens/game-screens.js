@@ -23,6 +23,7 @@
         opaque: true,
         input(key, e) {
             if (Keys.isSpace(e)) Game.Controller.initGame();
+            else if (Keys.is(key, 'o')) Screens.open('settings');
             e.preventDefault();
         },
         render(context) {
@@ -404,7 +405,7 @@
         
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
-        ctx.fillText('WASD: Move | Esc: Menu | M: Map', canvas.width / 2, canvas.height / 2 + 60);
+        ctx.fillText('WASD: Move | Esc: Menu | M: Map | O: Settings', canvas.width / 2, canvas.height / 2 + 60);
         
         ctx.textAlign = 'left';
     }

@@ -108,6 +108,7 @@ Game.Controller = (function() {
             Game.Screens.update(dt, now);
             if (Game.Screens.inPlay()) Game.Camp.checkSunsetWarning();
             this.updateSky();
+            Game.Soundscape.update();
             messageSystem.update();
             if (Game.VisualEffects) Game.VisualEffects.update();
         },

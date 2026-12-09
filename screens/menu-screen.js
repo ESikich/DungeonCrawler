@@ -26,8 +26,8 @@
  *  stays open; anything else closes it, unless it couldn't be used: then
  *  why shows under it), D drops it, 1-9 use the pack square of that number.
  *  On the other pages left and right turn the box too. T opens the tackle
- *  box (Enter does too, on the fishing page), R twice restarts. Esc (or I)
- *  closes it.
+ *  box (Enter does too, on the fishing page), R twice restarts, O opens
+ *  the settings. Esc (or I) closes it.
  *
  *  Drawing: each page is drawn flat on a canvas of its own, then onto the
  *  walls by casting a ray for each couple of screen columns (as the old
@@ -172,6 +172,7 @@
             if (Keys.is(key, 'q') || key === '[' || (key === 'Tab' && e.shiftKey)) { this.turnBy(-1); return; }
             if (Keys.is(key, 'e') || key === ']' || key === 'Tab') { this.turnBy(1); return; }
             if (Keys.is(key, 't')) { if (Game.Tackle.owned()) Screens.open('tackle'); return; }
+            if (Keys.is(key, 'o')) { Screens.open('settings'); return; }
             if (Keys.is(key, 'r')) {
                 if (this.restarting) Game.Controller.resetGame();
                 else this.restarting = true;
@@ -371,10 +372,10 @@
         });
         const page = screen.page();
         const keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
-            : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   Esc: close'
-            : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   Esc: close'
-            : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
-            : 'Left/Right: turn   Esc: close';
+            : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   O: settings   Esc: close'
+            : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   O: settings   Esc: close'
+            : page === 'status' ? 'Left/Right: turn   R: restart   O: settings   Esc: close'
+            : 'Left/Right: turn   O: settings   Esc: close';
         text(keys, canvas.width / 2, 672, screen.restarting ? '#f88' : '#aab', 15, 'center', canvas.width - 40);
     }
 

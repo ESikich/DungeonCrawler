@@ -70,7 +70,11 @@ const {
     testHunger,
     testFirstDungeonTinderbox,
     testBodyHeat,
-    testWaders
+    testWaders,
+    testSoundSettings,
+    testRainSoundscape,
+    testCampfireSound,
+    testFootsteps
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -80,7 +84,8 @@ const {
     require('./tiredness.test'),
     require('./angler.test'),
     require('./hunger.test'),
-    require('./body-heat.test')
+    require('./body-heat.test'),
+    require('./sound.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -151,5 +156,9 @@ testBodyHeat();
 testWaders();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
+testSoundSettings();
+testRainSoundscape();
+testCampfireSound();
+testFootsteps();
 
 console.log('Smoke tests passed');
