@@ -2,22 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Dungeon Durgon</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="crt-container">
-    <div class="game-container">
-      <div class="crt-screen" id="crtScreen">
-        <div class="webgl-container">
-          <canvas id="gameCanvas" width="800" height="700" tabindex="0"></canvas>
-          <canvas id="crtShaderCanvas" width="800" height="700"></canvas>
-          <canvas id="noiseCanvas" width="200" height="175"></canvas>
+  <main class="handheld">
+    <section class="controller left-pane" aria-label="Movement controls">
+      <div class="joystick" role="application" aria-label="Move: drag up, down, left or right">
+        <div class="knob"></div>
+      </div>
+      <button type="button" class="system-key" data-control="Select">Select</button>
+    </section>
+    <div class="crt-container">
+      <div class="game-container">
+        <div class="crt-screen" id="crtScreen">
+          <div class="webgl-container">
+            <canvas id="gameCanvas" width="800" height="700" tabindex="0"></canvas>
+            <canvas id="crtShaderCanvas" width="800" height="700"></canvas>
+            <canvas id="noiseCanvas" width="200" height="175"></canvas>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+
+    <section class="controller right-pane" aria-label="Action controls">
+      <div class="face-keys">
+        <button type="button" data-control="B">B</button>
+        <button type="button" data-control="A">A</button>
+      </div>
+      <button type="button" class="system-key" data-control="Start">Start</button>
+    </section>
+  </main>
 
   <!-- Load scripts in correct order -->
   <script src="globals.js"></script>
@@ -78,6 +94,7 @@
   <script src="screens/menu-screen.js"></script>
   <script src="screens/settings-screen.js"></script>
   <script src="screens/fishing-screens.js"></script>
+  <script src="mobile-controls.js"></script>
   <script src="devpanel.js"></script>
   <script src="crt-shader.js"></script>
   <script src="tv-noise.js"></script>

@@ -170,6 +170,8 @@ Game.InputHandler = function() {
             Game.Screens.click(e);
         });
         document.addEventListener('keydown', (e) => {
+            // Let focused controller buttons receive their native activation click.
+            if (e.target?.closest?.('[data-control]') && Game.Keys.isConfirm(e.key, e)) return;
             Game.Keys.press(e.key, e);
             Game.Screens.input(e.key, e);
         });

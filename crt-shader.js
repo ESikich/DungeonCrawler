@@ -277,6 +277,13 @@ window.addEventListener('load', function () {
   const shaderCanvas = document.getElementById('crtShaderCanvas');
   const crtScreen    = document.getElementById('crtScreen');
 
+  // On a handheld the game canvas already fills the small display. Present it
+  // directly instead of uploading a second full-resolution texture each frame.
+  if (Game.MobileControls.active()) {
+    shaderCanvas.style.display = 'none';
+    return;
+  }
+
   function useCssCrtCurve() {
     shaderCanvas.style.display = 'none';
     if (crtScreen) {

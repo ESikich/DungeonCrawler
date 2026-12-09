@@ -60,6 +60,7 @@ const browserScripts = [
     'screens/menu-screen.js',
     'screens/settings-screen.js',
     'screens/fishing-screens.js',
+    'mobile-controls.js',
     'devpanel.js',
     'crt-shader.js',
     'tv-noise.js'
@@ -76,6 +77,7 @@ const browserOnly = new Set([
     'renderer.js',
     'visual-effects.js',
     'visual-integration.js',
+    'mobile-controls.js',
     'devpanel.js',
     'crt-shader.js',
     'tv-noise.js'

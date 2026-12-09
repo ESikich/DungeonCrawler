@@ -381,6 +381,7 @@
 
         input(key, e) {
             e.preventDefault();
+            if (e.repeat && Keys.isConfirm(key, e)) return;
             if (this.mode === 'intro') {
                 if (Keys.isConfirm(key, e) || key === 'ArrowRight') this.nextPage();
                 else if (key === 'Escape') { this.page = this.pages.length - 2; this.nextPage(); }   // skip to the end
@@ -490,13 +491,13 @@
         ctx.lineWidth = 2;
         ctx.strokeRect(origin.x + cast.x * T + 1, origin.y + cast.y * T + 1, T - 2, T - 2);
 
-        const lines = [Game.Fishing.describeSpot(h), 'Arrows: aim   Enter: cast   Esc: put away'];
+        const lines = [Game.Fishing.describeSpot(h), Game.controlHint('Arrows: aim   Enter: cast   Esc: put away', 'Stick: aim   A: cast   B: put away')];
         const rig = Game.Tackle.current();
         if (rig) {
             const s = Game.Tackle.state();
             const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
                 : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
-            lines.splice(1, 0, 'Rig: ' + rig.name + count + '   T: tackle box');
+            lines.splice(1, 0, 'Rig: ' + rig.name + count + Game.controlHint('   T: tackle box', '   Select: tackle box'));
         }
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
@@ -571,7 +572,7 @@
         ctx.fillStyle = '#9ab';
         ctx.fillText('Kept today: ' + (keptToday.length ? keptToday.join(', ') : 'nothing yet'), panelX + 24, panelY + panelHeight - 58);
         ctx.fillStyle = '#ccc';
-        ctx.fillText('L/Esc: close', panelX + 22, panelY + panelHeight - 28);
+        ctx.fillText(Game.controlHint('L/Esc: close', 'B: close'), panelX + 22, panelY + panelHeight - 28);
         ctx.restore();
     }
 
@@ -659,7 +660,7 @@
             ctx.textAlign = 'center';
             ctx.font = Game.font(18);
             ctx.fillStyle = 'lime';
-            ctx.fillText('[Enter] Next', canvas.width / 2, panelY + panelHeight - 24);
+            ctx.fillText(Game.controlHint('[Enter] Next', '[A / Start] Next'), canvas.width / 2, panelY + panelHeight - 24);
         } else {
             ctx.fillStyle = '#e8e8f0';
             for (const line of card.lines) {
@@ -695,7 +696,7 @@
             }
             ctx.font = Game.font(17);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(card.canKeep ? 'Arrows to choose, Enter to confirm' : '[Enter] Let it go', canvas.width / 2, panelY + panelHeight - 26);
+            ctx.fillText(card.canKeep ? Game.controlHint('Arrows to choose, Enter to confirm', 'Stick to choose, A to confirm') : Game.controlHint('[Enter] Let it go', '[A] Let it go'), canvas.width / 2, panelY + panelHeight - 26);
         }
         ctx.restore();
     }
@@ -843,7 +844,7 @@
             ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(Game.Clock.text() + '   ' + f.waited + ' min   [Esc] Reel in', canvas.width / 2, y0 + 72);
+            ctx.fillText(Game.Clock.text() + '   ' + f.waited + Game.controlHint(' min   [Esc] Reel in', ' min   [B] Reel in'), canvas.width / 2, y0 + 72);
         } else if (f.phase === 'bite') {
             const h = f.hook;
             ctx.font = Game.font(20);
@@ -864,7 +865,7 @@
             ctx.fillRect(barX, barY + barH + 7, Math.round(barW * Math.max(0, h.left / h.window)), 3);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText('[Space] or click to strike in the green', canvas.width / 2, y0 + 76);
+            ctx.fillText(Game.controlHint('[Space] or click to strike in the green', '[A] Strike in the green'), canvas.width / 2, y0 + 76);
         } else {
             ctx.font = Game.font(20);
             ctx.fillStyle = '#cde';
@@ -953,9 +954,9 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(17);
         ctx.fillStyle = 'lime';
-        ctx.fillText('[Enter] Done   [Esc] Keep fishing', canvas.width / 2, panelY + panelHeight - 44);
+        ctx.fillText(Game.controlHint('[Enter] Done   [Esc] Keep fishing', '[A] Done   [B] Keep fishing'), canvas.width / 2, panelY + panelHeight - 44);
         ctx.fillStyle = '#9ab';
-        ctx.fillText('Up/Down pick, Space switch, [C] clean all, [R] let all go', canvas.width / 2, panelY + panelHeight - 22);
+        ctx.fillText(Game.controlHint('Up/Down pick, Space switch, [C] clean all, [R] let all go', 'Up/Down: pick   Left/Right: switch'), canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
     }
 
@@ -1021,7 +1022,7 @@
         if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8, panelWidth - 48);   // squeezed to fit if need be
         ctx.textAlign = 'center';
         ctx.fillStyle = '#9ab';
-        ctx.fillText('Up/Down pick   Enter: tie on / gather   Esc: close', canvas.width / 2, panelY + panelHeight - 18);
+        ctx.fillText(Game.controlHint('Up/Down pick   Enter: tie on / gather   Esc: close', 'Stick: pick   A: tie on / gather   B: close'), canvas.width / 2, panelY + panelHeight - 18);
         ctx.restore();
     }
 
@@ -1031,7 +1032,7 @@
             title: {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name,
             share: (g.done + g.carry) / g.minutes,
             detail: g.done + ' of ' + g.minutes + ' min',
-            hint: '[Esc] Stop (keep what you have)',
+            hint: Game.controlHint('[Esc] Stop (keep what you have)', '[B] Stop (keep what you have)'),
             color: 'rgba(200,170,90,0.9)'
         });
     }
@@ -1047,7 +1048,7 @@
             title: 'Cleaning the ' + now.species.name.toLowerCase() + which,
             share: (now.done + (cleaning ? cleaning.carry : 0)) / now.needed,
             detail: now.done + ' of ' + now.needed + ' min',
-            hint: '[Esc] Stop',
+            hint: Game.controlHint('[Esc] Stop', '[B] Stop'),
             color: 'rgba(90,200,120,0.85)'
         });
     }
@@ -1244,9 +1245,9 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
-        const keys = screen.mode === 'intro' ? 'Enter: go on (' + (screen.page + 1) + '/' + (screen.pages.length - 1) + ')   Esc: skip'
-            : screen.mode === 'menu' ? 'Up/Down pick   Enter: say it   Esc: leave'
-            : screen.mode === 'buy' ? 'Up/Down pick   Enter: buy   Esc: back' : 'Up/Down pick   Enter: sell   Esc: back';
+        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A / Start: next (') + (screen.page + 1) + '/' + (screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+            : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
+            : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');
         ctx.fillText(keys, canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
     }

@@ -278,8 +278,8 @@
                     'Not every place is a good spot.',
                     'Try it out and see!',
                     '',
-                    'Press I to open your bag, pick the',
-                    'bedroll, and press Enter.'
+                    Game.controlHint('Press I to open your bag, pick the', 'Press Start to open your bag, pick the'),
+                    Game.controlHint('bedroll, and press Enter.', 'bedroll, and press A.')
                 ]
             },
             effect: 'sleep',
@@ -303,8 +303,8 @@
                     'while you were sleeping.',
                     '',
                     'Stand next to water and press',
-                    'F to head down to the shore. Press',
-                    'F again there to cast: pick a spot',
+                    Game.controlHint('F to head down to the shore. Press', 'A to head down to the shore. Press'),
+                    Game.controlHint('F again there to cast: pick a spot', 'A again there to cast: pick a spot'),
                     'in the water up to 4 steps away.'
                 ]
             },
@@ -336,8 +336,8 @@
                     'worms in grass, or net minnows and find',
                     'leeches in the shallows. Lures can snag.',
                     '',
-                    'Press T to open it: in the menu, or',
-                    'while casting.'
+                    Game.controlHint('Press T to open it: in the menu, or', 'Press Select to open it'),
+                    Game.controlHint('while casting.', 'while aiming your cast.')
                 ]
             },
             effect: 'tackle',

@@ -22,7 +22,7 @@
     Screens.define('start', {
         opaque: true,
         input(key, e) {
-            if (Keys.isSpace(e)) Game.Controller.initGame();
+            if (Keys.isConfirm(key, e) && !e.repeat) Game.Controller.initGame();
             else if (Keys.is(key, 'o')) Screens.open('settings');
             e.preventDefault();
         },
@@ -209,7 +209,7 @@
         input(key, e) {
             e.preventDefault();
             if (key === 'Escape') Screens.close(this);
-            else if (Keys.isConfirm(key, e)) {
+            else if (Keys.isConfirm(key, e) && !e.repeat) {
                 if (this.page < this.pages.length - 1) this.page++;
                 else Screens.close(this);
             }
@@ -319,7 +319,7 @@
         ctx.strokeStyle = why ? '#f66' : '#ffe066';
         ctx.lineWidth = 2;
         ctx.strokeRect(origin.x + spot.x * T + 1, origin.y + spot.y * T + 1, T - 2, T - 2);
-        const lines = [why || 'Build the fire here?', 'Arrows: pick a spot   Enter: build   Esc: cancel'];
+        const lines = [why || 'Build the fire here?', Game.controlHint('Arrows: pick a spot   Enter: build   Esc: cancel', 'Stick: pick a spot   A: build   B: cancel')];
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -370,7 +370,7 @@
             Game.Draw.progressBand(ctx, {
                 y: playerY > H / 2 ? H * 0.25 : H * 0.75,
                 title: d.title, share: d.share, detail: d.done + ' of ' + d.minutes + ' min',
-                hint: '[Esc] Stop', color: this.work.kind === 'cook' ? 'rgba(230,140,60,0.9)' : 'rgba(240,110,40,0.9)'
+                hint: Game.controlHint('[Esc] Stop', '[B] Stop'), color: this.work.kind === 'cook' ? 'rgba(230,140,60,0.9)' : 'rgba(240,110,40,0.9)'
             });
         }
     });
@@ -401,11 +401,13 @@
         
         ctx.font = Game.font(24);
         ctx.fillStyle = 'lime';
-        ctx.fillText('Press SPACE to start', canvas.width / 2, canvas.height / 2 + 20);
+        const handheld = Game.handheld();
+        ctx.fillText(handheld ? 'Press Start or A' : 'Press Enter or Space to start', canvas.width / 2, canvas.height / 2 + 20);
         
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
-        ctx.fillText('WASD: Move | Esc: Menu | M: Map | O: Settings', canvas.width / 2, canvas.height / 2 + 60);
+        ctx.fillText(handheld ? 'A: Fish / Confirm | B: Wait / Back | Select: Settings'
+            : 'WASD: Move | Esc: Menu | M: Map | O: Settings', canvas.width / 2, canvas.height / 2 + 60);
         
         ctx.textAlign = 'left';
     }
@@ -554,7 +556,7 @@
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
         ctx.textAlign = 'center';
-        ctx.fillText('Arrows/WASD: scroll   M/Esc: close', canvas.width / 2, canvas.height - 34);
+        ctx.fillText(Game.controlHint('Arrows/WASD: scroll   M/Esc: close', 'Stick: scroll   B: close'), canvas.width / 2, canvas.height - 34);
         ctx.textAlign = 'left';
     }
 
@@ -601,7 +603,7 @@
         ctx.font = Game.font(18);
         ctx.fillStyle = 'lime';
         const pageText = state.pages.length > 1 ? `  (${state.page + 1}/${state.pages.length})` : '';
-        ctx.fillText((last ? '[Enter] Got it' : '[Enter] Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
+        ctx.fillText(Game.controlHint('[Enter]', '[A / Start]') + (last ? ' Got it' : ' Next') + pageText, canvas.width / 2, panelY + panelHeight - 24);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
     }
@@ -660,7 +662,7 @@
         // Restart instruction
         ctx.font = Game.font(24);
         ctx.fillStyle = '#88ff88';
-        ctx.fillText('Press R to restart', centerX, canvas.height - 40);
+        ctx.fillText(Game.controlHint('Press R to restart', 'Press Start or A to restart'), centerX, canvas.height - 40);
         
         ctx.textAlign = 'left';
     }

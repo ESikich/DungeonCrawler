@@ -1,6 +1,6 @@
 window.addEventListener('load', function() {
   const canvas = document.getElementById('noiseCanvas');
-  if (!canvas) return;
+  if (!canvas || Game.MobileControls.active()) return;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;

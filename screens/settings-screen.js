@@ -99,7 +99,7 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(15);
         ctx.fillStyle = '#aab';
-        ctx.fillText('Up/Down: choose   Left/Right: change   Esc: back', canvas.width / 2, y + panelH - 24);
+        ctx.fillText(Game.controlHint('Up/Down: choose   Left/Right: change   Esc: back', 'Up/Down: choose   Left/Right: change   B: back'), canvas.width / 2, y + panelH - 24);
         ctx.restore();
     }
 

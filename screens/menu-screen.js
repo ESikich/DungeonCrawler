@@ -361,8 +361,8 @@
     function renderOverlay(screen, canvas) {
         ctx.textBaseline = 'top';
         const facing = wrap(screen.turn);
-        text('< Q  ' + PAGES[nextAvailable(facing, -1)].title, 18, 18, '#99a', 15);
-        text(PAGES[nextAvailable(facing, 1)].title + '  E >', canvas.width - 18, 18, '#99a', 15, 'right');
+        text(Game.controlHint('< Q  ', '') + PAGES[nextAvailable(facing, -1)].title, 18, 18, '#99a', 15);
+        text(PAGES[nextAvailable(facing, 1)].title + Game.controlHint('  E >', '  >'), canvas.width - 18, 18, '#99a', 15, 'right');
         const shown = PAGES.map((p, i) => i).filter(available);
         shown.forEach((i, n) => {
             ctx.fillStyle = i === facing ? '#ffe066' : '#445';
@@ -371,11 +371,18 @@
             ctx.fill();
         });
         const page = screen.page();
-        const keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
-            : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   O: settings   Esc: close'
-            : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   O: settings   Esc: close'
-            : page === 'status' ? 'Left/Right: turn   R: restart   O: settings   Esc: close'
-            : 'Left/Right: turn   O: settings   Esc: close';
+        let keys;
+        if (Game.handheld()) {
+            const action = page === 'items' ? 'A: use/wear   '
+                : page === 'fishing' && Game.Tackle.owned() ? 'A: tackle box   ' : '';
+            keys = action + 'Select: next page   B: close';
+        } else {
+            keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
+                : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   O: settings   Esc: close'
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   O: settings   Esc: close'
+                : page === 'status' ? 'Left/Right: turn   R: restart   O: settings   Esc: close'
+                : 'Left/Right: turn   O: settings   Esc: close';
+        }
         text(keys, canvas.width / 2, 672, screen.restarting ? '#f88' : '#aab', 15, 'center', canvas.width - 40);
     }
 
@@ -963,7 +970,7 @@
         heading('POLE', x, y);
         slot(x, y + 22, 46, pole, '', false);
         text(pole ? pole.name : 'Fishing Pole', x + 62, y + 26, '#fff', 17);
-        text('Press F beside water to fish.', x + 62, y + 50, '#8f8', 15);
+        text(Game.controlHint('Press F beside water to fish.', 'Press A beside water to fish.'), x + 62, y + 50, '#8f8', 15);
     }
 
     // The tackle box: the rig on the line, then a square for each bait and

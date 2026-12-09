@@ -22,6 +22,12 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 - `R`: restart
 - `` ` `` (backquote): dev panel: text (weight, size, CRT blur; kept between visits), date and time, weather
 
+### Touch controls
+
+On a phone the game uses a landscape controller layout. Push the stick on the left up, down, left or right to walk; the way you push it further wins. A uses the fishing pole or confirms a choice. B waits during play and backs out of menus. Start begins the game or opens the pack. Select opens the map during play, cycles pack pages, opens tackle while aiming, and opens settings on the title screen.
+
+To play from a phone on the same Wi-Fi as the computer running the game, open the computer's LAN address on port 8080 in the phone browser.
+
 ### The menu
 
 Four pages on the walls of a box you stand inside (`screens/menu-screen.js`). `Q` and `E` (or `Tab`, or `[` and `]`) turn the box to the next page, and the pages on either side show at an angle. The menu opens on the page you last left it on.

@@ -221,5 +221,26 @@ Game.Display = (function() {
     };
 })();
 
+// Available while item notices and dialogue are being loaded, before the touch controls bind.
+Game.handheld = (() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return () => false;
+    const pointers = window.matchMedia('(any-pointer: coarse), (hover: none)');
+    let usedTouch = false;
+    const active = () => usedTouch || pointers.matches;
+    const sync = () => document.documentElement.classList.toggle('touch-layout', active());
+    // A browser in desktop-site mode can report a fine pointer even on a phone.
+    // A real touch selects the same layout and hints as a coarse pointer.
+    window.addEventListener('pointerdown', e => {
+        if (!usedTouch && e.pointerType === 'touch') {
+            usedTouch = true;
+            sync();
+        }
+    }, true);
+    pointers.addEventListener('change', sync);
+    sync();
+    return active;
+})();
+Game.controlHint = (keyboard, touch) => Game.handheld() ? touch : keyboard;
+
 /** A canvas font for text designed at `px` pixels: Game.font(18). */
 Game.font = (px) => Game.Display.settings.weight + ' ' + Math.round(px * Game.Display.settings.scale) + 'px ' + Game.Display.FAMILY;

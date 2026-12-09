@@ -426,10 +426,10 @@ Game.Angler = (function() {
     // last page is what he says over his menu.
     const INTRO = [
         "Well, hello there! Name's Nils. I've fished these waters longer than you've been alive. New to this? Let me give you the short version.",
-        "Casting is easy. Get your pole out (press F) down here at the water, pick a spot with the arrow keys and press Enter. Then wait. When a fish bites, a marker sweeps across a bar: strike with Space while it's in the green. Too soon or too late and it spits the hook.",
+        `Casting is easy. Get your pole out (press ${Game.controlHint('F', 'A')}) down here at the water, pick a spot with the ${Game.controlHint('arrow keys', 'stick')} and press ${Game.controlHint('Enter', 'A')}. Then wait. When a fish bites, a marker sweeps across a bar: strike with ${Game.controlHint('Space', 'A')} while it's in the green. Too soon or too late and it spits the hook.`,
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
-        "Your tackle box changes what you catch: press T while you're casting. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.",
+        `Your tackle box changes what you catch: press ${Game.controlHint('T', 'Select')} while you're aiming. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.`,
         "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets. Cook them over a fire and eat them to fill up and heal (I sell tinderboxes), or sell them to me. And don't fish one spot to death. Walk the shore.",
         "I move around, so I won't be at every shore. But I hope to see you around. Now, what can I do for you?"
     ];
