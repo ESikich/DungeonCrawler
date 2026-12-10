@@ -49,6 +49,14 @@ A bedroll lies near the start; picking it up shows a short welcome, and the rule
 
 Each way the clock fast-forwards over 5 seconds and you can't act until it's done. It can't be used with an enemy in sight or underground, and you keep it after use. While you carry it, a badge in the corner tells you when you're standing in a spot where it works, and half an hour before sunset you're warned that night is coming.
 
+## XP
+
+Killing monsters gives the most XP (3 to 20 a kill). Fishing and exploring give some too:
+
+- **Landing a fish:** 2, plus 1 for every 2 lb (up to 4 more), plus 3 the first time you land its kind. Letting it go still counts.
+- **Cleaning a fish:** 1, plus 1 for every 15 minutes it takes (a bluegill 1, the biggest muskie 4).
+- **Exploring:** 3 for each overworld screen you reach for the first time (not the one you start on), and 5 the first time you go into a dungeon (not for each floor). Forests and fishing shores give none.
+
 ## Tiredness
 
 Tiredness (`tiredness.js`) runs from 0 (rested) to 100 and builds with game time awake, 3 an hour, so it follows the clock wherever you are: a dungeon step (1 minute) costs a fifth of an overworld step (5 minutes). Walking turns count 1.3×, attacking 2×. Being tired slows walking and fighting (waiting isn't slowed): each step takes longer on the clock, so it also tires you more. Outdoors the weather speeds it up: cold below 50 °F (+0.02 per degree, plus +0.01 per mph of wind over 10), heat over 80 °F (+0.03 per degree), and +0.25 in rain or snow unless you're next to a tree, at most 2.5× in all.

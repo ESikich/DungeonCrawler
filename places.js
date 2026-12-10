@@ -13,6 +13,11 @@
  *  (monsters, items on the ground) move in and out of the ECS: save()
  *  keeps them when the player leaves, show() puts them back on their return.
  *
+ *  The first time a place is shown it's marked visited and 'place.discovered'
+ *  is emitted ({key, kind: 'screen', 'chunk' or 'floor'}): the player has
+ *  found somewhere new (Game.Areas gives XP for some). Places made but not yet
+ *  entered (an overworld screen generated beside one, for its seams) aren't.
+ *
  *  Which place is live follows from the run's state: Game.state.area
  *  ('outdoors' or 'dungeon') and floor, the chunk path and the overworld
  *  section. This file and Game.Areas write state.area; the rest of the
@@ -85,6 +90,10 @@ Game.Places = (function() {
         clearEntities();
         Game.world.grid = place.grid;
         putEntities(place.entities);
+        if (place.visited) return;
+        place.visited = true;
+        const kind = key.startsWith('dungeon:') ? 'floor' : key.includes('/') ? 'chunk' : 'screen';
+        Game.Events.emit('place.discovered', {key, kind});
     }
 
     /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */

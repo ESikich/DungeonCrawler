@@ -102,7 +102,7 @@ const Game = {
     //   progression.xpAwarded, item.permanentBoostApplied, item.bombUsed,
     //   item.goldPickedUp, item.pickedUp, item.notice, player.sleepStarted,
     //   fishing.aimStarted, tackle.opened, npc.talked, world.slid, world.descendStart,
-    //   world.descended, game.resetStart
+    //   world.descended, place.discovered, game.resetStart
     Events: {
         listeners: {},
 

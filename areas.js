@@ -25,6 +25,21 @@
     // Worlds rolled for a start that isn't cut off before carving a way out.
     const MAX_START_ATTEMPTS = 25;
 
+    // XP for finding somewhere new (Game.Places' 'place.discovered'), under a
+    // monster's (3-20 a kill): a new overworld screen, or going into a dungeon
+    // for the first time (its first floor seen; the floors below give none).
+    // Forest and shore chunks give none, and the start screen isn't a discovery.
+    const SCREEN_XP = 3, DUNGEON_XP = 5;
+    Game.Events.on('place.discovered', e => {
+        if (e.kind === 'screen') Game.Combat.gainXP(SCREEN_XP, 'exploring');
+        else if (e.kind === 'floor' && firstFloorSeen(e.key)) Game.Combat.gainXP(DUNGEON_XP, 'exploring');
+    });
+    /** Whether floor `key` ('dungeon:<id>:<floor>') is the only one of its dungeon visited yet. */
+    function firstFloorSeen(key) {
+        const dungeon = key.slice(0, key.lastIndexOf(':') + 1);
+        return Object.keys(Game.world.places).filter(k => k.startsWith(dungeon) && Game.world.places[k].visited).length === 1;
+    }
+
     Game.Areas = {
         /**
          * Where the player is: 'overworld' (a screen of the map), 'forest' or
@@ -111,7 +126,7 @@
                 Game.world.overworldSeed = randomSeed();
             }
             const section = {x: 0, y: 0};
-            Game.Places.add(Game.Places.overworldKey(section), {grid: start.grid, section});
+            Game.Places.add(Game.Places.overworldKey(section), {grid: start.grid, section, visited: true});
             Game.Dungeons.remember(section, start.entrance);
             Game.Places.showOverworld(section);
             return start.spawn;

@@ -82,7 +82,8 @@ const {
     testFishingMusic,
     testBedrollKeepsRainOff,
     testLightningStrikes,
-    testFireInBadWeather
+    testFireInBadWeather,
+    testXpFromFishingAndExploring
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -94,7 +95,8 @@ const {
     require('./hunger.test'),
     require('./body-heat.test'),
     require('./sound.test'),
-    require('./storm.test')
+    require('./storm.test'),
+    require('./xp.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -177,5 +179,6 @@ testFishingMusic();
 testBedrollKeepsRainOff();
 testLightningStrikes();
 testFireInBadWeather();
+testXpFromFishingAndExploring();
 
 console.log('Smoke tests passed');

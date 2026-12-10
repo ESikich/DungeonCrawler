@@ -87,6 +87,8 @@ const LOOPS = [
 // source file -> a piece of music.
 const MUSIC = [
     {source: 'nilsTheme.flac', out: 'music/nilsTheme.ogg'},
+    // Played underground, on every dungeon floor (see Game.Soundscape.DUNGEON_MUSIC).
+    {source: 'dungeon.flac', out: 'music/dungeon.ogg'},
     // Played while fishing, shuffled (see Game.Soundscape.FISHING_MUSIC).
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({source: `fishing/fishing${n}.flac`, out: `music/fishing/fishing${n}.ogg`}))
 ];

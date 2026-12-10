@@ -62,6 +62,11 @@
  *  start fishing again before it's over and the song just carries on.
  *  Fishing music comes first, before Nils's theme and the rain's.
  *
+ *  Dungeon music: underground, on any floor, after DUNGEON_DELAY seconds
+ *  (so a step in and straight back out doesn't start it), round again
+ *  after the gap; climb out and it fades. It takes the place of the rain's
+ *  (which isn't heard down there anyway); fishing and Nils's theme come first.
+ *
  *  musicWanted() picks which music should be playing; update() switches to
  *  it, letting a fishing song finish rather than cutting it off.
  *
@@ -122,13 +127,16 @@ Game.Soundscape = (function() {
     // The screens that are fishing: aiming a cast, the cast out, the catch, cleaning fish.
     const FISHING_SCREENS = ['cast', 'fishing', 'catch', 'cleaning'];
 
+    const DUNGEON_MUSIC = 'assets/sound/music/dungeon.ogg';
+    const DUNGEON_DELAY = 2;   // seconds underground before it starts
+
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') nilsTalked = true; });
     Game.Events.on('game.resetStart', () => { nilsTalked = false; rainMusic = false; });
 
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -237,7 +245,7 @@ Game.Soundscape = (function() {
         /**
          * The music that should be playing at rain intensity `rain`:
          * {key, url or urls, delay, gap}, or null for none. Fishing comes
-         * first, then Nils's theme, then the rain.
+         * first, then Nils's theme, then the dungeon's, then the rain.
          */
         /** Whether the player is fishing or cleaning fish (one of FISHING_SCREENS is open). */
         fishing() {
@@ -257,6 +265,10 @@ Game.Soundscape = (function() {
                     return {key: NILS_THEME, delay: 0, gap: MUSIC_GAP};
                 }
                 nilsTalked = false;
+            }
+            if (Game.Screens.has('game') && Game.Areas.where() === 'dungeon') {
+                rainMusic = false;
+                return {key: DUNGEON_MUSIC, delay: DUNGEON_DELAY, gap: MUSIC_GAP};
             }
             if (!rainMusic && rain >= MUSIC_START) rainMusic = true;
             else if (rainMusic && rain <= MUSIC_STOP) rainMusic = false;

@@ -9,8 +9,11 @@ Game.Combat = (function() {
     const {randInt, inBounds} = Game.Util;
     const {add: addMessage} = Game.MessageSystem;
 
-    /** The player gains `amount` XP (times the run's multiplier), levelling up as often as it fills. */
-    function gainXP(amount) {
+    /**
+     * The player gains `amount` XP (times the run's multiplier), levelling up
+     * as often as it fills. `why` (say 'exploring') goes in the message.
+     */
+    function gainXP(amount, why) {
         const playerEid = Game.world.playerEid;
         const prog = Game.ECS.getComponent(playerEid, 'progress');
         const ppos = Game.ECS.getComponent(playerEid, 'position');
@@ -19,7 +22,7 @@ Game.Combat = (function() {
         const gained = Math.max(0, Math.floor((amount | 0) * (Game.state.xpMultiplier || 1)));
         prog.xp += gained;
         Game.stats.totalXpGained += gained;
-        addMessage('Gained ' + gained + ' XP.');
+        addMessage('Gained ' + gained + ' XP' + (why ? ' (' + why + ')' : '') + '.');
 
         while (prog.xp >= prog.next) {
             prog.xp -= prog.next;

@@ -38,6 +38,21 @@ Object.assign(Game.Fishing, (function() {
     const SERVING_LB = 0.25;      // eating fillets: a serving (4 oz) at a time
     const RAW_SICK_CHANCE = 0.15; // a serving of raw fish upsets your stomach this often...
     const RAW_SICK_HP = 3;        // ...costing this much health (never the last), and it does you no good
+    // XP, under a monster's (3-20 a kill): landing a fish is CATCH_XP, plus
+    // one for every CATCH_XP_LB pounds (up to CATCH_XP_SIZE_MAX more), plus
+    // NEW_SPECIES_XP the first time you land its kind, whether you keep it or
+    // not. Cleaning one is 1, and one more for every CLEAN_XP_MINUTES it takes
+    // (a bluegill 1, a 4 lb pike 2, the biggest muskie 4).
+    const CATCH_XP = 2, CATCH_XP_LB = 2, CATCH_XP_SIZE_MAX = 4, NEW_SPECIES_XP = 3;
+    const CLEAN_XP_MINUTES = 15;
+    /** XP for landing a fish `size` ({lb}); `isNew`: the first of its kind. */
+    function catchXP(size, isNew) {
+        return CATCH_XP + Math.min(CATCH_XP_SIZE_MAX, Math.floor(size.lb / CATCH_XP_LB)) + (isNew ? NEW_SPECIES_XP : 0);
+    }
+    /** XP for cleaning a fish that takes `minutes`. */
+    function cleanXP(minutes) {
+        return 1 + Math.floor(minutes / CLEAN_XP_MINUTES);
+    }
     const CLEAN_MINUTES_PER_SECOND = 2;   // cleaning plays out at this many game minutes per real second
 
 
@@ -330,6 +345,7 @@ Object.assign(Game.Fishing, (function() {
         const when = 'After ' + plan.wait + ' minute' + (plan.wait === 1 ? '' : 's') + ', a bite! ';
         addMessage(when + 'You land a ' + sp.name + ': ' + size.inches + ' in, ' + weightText(size.lb) + '.'
             + (record.best ? ' A new personal best!' : '') + (plan.baitNote || ''));
+        Game.Combat.gainXP(catchXP(size, record.isNew), 'a catch');
         // Keep it or let it go: the player decides (see decide). The rules
         // (season, size, today's limit) and room in the bag (for the fillets
         // of everything on the stringer) can rule out keeping.
@@ -671,6 +687,7 @@ Object.assign(Game.Fishing, (function() {
             addFillets(inv, fishItem(now.species, now.fish.size));   // (room was checked in startCleaning)
             c.cleaned++;
             addMessage('You clean the ' + now.species.name.toLowerCase() + ' (' + now.needed + ' min).');
+            Game.Combat.gainXP(cleanXP(now.needed), 'cleaning');
         }
         if (stringerFish().length) return false;
         if (c.cleaned > 1) addMessage('All cleaned: ' + c.cleaned + ' fish in ' + c.minutes + ' minutes.');

@@ -138,7 +138,7 @@ function testRainSoundscape() {
         return {dry, drizzle, downpour, snowing, underground, noGame, steady, smoothMix,
             stormy, calm, stormUnderground,
             stormMix: [0, 0.15, 0.2, 0.25, 1].map(s => SS.mix(0.5, s)),
-            musicDry, musicRain, musicLull, musicStopped, musicUnderground, rainMusic: SS.RAIN_MUSIC,
+            musicDry, musicRain, musicLull, musicStopped, musicUnderground, rainMusic: SS.RAIN_MUSIC, dungeonMusic: SS.DUNGEON_MUSIC,
             light: mix(0.15), middle: mix(0.45), heavy: mix(0.9), handover: mix(SS.HANDOVERS[0]), onset: power(0.01)};
     })()`);
     assert(result.dry === 0, 'no rain sound when dry');
@@ -152,7 +152,8 @@ function testRainSoundscape() {
     assert(result.onset < 0.05, 'the first rain should fade in from silence');
     assert(result.musicDry === null && result.musicRain === result.rainMusic, 'rain music should start in a rain: ' + JSON.stringify(result));
     assert(result.musicLull === result.rainMusic, 'a lull in the rain should not stop the music');
-    assert(result.musicStopped === null && result.musicUnderground === null, 'the music should stop once dry, and underground');
+    assert(result.musicStopped === null, 'the rain music should stop once dry');
+    assert(result.musicUnderground === result.dungeonMusic, 'underground, the dungeon music should take over from the rain\'s: ' + JSON.stringify(result));
     assert(result.stormy > 0 && result.calm === 0 && result.stormUnderground === 0, 'a storm should be heard outdoors only: ' + JSON.stringify(result));
     const [none, , middle, , full] = result.stormMix;
     assert(none.storm === 0 && Math.abs(none.rain[1] - 1) < 1e-9, 'no storm: the rain plays alone');
@@ -164,7 +165,7 @@ function testRainSoundscape() {
     assert(result.underground === 0, 'rain is not heard underground');
     assert(result.noGame === 0, 'rain is not heard on the start screen');
     // The loops the soundscape plays are in the repo.
-    const urls = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url, Game.Soundscape.RAIN_MUSIC)');
+    const urls = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url, Game.Soundscape.RAIN_MUSIC, Game.Soundscape.DUNGEON_MUSIC)');
     const missing = urls.filter(url => !fs.existsSync(path.join(rootDir, url)));
     assert(missing.length === 0, 'missing sound loops (node scripts/build-sound-loops.js): ' + missing.join(', '));
     // Each loop's true length is noted, so it loops round without the decoder's padding.
