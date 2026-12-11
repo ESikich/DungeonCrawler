@@ -84,9 +84,10 @@ Game.Thunderbolts = (function() {
          * whether the game is under way (no menu over it), so a strike can hit.
          */
         update(seconds, inPlay) {
-            if (!Game.Areas.outdoors()) return;
+            const outdoors = Game.Areas.outdoors();
+            if (!outdoors && Game.Areas.where() !== 'cottage') return;
             const strike = Game.Lightning.update(seconds, Game.Weather.sky().storm);
-            if (!strike || !strike.close) return;
+            if (!outdoors || !strike || !strike.close) return;
             strike.tile = randomSquare();
             if (strike.tile && inPlay) this.land(strike.tile.x, strike.tile.y);
         }

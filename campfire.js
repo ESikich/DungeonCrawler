@@ -154,6 +154,7 @@ Game.Campfire = (function() {
      * either started.
      */
     function useTinderbox(playerEid) {
+        if (Game.Areas.where() === 'cottage') return Game.Cottage.lightHearth(playerEid);
         if (!Game.Areas.outdoors()) {
             addMessage("You can't build a fire down here! Head back outside.");
             return false;
@@ -214,10 +215,9 @@ Game.Campfire = (function() {
      * (see Game.Fishing.cookFillets when it's done). Returns whether it started.
      */
     function startCooking(item, playerEid) {
-        const fire = besidePlayer(playerEid);
-        if (!fire || !item || !item.raw) return false;
+        if (!item || !item.raw || !(Game.Cottage.besideLitHearth(playerEid) || besidePlayer(playerEid))) return false;
         item.reusable = true;   // the stack stays in the bag while it cooks
-        return startWork({kind: 'cook', minutes: cookMinutes(item.lb), fire: fire.eid, item});
+        return startWork({kind: 'cook', minutes: cookMinutes(item.lb), item});
     }
 
     // --- Jobs: building, feeding, cooking, a little at a time ---

@@ -59,6 +59,21 @@ Game.WeatherView = (function() {
         };
     }
 
+    // Sample the same drifting cloud and rain-cell field at an exterior doorway.
+    function roofTransmission(tile, sky, light) {
+        if (!sky.cover && !sky.rainCells) return 1;
+        const view = cloudView();
+        const n = Game.Clouds.field(view.x+tile.x+0.5-Game.Clouds.driftX,
+            view.y+tile.y+0.5-Game.Clouds.driftY,0);
+        const cloud = sky.cover ? Game.Clouds.shape(n,Game.Clouds.threshold(sky.cover)) : 0;
+        const cell = sky.rainCells ? Game.Clouds.shape(n,Game.Clouds.threshold(sky.rainCells)) : 0;
+        return cloudTransmission(cloud,cell,sky.shade*light.strength,sky.cellShade);
+    }
+
+    function cloudTransmission(cloud,cell,shade,cellShade) {
+        return (1-shade*cloud)*(1-cellShade*cell);
+    }
+
     /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
     function updateCloudField() {
         if (!Game.Areas.outdoors()) return false;
@@ -112,7 +127,7 @@ Game.WeatherView = (function() {
                 const cell = rainCellsOn ? Game.Clouds.shape(n, cellCover) : 0;
                 rainCells[y * cols + x] = cell;
                 if ((d > 0 && darken > 0) || cell > 0) any = true;
-                const v = Math.round(255 * (1 - darken * d) * (1 - cellDarken * cell));
+                const v = Math.round(255 * cloudTransmission(d,cell,darken,cellDarken));
                 const i = (y * cols + x) * 4;
                 data[i] = v;
                 data[i + 1] = v;
@@ -373,7 +388,7 @@ Game.WeatherView = (function() {
     }
 
     return {
-        renderClouds,
+        renderClouds, roofTransmission,
         renderFog,
         renderRain,
         renderLightning,

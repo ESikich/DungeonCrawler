@@ -44,6 +44,8 @@ const browserScripts = [
     'tipups.js',
     'angler.js',
     'chunks.js',
+    'generate-cottage.js',
+    'cottage.js',
     'areas.js',
     'thunderbolts.js',
     'foliage.js',
@@ -53,6 +55,7 @@ const browserScripts = [
     'weather-view.js',
     'shadows.js',
     'camera.js',
+    'cottage-art.js',
     'renderer.js',
     'visual-effects.js',
     'visual-integration.js',
@@ -74,6 +77,7 @@ const browserScripts = [
 // What only draws, or needs a real page (canvas, WebGL, the DOM): left out
 // when the game runs headless in Node, for the tests and the simulations.
 const browserOnly = new Set([
+    'cottage-art.js',
     'foliage-art.js',
     'hud.js',
     'tree-art.js',

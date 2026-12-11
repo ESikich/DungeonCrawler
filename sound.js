@@ -51,6 +51,7 @@
 
 Game.Sound = (function() {
     'use strict';
+    const MUSIC_FADE_OUT = 3; // seconds
     const CHANNELS = ['music', 'ambient', 'sfx'];
     const DEFAULTS = {music: 0.7, ambient: 0.8, sfx: 0.8};
     const KEY = 'dungeonDurgon.sound';
@@ -218,9 +219,12 @@ Game.Sound = (function() {
     // Whether `t` is playing a song now (not waiting out a gap, a delay, or a download).
     const sounding = t => !!t.source && audio.currentTime >= t.start && audio.currentTime < t.end;
 
-    function fadeOutTrack(t, fade) {
-        t.gain.gain.cancelScheduledValues(audio.currentTime);
-        t.gain.gain.setTargetAtTime(0, audio.currentTime, Math.max(0.01, fade / 3));
+    function fadeOutTrack(t, fade = MUSIC_FADE_OUT) {
+        const gain = t.gain.gain, now = audio.currentTime;
+        const level = gain.value;
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(level, now);
+        gain.linearRampToValueAtTime(0, now + fade);
         setTimeout(() => {
             if (t.source) { t.source.onended = null; try { t.source.stop(); } catch (e) { /* not started yet */ } }
             t.gain.disconnect();
@@ -279,12 +283,12 @@ Game.Sound = (function() {
             if (!audio) return;
             if (track && track.key === key) { track.finishing = false; return; }   // it was finishing: carry on
             if (track && afterCurrent && sounding(track)) { track.finishing = true; return; }
-            if (track) fadeOutTrack(track, 2);
+            if (track) fadeOutTrack(track);
             startTrack(musicWanted);
         },
 
         /** Fade the music out over `fade` seconds; with `afterCurrent`, let the song playing now finish instead. */
-        stopMusic({fade = 4, afterCurrent = false} = {}) {
+        stopMusic({fade, afterCurrent = false} = {}) {
             musicWanted = null;
             if (!audio || !track) return;
             if (afterCurrent && sounding(track)) { track.finishing = true; return; }

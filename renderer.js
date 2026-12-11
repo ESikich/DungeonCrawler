@@ -19,6 +19,9 @@ Game.Renderer = (function() {
     let lightCanvas = null;
     let lightCtx = null;
     const tileImages = {};
+    const cottageWindowsOnScreen = [];
+    const cottageSurfaces = new WeakMap();
+    const cottageRug = ['#293a46','#426775','#9cb3a1','#e0d0a8'];
     
     // Private helper functions
     function renderGlyph(glyph, x, y, color, target = ctx) {
@@ -96,6 +99,10 @@ Game.Renderer = (function() {
     function renderTileImage(tile, x, y, target, col, row) {
         const image = tileImages[tile.sprite || tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
+        if (tile.sprite === 'starterCottage') {
+            target.drawImage(image,tile.cell%3*32,Math.floor(tile.cell/3)*32,32,32,x,y,32,32);
+            return true;
+        }
 
         if (tile.kind === 'wall') {
             // Choose by map position so scrolling and camera shake keep the same masonry.
@@ -304,7 +311,59 @@ Game.Renderer = (function() {
         return fill;
     }
 
+    function drawCottageWindow({x,y,level}) {
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.globalAlpha = level;
+        ctx.globalCompositeOperation = 'screen';
+        // A pool of transmitted light below the sill, brightest against the foundation.
+        ctx.save();
+        ctx.translate(21,96);
+        ctx.scale(25,15);
+        const pool = ctx.createRadialGradient(0,-0.15,0,0,0,1);
+        pool.addColorStop(0,'rgba(246,161,64,0.42)');
+        pool.addColorStop(0.55,'rgba(234,144,46,0.22)');
+        pool.addColorStop(1,'rgba(235,135,42,0)');
+        ctx.fillStyle = pool;
+        ctx.fillRect(-1,-1,2,2);
+        ctx.restore();
+        const halo = ctx.createRadialGradient(22,70,1,22,70,14);
+        halo.addColorStop(0,'rgba(255,180,76,0.48)');
+        halo.addColorStop(1,'rgba(244,142,49,0)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(8,56,28,28);
+        ctx.fillStyle = '#ffcf78';
+        for (const px of [19,23]) for (const py of [67,71]) ctx.fillRect(px,py,3,3);
+        ctx.restore();
+    }
+
+    function cottageExterior(x,y,seconds) {
+        if (Game.Clock.isNight()) cottageWindowsOnScreen.push({x,y,level:0.96+0.04*Math.sin(seconds*2.3)});
+        if (!Game.Cottage.climate().lit) return;
+        const wind = Game.Weather.wind();
+        ctx.save();
+        ctx.fillStyle = '#bcb7ac';
+        for (let i=0;i<8;i++) {
+            const age = (seconds/3.4+i/8)%1;
+            const drift = age*age*24*Math.min(2,wind.strength);
+            const cx = Math.round(x+18+wind.x*drift+Math.sin(seconds*1.7+age*5)*age*3);
+            const cy = Math.round(y+4-34*age+wind.y*drift*0.24);
+            const r = 1+Math.floor(age*6);
+            ctx.globalAlpha = 0.48*(1-age)*Math.min(1,age*16);
+            const halfHeight = Math.max(1,Math.round(r*0.65));
+            ctx.fillRect(cx-r,cy-halfHeight+1,2*r+1,2*halfHeight-1);
+            ctx.fillRect(cx-r+1,cy-halfHeight,2*r-1,1);
+            ctx.fillRect(cx-r+1,cy+halfHeight,2*r-1,1);
+        }
+        ctx.restore();
+    }
+
     function renderCaster(tile, x, y, screenX, screenY, seconds, grid = null, day = null) {
+        if (tile.sprite === 'starterCottage') {
+            renderTileImage(tile,screenX,screenY,ctx,x,y);
+            if (tile.cell === 0) cottageExterior(screenX,screenY,seconds);
+            return;
+        }
         let image = tileImages[tile.kind];
         if (tile.kind === 'tree' && Game.TreeArt.isReady()) {
             const look = Game.TreeArt.look(grid, x, y, day);
@@ -353,7 +412,7 @@ Game.Renderer = (function() {
      * one, desc.sprite, the side view. Side views are drawn facing right,
      * and mirrored when desc.facing is -1.
      */
-    function renderEntityImage(desc, x, y, phase = 0, walk = null) {
+    function renderEntityImage(desc, x, y, phase = 0, walk = null, target = ctx) {
         if (!entityImageReady(desc)) return false;
         const heading = desc.heading || 'side';
         let image = walk && walk.walking && desc.walkSprites && imageReady(desc.walkSprites[heading]);
@@ -371,16 +430,16 @@ Game.Renderer = (function() {
         const frames = Math.max(1, Math.round((image.naturalWidth || image.width) / h));
         const frame = (Math.floor(seconds * fps) + phase) % frames;
 
-        ctx.save();
-        ctx.imageSmoothingEnabled = false;
+        target.save();
+        target.imageSmoothingEnabled = false;
         if (mirror) {
-            ctx.translate(x + T, y);
-            ctx.scale(-1, 1);
+            target.translate(x + T, y);
+            target.scale(-1, 1);
             x = 0;
             y = 0;
         }
-        ctx.drawImage(image, frame * h, 0, h, h, x, y, T, T);
-        ctx.restore();
+        target.drawImage(image, frame * h, 0, h, h, x, y, T, T);
+        target.restore();
         return true;
     }
 
@@ -468,6 +527,7 @@ Game.Renderer = (function() {
             lightCtx = lightCanvas.getContext('2d');
 
             loadTileImage('tree', 'assets/sprites/terrain/tree.png');
+            loadTileImage('starterCottage', 'assets/sprites/terrain/starter-cottage.png');
             Game.TreeArt.prepare();
             loadTileImage('rock', 'assets/sprites/terrain/rock.png');
             loadTileImage('sand', 'assets/sprites/terrain/sand.png');
@@ -526,6 +586,7 @@ Game.Renderer = (function() {
             let t = P.begin();
             Game.Camera.begin(ctx);   // (on the handheld, zoomed in around the player)
             ctx.translate(shakeOffset.x, shakeOffset.y);
+            cottageWindowsOnScreen.length = 0;
             const sliding = Game.Slide.active();
             if (sliding) {
                 this.renderOverworldTransition(playerEid);
@@ -547,8 +608,22 @@ Game.Renderer = (function() {
             if (!off.rain) Game.WeatherView.renderRain(ctx, world);
             t = P.lap('render.rain', t);
             if (!off.tint) Game.WeatherView.renderTint(ctx);
-            Game.WeatherView.renderLightning(ctx, animationSeconds());
+            const seconds = animationSeconds();
+            Game.WeatherView.renderLightning(ctx, seconds);
+            if (Game.Areas.where() === 'cottage') {
+                const flash = Game.Lightning.flash(seconds);
+                const room = cottageSurfaces.get(world.grid);
+                if (flash > 0.01 && room?.cache.flash) {
+                    const origin = gridOrigin(world.grid);
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'screen';
+                    ctx.globalAlpha = flash;
+                    ctx.drawImage(room.cache.flash,origin.x,origin.y,room.surface.width,room.surface.height);
+                    ctx.restore();
+                }
+            }
             // Flames make their own light, so they go on top of the night.
+            for (const window of cottageWindowsOnScreen) drawCottageWindow(window);
             if (!sliding) this.renderCampfires(world);
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
@@ -745,6 +820,63 @@ Game.Renderer = (function() {
             let t = P.begin();
 
             if (!outdoors) {
+                if (Game.Areas.where() === 'cottage') {
+                    let room = cottageSurfaces.get(grid);
+                    if (!room) {
+                        room = {surface:document.createElement('canvas'),cache:{},ready:false};
+                        cottageSurfaces.set(grid,room);
+                        CottageArt.ready.then(() => {
+                            room.ready = true;
+                        });
+                    }
+                    if (room.ready) {
+                        const minute = Game.Clock.minutes();
+                        const fire = Game.Cottage.climate().lit;
+                        const skyDay = Game.Clock.day();
+                        const weather = Game.Weather.sky();
+                        const cloudCover = Math.round(weather.cover*16)/16;
+                        const light = Game.Clock.shadowLight(minute);
+                        const transmission = Math.round(Game.WeatherView.roofTransmission(Game.Places.live().outside,weather,light)*16)/16;
+                        const altitude = Game.Clock.sky(minute).sunAlt;
+                        // Follow twilight minute by minute. Outside twilight the projected panes move more slowly.
+                        const skyMinute = altitude > -17 && altitude < 7 ? Math.floor(minute) : Math.floor(minute/5)*5;
+                        if (!room.pending && (!room.art || room.fire !== fire || room.skyMinute !== skyMinute || room.skyDay !== skyDay || room.cloudCover !== cloudCover || room.transmission !== transmission)) {
+                            const sun = Game.Clock.sun(skyMinute);
+                            const night = !sun.up;
+                            const sky = night ? Game.Clock.moon(skyMinute) : sun;
+                            const skyColor = Game.Weather.ambient(skyMinute).map(v=>Math.round(v*transmission));
+                            const daylight = skyColor.map((v,i) => Game.Util.clamp(
+                                (v-Game.Clock.NIGHT_LIGHT[i])/(255-Game.Clock.NIGHT_LIGHT[i]),0,1));
+                            const candle = Game.Clock.isNight();
+                            const layout = Game.Places.live().layout;
+                            const options = {night,fire,sky,daylight,candle,skyColor,cloudCover,transmission};
+                            if (!room.art) {
+                                room.art = CottageArt.prepare(room.surface,layout.rows,layout.furniture,true,layout.windowBay,options,room.cache);
+                            } else {
+                                const surface = document.createElement('canvas');
+                                room.pending = {surface,steps:CottageArt.prepareSteps(surface,layout.rows,layout.furniture,true,layout.windowBay,options,room.cache)};
+                            }
+                            room.transmission = transmission;
+                            room.cloudCover = cloudCover;
+                            room.skyMinute = skyMinute;
+                            room.skyDay = skyDay;
+                            room.fire = fire;
+                        }
+                        if (room.pending) {
+                            const deadline = performance.now()+2;
+                            let result;
+                            do { result = room.pending.steps.next(); } while (!result.done && performance.now()<deadline);
+                            if (result.done) {
+                                room.art = result.value;
+                                room.surface = room.pending.surface;
+                                room.pending = null;
+                            }
+                        }
+                        room.art.paint(cottageRug,animationSeconds());
+                    }
+                    ctx.drawImage(room.surface,left,top);
+                    return;
+                }
                 for (let y = 0; y < rows; y++) {
                     for (let x = 0; x < cols; x++) this.renderTile(grid[y][x], x, y, vision, left, top);
                 }
@@ -940,6 +1072,7 @@ Game.Renderer = (function() {
             const screenX = Math.round(at.x * Game.config.TILE_SIZE + offset.x);
             const screenY = Math.round(at.y * Game.config.TILE_SIZE + offset.y);
             const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
+            const room = eid === Game.world.playerEid && cottageSurfaces.get(Game.world.grid);
 
             // A plate under anyone drawn as a glyph who has one (the hero and
             // Old Nils, until their sprites load), so they stand out from the ground.
@@ -949,7 +1082,12 @@ Game.Renderer = (function() {
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
             }
 
-            if (!renderEntityImage(desc, screenX, screenY, walk && walk.walking ? 0 : eid, walk)) {
+            const phase = walk && walk.walking ? 0 : eid;
+            const drawn = room && room.art
+                ? room.art.drawPlayer(ctx,at.x*32+16,at.y*32+28,offset,animationSeconds(),
+                    target => renderEntityImage(desc,0,0,phase,walk,target))
+                : renderEntityImage(desc,screenX,screenY,phase,walk);
+            if (!drawn) {
                 // Render entity glyph
                 ctx.font = Game.font(Game.config.TILE_SIZE - 2);
                 ctx.fillStyle = `rgb(${color.join(',')})`;
@@ -969,6 +1107,7 @@ Game.Renderer = (function() {
         
         // Lighting system with improved LOS edge visibility
         renderLighting(playerEid) {
+            if (Game.Areas.where() === 'cottage') return;
             if (Game.Areas.outdoors()) return;
 
             const pos = Game.ECS.getComponent(playerEid, 'position');

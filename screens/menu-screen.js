@@ -679,6 +679,7 @@
             overworld: 'The overworld',
             forest: 'The forest, level ' + Game.Areas.depth(),
             shore: 'The shore',
+            cottage: 'The cottage',
             dungeon: 'Dungeon floor ' + Game.state.floor
         }[Game.Areas.where()] || '';
         text(area, dx, 98, '#99a', 15);

@@ -68,8 +68,9 @@
          * and slowed by how thick the forest is (Game.Areas.thickness):
          * crossing a level-1 chunk takes as long as two overworld steps.
          */
-        minutesPerTurn() {
+        minutesPerTurn(activity = 'walk') {
             const where = Game.Areas.where();
+            if (where === 'cottage' && activity === 'walk') return 15 / 60;
             if (where === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
             if (where === 'shore') return this.shoreStepMinutes();
             return this.MINUTES_PER_TURN * Game.Areas.timeScale() * Game.Areas.thickness();

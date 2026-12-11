@@ -18,6 +18,7 @@ const {
     testIndexScriptOrderMatchesManifest,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,
+    testStarterCottage,
     testStartIsNeverStranded,
     testStairsReachable,
     testTurnProcessing,
@@ -125,6 +126,7 @@ testItemsDontReachIntoOwners();
 initializeSession();
 testGeneratedDungeon();
 testOverworldSeedChangesBetweenGames();
+testStarterCottage();
 testStartIsNeverStranded();
 testStairsReachable();
 testTurnProcessing();

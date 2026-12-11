@@ -78,6 +78,7 @@ Game.Places = (function() {
 
     /** Key of the live place. */
     function liveKey() {
+        if (Game.state.area === 'cottage') return Game.Cottage.key;
         if (underground()) return floorKey(Game.state.floor);
         const path = Game.world.chunkPath;
         if (path.length > 0) return path[path.length - 1].key;
@@ -92,7 +93,7 @@ Game.Places = (function() {
         putEntities(place.entities);
         if (place.visited) return;
         place.visited = true;
-        const kind = key.startsWith('dungeon:') ? 'floor' : key.includes('/') ? 'chunk' : 'screen';
+        const kind = key === Game.Cottage.key ? 'cottage' : key.startsWith('dungeon:') ? 'floor' : key.includes('/') ? 'chunk' : 'screen';
         Game.Events.emit('place.discovered', {key, kind});
     }
 
@@ -113,6 +114,10 @@ Game.Places = (function() {
         underground,
         liveKey,
         show,
+        showCottage() {
+            Game.state.area = 'cottage';
+            show(Game.Cottage.key);
+        },
         overworld,
         clearEntities,
 

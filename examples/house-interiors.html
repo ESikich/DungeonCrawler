@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>House interiors</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 28px; background: #181614; color: #eee4d4; font: 16px system-ui,sans-serif }
+  main { display: flex; align-items: flex-end; gap: 30px; flex-wrap: wrap }
+  figure { margin: 0 }
+  canvas { display: block; max-width: 100%; image-rendering: pixelated }
+  figcaption { margin: 12px 0 0; font-weight: 600 }
+  label { display: inline-block; margin-bottom: 20px }
+  select { margin-left: 6px; font: inherit }
+</style>
+<form id="generator">
+  <label>Starting seed <input name="seed" type="number" min="0" max="4294967295" required></label>
+  <button>Generate houses</button>
+  <button type="button" id="next">Next three</button>
+</form>
+<label>Rug palette <select id="palette"></select></label>
+<svg width="0" height="0" aria-hidden="true"><filter id="rug-dye" color-interpolation-filters="sRGB">
+  <feComponentTransfer>
+    <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
+  </feComponentTransfer>
+</filter></svg>
+<main aria-label="Example house interiors"></main>
+<script src="../generate-cottage.js"></script>
+<script src="../cottage-art.js"></script>
+<script type="module">
+const plans = {
+  'One-room cottage': [
+    '########',
+    '#......#',
+    '#......#',
+    '#......#',
+    '#......#',
+    '####+###'
+  ],
+  'Three-room branch': [
+    '###########',
+    '#....#....#',
+    '#....#....#',
+    '#....#....#',
+    '#....#....#',
+    '###+####+##',
+    '#.........#',
+    '#.........#',
+    '#.......###',
+    '#.........#',
+    '###+#######'
+  ],
+  'Four-room loop': [
+    '#############',
+    '#.....#.....#',
+    '#.....+.....#',
+    '#.....#.....#',
+    '###+#####+###',
+    '#.....#.....#',
+    '#.....+.....#',
+    '#.....#.....#',
+    '###+#########'
+  ]
+};
+const furnishings = {
+  'One-room cottage': [
+    ['runner', 2.02, 1.0],
+    ['bed', 0.91, 0.76], ['fern', 5.99, 0.89],
+    ['chair', 4.26, 0.97], ['table', 3.68, 1.57],
+    ['coat-rack', 5.58, 3.73]
+  ],
+  'Three-room branch': [
+    ['window', 2, 0.34], ['window', 7, 0.34], ['runner', 3, 1.05],
+    ['bed', 1.15, 0.85], ['flowers', 2.15, 0.85], ['fern', 4.12, 0.76],
+    ['rug', 6.1, 1.85], ['couch', 6.24, 1.13], ['chair', 8.55, 2.65],
+    ['fern', 9.05, 0.8], ['flowers', 9.4, 3.7],
+    ['rug', 4.1, 7.25], ['fireplace', 5.1, 5.7], ['chair', 4.42, 7.18],
+    ['chair', 5.54, 7.18], ['table', 4.42, 7.83], ['fern', 0.86, 5.9],
+    ['coat-rack', 1.85, 8.65], ['flowers', 9.35, 8.85]
+  ],
+  'Four-room loop': [
+    ['window', 3, 0.34], ['window', 9, 0.34], ['bed', 1, 0.9],
+    ['runner', 3, 0.9], ['flowers', 2.08, 0.92], ['fern', 4.85, 0.82],
+    ['fireplace', 7.1, 0.7], ['chair', 10.05, 1.12], ['table', 9.95, 1.76],
+    ['flowers', 11.62, 0.8], ['fern', 7.02, 3.27],
+    ['rug', 8.03, 5.62], ['couch', 9.93, 4.91], ['chair', 8.14, 6.51],
+    ['flowers', 11.57, 6.96], ['window', 1, 8.34], ['fern', 0.98, 4.86],
+    ['rug', 1.1, 5.58], ['chair', 1.43, 5.39], ['chair', 2.46, 5.39],
+    ['table', 1.4, 5.99], ['coat-rack', 4.87, 6.73]
+  ]
+};
+const palettes = {
+  Madder: ['#483936','#985f53','#c89878','#e2d4b4'],
+  Indigo: ['#39424b','#4b5c66','#889f9e','#e2d4b4'],
+  Moss: ['#39453f','#6a795c','#adb28b','#e2d4b4']
+};
+const params = new URLSearchParams(location.search);
+const gallery = !params.has('examples');
+const seed = Number(params.get('seed') ?? 17) >>> 0;
+const form = document.querySelector('#generator');
+form.elements.seed.value = seed;
+document.querySelector('#next').onclick = () => {
+  form.elements.seed.value = (Number(form.elements.seed.value)+3) >>> 0;
+  form.requestSubmit();
+};
+const windowBays = {};
+if (gallery) {
+  for (const key of Object.keys(plans)) delete plans[key];
+  for (let i=0;i<3;i++) {
+    const id = (seed+i) >>> 0;
+    const {rows,furniture,count,windowBay} = generateCottage(id);
+    const title = 'Seed '+id+' · '+count+(count === 1 ? ' room' : ' rooms');
+    plans[title] = rows;
+    furnishings[title] = furniture;
+    windowBays[title] = windowBay;
+  }
+}
+const selector = document.querySelector('#palette');
+for (const name of Object.keys(palettes)) selector.add(new Option(name,name));
+await CottageArt.ready;
+const views = [];
+for (const [title,rows] of Object.entries(plans)) {
+  const figure = document.createElement('figure');
+  const canvas = document.createElement('canvas');
+  const caption = document.createElement('figcaption');
+  caption.textContent = title;
+  figure.append(canvas, caption);
+  document.querySelector('main').append(figure);
+  const perspective = gallery || title === 'One-room cottage';
+  views.push(CottageArt.prepare(canvas,rows,furnishings[title],perspective,
+    gallery ? windowBays[title] : Math.round(rows[0].length*32/34)-2));
+}
+function drawFurnishings(now) {
+  for (const view of views) view.paint(palettes[selector.value],now/1000);
+  requestAnimationFrame(drawFurnishings);
+}
+requestAnimationFrame(drawFurnishings);
+</script>
+</html>

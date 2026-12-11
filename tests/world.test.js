@@ -1107,7 +1107,32 @@ function testHandheldCamera() {
     assert(r.small && r.small.left < r.smallOrigin.x && r.small.top < r.smallOrigin.y, 'a grid smaller than the view should show whole: ' + JSON.stringify(r));
 }
 
+function testStarterCottage() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const outside = Game.world.grid;
+        const p = Game.ECS.getComponent(Game.world.playerEid,'position');
+        const start = {...p};
+        const move = (dx,dy) => Game.Controller.handleMove(dx,dy);
+        move(1,0);
+        move(0,-1);
+        const blocked = p.x === start.x+1 && p.y === start.y;
+        move(1,0);
+        move(0,-1);
+        const inside = Game.world.grid;
+        const entered = Game.Areas.where() === 'cottage';
+        move(0,1);
+        const exited = Game.world.grid === outside && p.x === start.x+2 && p.y === start.y;
+        move(0,-1);
+        const revisited = entered && Game.world.grid === inside;
+        Game.Controller.initGame();
+        return {blocked,entered,exited,revisited};
+    })()`);
+    assert(Object.values(result).every(Boolean),'starter cottage wall, entrance, exit and revisit: '+JSON.stringify(result));
+}
+
 module.exports = {
+    testStarterCottage,
     testScreenSlideHoldsMoves,
     testHeldKeyStepsOncePerGlide,
     testGeneratedDungeon,

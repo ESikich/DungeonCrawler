@@ -136,7 +136,7 @@ Game.Turn = (function() {
         Game.Effects.tick(playerEid);
         Game.state.turnCount++;
         // A tired player is slower: their steps take longer. So is one in waders.
-        Game.Clock.advance(Game.Clock.minutesPerTurn() * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity));
+        Game.Clock.advance(Game.Clock.minutesPerTurn(activity) * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity));
         Game.BodyHeat.afterTime(activity);
         Game.Tiredness.afterTime(activity, playerEid);
         Game.Hunger.afterTime(activity);
@@ -194,7 +194,8 @@ Game.Turn = (function() {
             const from = pos ? pos.x + ',' + pos.y : null;
             // An exhausted player may nod off and lose this action.
             restedSince();
-            if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn())) moves = moves.filter(m => m.eid !== playerEid);
+            const intended = moves.some(m => m.eid === playerEid) ? 'walk' : 'rest';
+            if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn(intended))) moves = moves.filter(m => m.eid !== playerEid);
             processMoves();
             // Walking into a monster starts a battle: its rounds are the turns from here.
             if (Game.Battle.current()) {

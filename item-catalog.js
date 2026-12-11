@@ -354,7 +354,7 @@
             glyph: '*',
             color: 'orange',
             rarity: 'common',
-            desc: 'Flint, steel and dry tinder. Build a campfire near trees, or put more wood on one.',
+            desc: 'Flint, steel and dry tinder. Light a cottage hearth, or build and feed a campfire near trees.',
             notice: {
                 title: 'Your new Tinderbox!',
                 lines: [

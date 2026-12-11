@@ -46,6 +46,7 @@
          * 'shore' (a chunk zoomed in from one; see depth), or 'dungeon'.
          */
         where() {
+            if (Game.state.area === 'cottage') return 'cottage';
             if (Game.Places.underground()) return 'dungeon';
             if (!Game.Chunks.isActive()) return 'overworld';
             return Game.Chunks.atShore() ? 'shore' : 'forest';
@@ -126,6 +127,7 @@
                 Game.world.overworldSeed = randomSeed();
             }
             const section = {x: 0, y: 0};
+            Game.Cottage.place(start.grid,start.spawn);
             Game.Places.add(Game.Places.overworldKey(section), {grid: start.grid, section, visited: true});
             Game.Dungeons.remember(section, start.entrance);
             Game.Places.showOverworld(section);
@@ -157,6 +159,8 @@
         arriveAt(x, y, fromX, fromY) {
             const t = Game.world.grid[y][x];
             if (!t) return;
+            if (t.kind === 'cottageDoor' && fromY === y+1 && fromX === x) Game.Cottage.enter(x,y);
+            if (t.kind === 'cottageExit') Game.Cottage.leave();
             if (t.kind === 'dungeonEntrance' && this.outdoors()) Game.Dungeons.enter();
             if (t.kind === 'downStairs') Game.Dungeons.descend();
             if (t.kind === 'dungeonExit') Game.Dungeons.climb();

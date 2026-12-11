@@ -132,6 +132,11 @@ Game.Soundscape = (function() {
     const FIRE_FAR_CUTOFF = 1200; // Hz: the low-pass at the edge of earshot (open beside it)
     const FIRE_PAN = 6;          // tiles to one side for the sound to be as far that way as it goes
     const OPEN = 20000;
+    const COTTAGE_GAIN = 0.24;
+    const COTTAGE_CUTOFF = 1600; // Hz, for exterior ambience heard through the walls
+    function hearsOutdoors() {
+        return Game.Areas.outdoors() || Game.Areas.where() === 'cottage';
+    }
 
     const NIGHT = {name: 'night', url: 'assets/sound/ambience/night.ogg', gain: 0.5};
     // Sun altitude (degrees) each fades across: silent at the first, full at the second.
@@ -160,7 +165,6 @@ Game.Soundscape = (function() {
     const MUSIC_START = 0.1, MUSIC_STOP = 0.02;   // rain intensity
     const MUSIC_DELAY = 3;     // seconds before weather or time-of-day music starts
     const MUSIC_GAP = 10;      // seconds of quiet before the music plays again
-    const MUSIC_FADE_OUT = 6;  // seconds it takes to fade when the rain stops
     let rainMusic = false;     // past MUSIC_START and not yet down to MUSIC_STOP
 
     const NILS_THEME = 'assets/sound/music/nilsTheme.ogg';
@@ -189,7 +193,7 @@ Game.Soundscape = (function() {
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
             if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return 0;
-            if (!Game.Areas.outdoors()) return 0;
+            if (!hearsOutdoors()) return 0;
             const sky = Game.Weather.sky();
             return sky.rain * (1 - sky.snow);
         },
@@ -227,7 +231,7 @@ Game.Soundscape = (function() {
         wildlife(rain) {
             const silent = {night: 0, cicadas: 0, birds: 0};
             if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return silent;
-            if (!Game.Areas.outdoors()) return silent;
+            if (!hearsOutdoors()) return silent;
             const sunAlt = Game.Clock.sky(Game.Clock.minutes()).sunAlt;
             const sun = name => { const [from, to] = WILD_SUN[name]; return smooth((sunAlt - from) / (to - from)) ** 2; };
             const temp = Game.Weather.conditions().temp;
@@ -276,7 +280,7 @@ Game.Soundscape = (function() {
         /** How stormy it is on the soundscape, 0-1 (0 when it shouldn't be heard). */
         storm() {
             if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return 0;
-            if (!Game.Areas.outdoors()) return 0;
+            if (!hearsOutdoors()) return 0;
             const sky = Game.Weather.sky();
             return sky.storm * (1 - sky.snow);
         },
@@ -362,23 +366,26 @@ Game.Soundscape = (function() {
             const rain = this.rain(), storm = this.storm();
             if (rain > 0) for (const loop of RAIN) Game.Sound.loop(loop.name, loop.url, 'ambient');
             if (storm > 0) Game.Sound.loop(STORM.name, STORM.url, 'ambient');
+            const inside = Game.Areas.where() === 'cottage';
+            const level = inside ? COTTAGE_GAIN : 1;
+            const cutoff = inside ? COTTAGE_CUTOFF : OPEN;
             const mix = this.mix(rain, storm);
-            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain, {ease: EASE}));
-            Game.Sound.level(STORM.name, mix.storm, {ease: EASE});
+            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: EASE, cutoff}));
+            Game.Sound.level(STORM.name, mix.storm*level, {ease: EASE, cutoff});
             const wildlife = this.wildlife(rain);
             for (const [loop, gain] of [[NIGHT, wildlife.night], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
                 if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
-                Game.Sound.level(loop.name, gain, {ease: 3});
+                Game.Sound.level(loop.name, gain*level, {ease: 3, cutoff});
             }
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: 0.6});
-            const music = this.musicWanted(rain), now = Game.Sound.music();
+            const music = this.musicWanted(inside ? 0 : rain), now = Game.Sound.music();
             if (music ? music.key !== now : now) {
                 // A fishing song finishes before whatever comes next.
                 const afterCurrent = now === FISHING;
                 if (music) Game.Sound.playMusic(music.key, Object.assign({afterCurrent}, music));
-                else Game.Sound.stopMusic({fade: MUSIC_FADE_OUT, afterCurrent});
+                else Game.Sound.stopMusic({afterCurrent});
             }
         }
     };

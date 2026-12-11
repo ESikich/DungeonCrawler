@@ -18,7 +18,24 @@ Game.Camp = (function() {
     // rock, sleep until dawn. In the day, in rain, snow or thunder, shelter
     // under a tree until it clears (or night falls). In fair daylight, when
     // sleepy, nap under a tree for a while.
+    function sleepIndoors(playerEid, bed) {
+        if (monsterInSight(playerEid)) {
+            addMessage('Too dangerous! Monsters are close by.');
+            return false;
+        }
+        const night = Game.Clock.isNight();
+        addMessage(bed ? 'You settle into the cottage bed.' : 'You roll out your bedroll on the cottage floor.');
+        startSleeping(playerEid, night ? 'night' : 'nap', night ? undefined : Game.Tiredness.NAP_MINUTES);
+        Game.state.sleep.inBed = bed;
+        return true;
+    }
+
+    function useBed(playerEid) {
+        return Game.Cottage.besideBed(playerEid) && sleepIndoors(playerEid,true);
+    }
+
     function useBedroll(playerEid) {
+        if (Game.Areas.where() === 'cottage') return sleepIndoors(playerEid,false);
         if (!Game.Areas.outdoors()) {
             addMessage("You can't camp down here! Head back outside.");
             return false;
@@ -308,7 +325,7 @@ Game.Camp = (function() {
      */
     function inBedroll() {
         const sleep = Game.state.sleep;
-        return !!sleep && sleep.kind !== 'collapse';
+        return !!sleep && !sleep.inBed && sleep.kind !== 'collapse';
     }
 
     /**
@@ -322,7 +339,7 @@ Game.Camp = (function() {
     }
 
     return {
-        useBedroll,
+        useBedroll, useBed,
         inBedroll,
         bedrollShelters,
         monsterInSight,

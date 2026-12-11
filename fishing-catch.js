@@ -849,7 +849,7 @@ Object.assign(Game.Fishing, (function() {
         if (!hp) return false;
         const weight = Game.Fishing.weightText;
         const kind = ((Game.Fishing.BY_ID[item.species] || {}).name || 'fish').toLowerCase();
-        if (item.raw && Game.Campfire.besidePlayer(playerEid)) return Game.Campfire.startCooking(item, playerEid);
+        if (item.raw && Game.Campfire.startCooking(item, playerEid)) return true;
         if (!Game.Hunger.canEat()) {
             addMessage("You're too full to eat any more.");
             return false;

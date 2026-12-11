@@ -28,6 +28,7 @@ Game.Shadows = (function() {
         }
     };
     const SHADOW_OPACITY = 0.36;
+    const cottageTile = kind => kind === 'cottageWall' || kind === 'cottageDoor';
     const SHADOW_TINT = [0, 12, 28];   // shadows are lit by blue skylight, so they lean blue
     // The sun and the moon are discs about 0.53 degrees across, not points.
     const SOURCE_RADIUS = 0.265 * Math.PI / 180;
@@ -450,6 +451,45 @@ Game.Shadows = (function() {
         return true;
     }
 
+    // Project the foundation, eaves, roof ridge and chimney as one building.
+    function cottageShadow(light,T) {
+        const reach = Math.min(light.length,SHADOW_MAX_TILES/2.5);
+        const project = ([x,y,z]) => [(x+light.dirX*z*reach)*T,(y+light.dirY*z*reach)*T];
+        const box = (x0,y0,x1,y1,z) => [[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]];
+        const base = box(0.19,1.28,2.81,2.94,0);
+        const eaves = box(0.06,1.16,2.94,2.97,1.12);
+        const ridge = [[0.06,1.85,1.98],[2.94,1.85,1.98]];
+        const chimney = box(0.35,1.52,0.76,1.91,2.48);
+        const faces = [base,eaves,chimney,[eaves[0],eaves[1],ridge[1],ridge[0]],
+            [eaves[2],eaves[3],ridge[0],ridge[1]],
+            [eaves[0],ridge[0],eaves[3]],[eaves[1],eaves[2],ridge[1]]];
+        for (let i=0;i<4;i++) {
+            const j=(i+1)%4;
+            faces.push([base[i],base[j],eaves[j],eaves[i]]);
+            faces.push([chimney[i],chimney[j],[...chimney[j].slice(0,2),1.5],[...chimney[i].slice(0,2),1.5]]);
+        }
+        const polygons = faces.map(face=>face.map(project));
+        const points = polygons.flat();
+        const xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
+        const left = Math.floor(Math.min(...xs)), top = Math.floor(Math.min(...ys));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(Math.max(...xs))-left+1;
+        canvas.height = Math.ceil(Math.max(...ys))-top+1;
+        const g = canvas.getContext('2d');
+        g.translate(-left,-top);
+        // Fill the union once so shared roof and wall edges leave no antialiased seams.
+        g.beginPath();
+        for (const polygon of polygons) {
+            const [a,b,c] = polygon;
+            if ((b[0]-a[0])*(c[1]-a[1]) < (b[1]-a[1])*(c[0]-a[0])) polygon.reverse();
+            g.moveTo(...polygon[0]);
+            for (const point of polygon.slice(1)) g.lineTo(...point);
+            g.closePath();
+        }
+        g.fill();
+        return {canvas,left,top};
+    }
+
     /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
     function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols) {
         const sprites = {};
@@ -463,6 +503,11 @@ Game.Shadows = (function() {
             for (let x = 0; x < cols; x++, i++) {
                 const kind = grid[y][x].kind;
                 kinds[i] = kind;
+                if (kind === 'cottageWall' && grid[y][x].cell === 0) {
+                    const s = cottageShadow(light,T);
+                    add(s.canvas,originX+x*T+s.left,originY+y*T+s.top,s.canvas.width,s.canvas.height,false);
+                    continue;
+                }
                 const caster = SHADOW_CASTERS[kind];
                 if (!caster) continue;
                 const tree = kind === 'tree';
@@ -619,7 +664,7 @@ Game.Shadows = (function() {
 
     return {
         /** Whether tiles of kind `kind` cast a shadow (and so are drawn over it). */
-        isCaster(kind) { return !!SHADOW_CASTERS[kind]; },
+        isCaster(kind) { return cottageTile(kind) || !!SHADOW_CASTERS[kind]; },
         /** Whether shadows are being cast now (outdoors, with the sun or moon up). */
         active: shadowsActive,
         /** Multiply the shadows of `grid` (drawn at originX, originY) onto `ctx`. */

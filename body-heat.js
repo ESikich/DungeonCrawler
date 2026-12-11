@@ -243,6 +243,10 @@ Game.BodyHeat = (function() {
             const shade = forest ? SHADE.forest : treeBeside(pos) ? SHADE.tree : 1;
             parts.sun = SUN_F * Math.max(0, Math.sin(sunAlt * Math.PI / 180)) * (1 - 0.75 * c.cover) * shade;
             if (pos) parts.fire = Game.Campfire.warmthAt(pos.x, pos.y, t);
+        } else if (Game.Areas.where() === 'cottage') {
+            const room = Game.Cottage.climate(t);
+            parts.air = room.temp;
+            if (room.lit) parts.fire = Game.Cottage.hearthWarmth(pos);
         }
         parts.wetChill = -(s.wet / 100) * (WET_CHILL.base + WET_CHILL.perMph * Math.min(parts.wind, WET_CHILL.maxMph));
         parts.feels = parts.air + parts.chill + parts.heat + parts.sun + parts.fire + parts.activity + parts.wetChill;

@@ -189,9 +189,9 @@ Game.HUD = (function() {
     // How warm it feels to the player, after the thermometer, when it's
     // out by 3°F or more (wind chill, sun, a fire, being wet; underground,
     // the cave's own air): ' feels 22°'.
-    function feelsText() {
+    function feelsText(air) {
         const feels = Math.round(Game.BodyHeat.feelsLike());
-        return Math.abs(feels - Game.Weather.conditions().temp) >= 3 ? ` feels ${feels}°` : '';
+        return Math.abs(feels - air) >= 3 ? ` feels ${feels}°` : '';
     }
 
     const Sections = {
@@ -269,7 +269,9 @@ Game.HUD = (function() {
         renderClock(ctx, rightX, y, maxWidth) {
             const isDay = Game.Clock.phase() === 'day';
             const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
-            const temp = Game.Weather.tempText() + feelsText();
+            const indoors = Game.Areas.where() === 'cottage';
+            const air = indoors ? Game.Cottage.climate().temp : Game.Weather.conditions().temp;
+            const temp = (indoors ? 'Indoors ' : '') + Math.round(air) + '°F' + feelsText(air);
             ctx.save();
             ctx.textAlign = 'right';
             for (let px = 16; px >= 11; px--) {

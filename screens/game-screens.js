@@ -112,7 +112,7 @@
         update(dt) {
             if (!Game.Clock.realtimeHeld) {
                 const where = Game.Areas.where();
-                Game.Clock.tick(dt, where === 'dungeon' || where === 'shore');
+                Game.Clock.tick(dt, !Game.Areas.outdoors() || where === 'shore');
             }
             // Standing about tires you too, and you can drop where you stand;
             // and you get hungry, and fires burn down.
@@ -151,6 +151,9 @@
             // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
+            else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideBed(Game.world.playerEid)) {
+                if (!e.repeat) Game.Camp.useBed(Game.world.playerEid);
+            }
             else if (Keys.is(key, 'f')) { if (Game.Fishing.usePole()) Game.Turn.process(); }
             else if (Keys.is(key, 'l') && Game.Areas.where() === 'shore') Screens.open('log');
             else if (Keys.is(key, 'r')) controller.resetGame();
@@ -490,13 +493,17 @@
     // While carrying the bedroll outdoors, a small badge says when the
     // player is standing somewhere it would work.
     function renderCampHint(playerEid) {
-        const text = Game.Camp.campHint(playerEid);
+        const bed = Game.Cottage.besideBed(playerEid);
+        const hearth = Game.Cottage.besideHearth(playerEid);
+        const text = bed ? Game.controlHint('Enter: sleep in bed','A: sleep in bed')
+            : hearth ? (Game.Cottage.climate().lit ? 'Use raw fillets to cook here' : 'Use a tinderbox to light the hearth')
+                : Game.Camp.campHint(playerEid);
         if (!text) return;
         ctx.save();
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const icon = Game.Draw.sprite('bedroll');
+        const icon = hearth && !bed ? null : Game.Draw.sprite('bedroll');
         const hasIcon = icon && icon.complete && icon.naturalWidth > 0;
         const w = ctx.measureText(text).width + (hasIcon ? 44 : 20);
         const h = 30;
