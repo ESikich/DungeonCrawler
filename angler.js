@@ -253,7 +253,8 @@ Game.Angler = (function() {
         const iced = env.iced && !ocean;
         const water = Math.round(env.water[ocean ? 'ocean' : 'lake']);
         if (iced) {
-            tips.push("Lake's locked up tight. Jig and minnow through the ice: perch and walleye keep right on biting, and burbot after dark.");
+            tips.push("Lake's locked up tight. Jig and minnow through the ice: perch and walleye keep right on biting, and burbot after dark."
+                + " Set a couple of tip-ups with minnows while you jig, and keep an eye out for the flags.");
         } else {
             let t = 'Water is about ' + water + ' degrees.';
             if (water < 45) t += " Cold. Fish don't chase in cold water: a jig or live bait, slow and close.";
@@ -483,9 +484,16 @@ Game.Angler = (function() {
         {id: 'tackleBox', item: 'tackleBox', price: 25, name: 'Tackle box', desc: 'His spare: hooks, bobbers, sinkers, two jigs, a spinner and some worms.'},
         {id: 'waders', item: 'waders', price: 30, name: 'Waders', desc: 'His old chest waders. Walk the shallows and stay dry, but they\'re heavy going.'},
         {id: 'tinderbox', item: 'tinderbox', price: 10, name: 'Tinderbox', desc: 'Flint, steel and dry tinder, for a campfire to cook your catch.'},
+        {id: 'tipUp', item: 'tipUp', price: 12, name: 'Tip-up', desc: 'For the ice: set it with a minnow and watch for the flag. Pike and walleye love them.'},
         {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'},
         {id: 'sandwich', item: 'sandwich', price: 5, name: 'Sandwich', desc: 'Ham and cheese on rye, from his cooler. Fills you up.'}
     ];
+
+    /** Tip-ups the player has: in the pack, and set out on the ice. */
+    function tipUpsOwned(inv) {
+        const packed = inv ? inv.items.filter(it => it.effect === 'tipUp').reduce((n, it) => n + Game.Items.countOf(it), 0) : 0;
+        return packed + Game.TipUps.out();
+    }
 
     /** What's for sale now: each with {id, name, desc, price, ok, why, have} (have: how many you've got). */
     function stock() {
@@ -499,6 +507,7 @@ Game.Angler = (function() {
             if (s.item === 'tackleBox' && T.owned()) continue;
             if (s.item === 'tinderbox' && inv && inv.items.some(it => it.effect === 'fire')) continue;
             if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
+            if (s.item === 'tipUp' && tipUpsOwned(inv) >= Game.TipUps.MAX_OUT) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
             else if (s.item && Game.Items.roomFor(inv, Game.Items.dataFor(s.item)) < 1) { ok = false; why = 'your pack is full'; }
@@ -540,6 +549,7 @@ Game.Angler = (function() {
             : s.item === 'sandwich' ? 'Made it this morning. Ham and cheese, nothing fancy.'
             : s.item === 'tinderbox' ? 'Keep it dry and it\'ll never let you down.'
             : s.item === 'waders' ? 'Mind you don\'t go in over the top. They fill up quick.'
+            : s.item === 'tipUp' ? 'Watch for the flag. When it\'s up, run!'
             : 'Take care of it. It\'s caught a lot of fish.';
         return {ok: true, say};
     }

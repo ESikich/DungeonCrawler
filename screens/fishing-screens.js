@@ -108,11 +108,101 @@
 
     // --- A cast out (run: the cast in progress, from Game.Fishing.startCast) ---
 
+    // A fish on a tip-up (Game.TipUps): fought as on a cast, straight from the hook set.
+    Game.Events.on('tipUp.fight', e => Screens.open('fishing', {run: e.run, target: e.target, tipUp: true}));
+
+    // --- A tip-up with no fish on (eid): bait it again, pull it up, or leave it ---
+
+    Game.Events.on('tipUp.tend', e => Screens.open('tipUp', {eid: e.eid}));
+
+    Screens.define('tipUp', {
+        create(args) {
+            if (args.eid === undefined || !Game.ECS.getComponent(args.eid, 'tipUp')) return false;
+            this.eid = args.eid;
+            this.sel = 0;
+        },
+
+        input(key, e) {
+            e.preventDefault();
+            if (e.repeat) return;
+            const rows = Game.TipUps.options(this.eid);
+            const step = Keys.direction(key);
+            if (step && step[1] !== 0) this.sel = (this.sel + step[1] + rows.length) % rows.length;
+            else if (Keys.isConfirm(key, e)) this.pick(rows[this.sel]);
+            else if (key === 'Escape') Screens.close(this);
+        },
+
+        // Handheld: A does the row picked, B leaves it be.
+        control(button) {
+            if (button === 'A') this.pick(Game.TipUps.options(this.eid)[this.sel]);
+            else if (button === 'B') Screens.close(this);
+            else return false;
+            return true;
+        },
+
+        pick(row) {
+            if (!row || !row.ok) return;
+            Game.TipUps.choose(this.eid, row.id);
+            Screens.close(this);
+        },
+
+        render(context) {
+            bind(context);
+            renderTipUpOverlay(Game.TipUps.status(this.eid), Game.TipUps.options(this.eid), this.sel);
+        }
+    });
+
+    function renderTipUpOverlay(status, rows, sel) {
+        const rowH = 26, panelWidth = 460;
+        const panelHeight = 110 + rows.length * rowH + 30;
+        const panelX = Math.round((canvas.width - panelWidth) / 2);
+        const panelY = Math.round((canvas.height - panelHeight) / 2);
+        ctx.save();
+        ctx.fillStyle = 'rgba(15,30,45,0.95)';
+        ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.strokeStyle = '#7bf';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.font = Game.font(24);
+        ctx.fillStyle = 'yellow';
+        ctx.fillText('Tip-up', panelX + 24, panelY + 32);
+        ctx.font = Game.font(16);
+        ctx.fillStyle = '#bcd';
+        ctx.fillText(status, panelX + 24, panelY + 62, panelWidth - 48);
+        let y = panelY + 96;
+        rows.forEach((r, i) => {
+            if (i === sel) {
+                ctx.fillStyle = 'rgba(120,190,255,0.18)';
+                ctx.fillRect(panelX + 20, y - rowH / 2 + 1, panelWidth - 40, rowH - 2);
+                ctx.fillStyle = '#7bf';
+                ctx.font = Game.font(18);
+                ctx.fillText('>', panelX + 26, y);
+            }
+            ctx.font = Game.font(18);
+            ctx.fillStyle = r.ok ? '#e8e8f0' : '#678';
+            ctx.fillText(r.name, panelX + 44, y);
+            if (r.why) {
+                ctx.font = Game.font(16);
+                ctx.fillStyle = r.ok ? '#9ab' : '#c96';
+                ctx.fillText(r.why, panelX + 320, y);
+            }
+            y += rowH;
+        });
+        ctx.font = Game.font(16);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#9ab';
+        ctx.fillText(Game.controlHint('Up/Down pick   Enter: do it   Esc: leave it', 'Stick: pick   A: do it   B: leave it'), canvas.width / 2, panelY + panelHeight - 18);
+        ctx.restore();
+    }
+
     Screens.define('fishing', {
         create(args) {
             if (!args.run) return false;
             this.run = args.run;
             this.target = args.target;
+            this.tipUp = !!args.tipUp;
         },
 
         // The clock runs while waiting and reeling in.
@@ -140,7 +230,7 @@
         closeIfDone() {
             if (this.run.phase !== 'done' || !Screens.close(this)) return;
             const landed = this.run.result && this.run.result.catch;
-            if (landed) Screens.open('catch', {catch: landed});
+            if (landed) Screens.open('catch', {catch: landed, tipUp: this.tipUp});
         },
 
         render(context) {
@@ -159,6 +249,7 @@
         create(args) {
             if (!args.catch) return false;
             this.catch = args.catch;
+            this.tipUp = !!args.tipUp;
             this.shownAt = Date.now();
         },
 
@@ -192,10 +283,18 @@
             return true;
         },
 
-        /** Keep it or let it go, then back to aiming. Returns Game.Fishing.decide's result. */
+        /**
+         * Keep it or let it go, then back to aiming. Off a tip-up, with no
+         * pole out, a fish kept goes to the stringer to clean or let go now.
+         * Returns Game.Fishing.decide's result.
+         */
         decide(keep) {
             const result = Game.Fishing.decide(this.catch, keep);
             Screens.close(this);
+            if (this.tipUp && result && result.kept && !Screens.has('cast')) {
+                Game.state.stringer.row = 0;
+                Screens.open('stringer');
+            }
             return result;
         },
 

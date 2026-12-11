@@ -22,6 +22,25 @@
         return !!tile && (tile.kind === 'water' || tile.kind === 'ocean');
     };
 
+    /**
+     * Whether `tile` is frozen over now: lake or river water outdoors with
+     * ice on it (see Game.Ice). The ocean never freezes. The tile stays
+     * water underneath, so fishing still finds it.
+     */
+    Tile.isIce = function(tile) {
+        return Game.Ice.onTile(tile) > 0;
+    };
+
+    /**
+     * Whether `tile` can be stood on now: walkable ground, or ice thick
+     * enough to hold you (Game.Ice.HOLD), but not a rock frozen into it.
+     */
+    Tile.canWalk = function(tile) {
+        if (!tile) return false;
+        if (tile.walkable) return true;
+        return Game.Ice.onTile(tile) >= Game.Ice.HOLD && !(tile.features && tile.features.includes('rock'));
+    };
+
     /** Whether `tile` is grass of any shade. */
     Tile.isGrass = function(tile) {
         return !!tile && (tile.kind === 'grass' || tile.kind === 'lightGrass' || tile.kind === 'darkGrass');

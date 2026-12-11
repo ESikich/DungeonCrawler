@@ -276,17 +276,23 @@ Game.Fishing = (function() {
         lake: [34, 34, 35, 42, 56, 68, 76, 75, 66, 53, 41, 35],
         ocean: [36, 35, 35, 37, 40, 46, 54, 58, 55, 49, 43, 38]
     };
-    const ICE_ON = 338;    // day of year lakes freeze over (about Dec 4)...
-    const ICE_OFF = 104;   // ...and when the ice goes out (about Apr 14)
 
     function dayOfYear(t) {
         return Game.Climate.dayOfYear(Math.floor(t / 1440)) + (t % 1440) / 1440;
     }
 
+    /**
+     * Whether spot `h` (from habitatAt) is under the ice in conditions `env`.
+     * The lake freezes unevenly (see Game.Ice): deep water last, and in
+     * spring the shallows first, so one spot can be open while another's iced.
+     */
+    function icedAt(env, h) {
+        return !!env.iced && !h.ocean && Game.Ice.thickness(env.t, h.depth) > 0;
+    }
+
+    /** Whether the lakes are iced over at minute `t`, anywhere (see Game.Ice); the ocean never is. */
     function isIced(t, ocean) {
-        if (ocean) return false;
-        const doy = dayOfYear(t);
-        return doy >= ICE_ON || doy < ICE_OFF;
+        return !ocean && Game.Ice.lake(t).inches > 0;
     }
 
     /** Surface water temperature (°F) at absolute minute `t`: the season's, nudged by the last three days' air. */
@@ -453,7 +459,7 @@ Game.Fishing = (function() {
         const bottomWater = tempAtDepth(env.water[where], h.depth, h.ocean);
         const water = rig && rig.feet !== undefined
             ? tempAtDepth(env.water[where], Math.min(h.depth, rig.feet / FEET_PER_DEPTH), h.ocean) : bottomWater;
-        const iced = env.iced && !h.ocean;
+        const iced = icedAt(env, h);
         const weedVigor = 0.4 + 0.6 * smooth((bottomWater - 42) / 28);   // weeds grow on the bottom
 
         const near = h.around.length ? h.around.reduce((sum, l) => sum + layerScore(sp, l, weedVigor), 0) / h.around.length : sp.habitat.open;
@@ -746,7 +752,7 @@ Game.Fishing = (function() {
 
     return {
         RANGE, BOTTOM_RANGE, LURE_RANGE, rangeFor, MAX_WAIT, FEET_PER_DEPTH, SPECIES, BY_ID, GUIDE, whenItBites, isWater,
-        waterTemp, isIced, environment, habitatAt, describeSpot, structureOf, rates, odds,
+        waterTemp, isIced, icedAt, environment, habitatAt, describeSpot, structureOf, rates, odds,
         retrieveFrom, occupancy, lureAt, minuteOnTile, retrieveRates, retrieveSnagChance, fishesRetrieve,
         pressureHere, pressureAt, addPressure,
         rollSize, standardWeight, bignessOf, landChance

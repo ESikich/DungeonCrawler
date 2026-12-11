@@ -9,6 +9,8 @@ Game.Turn = (function() {
     'use strict';
 
     const {inBounds} = Game.Util;
+    const {Tile} = Game;
+    const ICE_PLUNGE = 25;   // body heat lost falling through the ice
     const {add: addMessage} = Game.MessageSystem;
 
     // The turn under way: whether the player attacked (the monsters don't
@@ -49,9 +51,18 @@ Game.Turn = (function() {
             if (isPlayer) addMessage("Can't go that way!");
             return;
         }
-        if (!Game.world.grid[toY][toX].walkable) return;
         const fromX = pos.x;
         const fromY = pos.y;
+        const dest = Game.world.grid[toY][toX];
+        if (!Tile.canWalk(dest)) {
+            // Out in deep water (the ice went out under them): swim for it.
+            const here = Game.world.grid[fromY][fromX];
+            const swimming = Tile.isWater(here) && !Tile.canWalk(here);
+            if (!swimming || !Tile.isWater(dest) || (dest.features && dest.features.includes('rock'))) {
+                if (isPlayer && Tile.isIce(dest)) addMessage('The ice is too thin to hold you there.');
+                return;
+            }
+        }
 
         const at = Game.ECS.getEntitiesAt(toX, toY);
         for (let i = 0; i < at.length; i++) {
@@ -61,6 +72,11 @@ Game.Turn = (function() {
             // into them talks; nobody walks through them.
             if (Game.ECS.getComponent(tid, 'npc')) {
                 if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: Game.ECS.getComponent(tid, 'npc').id});
+                return;
+            }
+            // Walking into a tip-up tends it (Game.TipUps); nobody walks over one.
+            if (Game.ECS.getComponent(tid, 'tipUp')) {
+                if (isPlayer) Game.TipUps.bump(tid);
                 return;
             }
             // Nobody walks into a campfire.
@@ -87,7 +103,27 @@ Game.Turn = (function() {
         if (isPlayer) {
             Game.Items.pickupAt(toX, toY);
             Game.Areas.arriveAt(toX, toY, fromX, fromY);
+            if (Math.random() < Game.Ice.breakChance(Game.Ice.onTile(dest) || Game.Ice.SAFE)) breakThrough(dest);
         }
+    }
+
+    // Thin ice gave way under the player: in the shallows, a bootful of
+    // icy water (none in waders); out deeper, a plunge.
+    function breakThrough(tile) {
+        if (tile.walkable) {
+            if (Game.Waders.worn()) {
+                addMessage('The thin ice cracks under your waders. Good thing you have them on.');
+                return;
+            }
+            addMessage('The thin ice cracks under you, and you are standing in icy water!');
+            Game.BodyHeat.update('rest');
+            Game.BodyHeat.setWet(Math.max(Game.BodyHeat.wet(), Game.BodyHeat.WET.wading));
+            return;
+        }
+        addMessage('CRACK! The ice gives way and you plunge into the freezing water! You haul yourself out, soaked.');
+        Game.BodyHeat.update('rest');
+        Game.BodyHeat.setWet(100);
+        Game.BodyHeat.setLevel(Game.BodyHeat.level() - ICE_PLUNGE);
     }
 
     /**

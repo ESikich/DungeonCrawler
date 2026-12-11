@@ -172,6 +172,13 @@ Game.Tackle = (function() {
             if (water < 50) f *= 1.3;            // slow and close: what cold fish take
             if (iced) f *= 1.2;                  // the way to fish through the ice
             if (weedy) f *= 0.6;                 // it fouls in the weeds
+        } else if (rig.method === 'tipup') {
+            // A minnow hung near the bottom under the ice (Game.TipUps): what
+            // trips the flag is a hunter running off with it; perch and
+            // panfish mostly peck at it.
+            if (!iced) return 0;
+            f *= HUNTERS.has(sp.id) || sp.id === 'walleye' || sp.id === 'burbot' ? 2.1
+                : SUNFISH.has(sp.id) || SUSPENDED.has(sp.id) || sp.id === 'perch' ? 0.45 : 0.8;
         } else if (rig.method === 'cast') {
             if (iced) return 0;
             f *= HUNTERS.has(sp.id) ? 1.3 * (1 + 0.5 * (h.edge || 0)) : 0.7;   // covering water, along the edges
@@ -271,16 +278,33 @@ Game.Tackle = (function() {
     const isWater = Tile.isWater;
 
     /** Water at or beside the player: {cover (0-1, rocks and weeds around), ocean} or null. */
+    // The water right around the player: how much cover, whether it's the
+    // ocean, and whether any of it is open (not iced over).
     function waterBy(at) {
-        let water = 0, cover = 0, ocean = false;
+        let water = 0, cover = 0, ocean = false, open = false;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const t = at.grid[at.p.y + dy] && at.grid[at.p.y + dy][at.p.x + dx];
             if (!isWater(t)) continue;
             water++;
             if (t.kind === 'ocean') ocean = true;
+            if (!Tile.isIce(t)) open = true;
             if ((t.features || []).some(k => k === 'rock' || k === 'weeds' || k === 'lilyPad' || k === 'reeds')) cover++;
         }
-        return water ? {cover: cover / water, ocean} : null;
+        return water ? {cover: cover / water, ocean, open} : null;
+    }
+
+    /** Whether there's open water (not iced over) within casting reach of the player. */
+    function openWaterInReach() {
+        const at = playerTile();
+        if (!at) return false;
+        const R = Game.Fishing.LURE_RANGE;
+        for (let y = at.p.y - R; y <= at.p.y + R; y++) {
+            for (let x = at.p.x - R; x <= at.p.x + R; x++) {
+                const t = at.grid[y] && at.grid[y][x];
+                if (isWater(t) && !Tile.isIce(t) && Math.hypot(x - at.p.x, y - at.p.y) <= R) return true;
+            }
+        }
+        return false;
     }
 
     function rainedLately(t) {
@@ -311,7 +335,7 @@ Game.Tackle = (function() {
             5 * (1 + 1.5 * rainedLately(env.t)) * (1 + 0.6 * env.night) * ground);
         // Minnows and leeches: in or beside the shallows, in open water.
         const by = waterBy(at);
-        const ok = !!by && !env.iced && !by.ocean;
+        const ok = !!by && by.open && !by.ocean;
         const why = !by ? 'stand by shallow water' : by.ocean ? 'not in the big water' : 'the water is frozen';
         add('minnow', ok, why, 7 * (0.3 + 0.7 * smooth((water - 40) / 20)) * (1 + 0.3 * (by ? by.cover : 0)));
         add('leech', ok && water >= 55, ok ? 'leeches hide when the water is cold' : why,
@@ -384,7 +408,7 @@ Game.Tackle = (function() {
 
     /** Rows of the tackle box screen: the rigs, then gathering. */
     function rows() {
-        const iced = Game.Fishing.environment().iced && !(Game.Areas.where() === 'shore' && nearOcean());
+        const iced = Game.Fishing.environment().iced && !openWaterInReach();
         const s = state();
         const out = RIGS.map(r => {
             const u = usable(r, iced);
@@ -398,12 +422,6 @@ Game.Tackle = (function() {
                     leech: 'Turn over rocks and weeds in warm shallows; best at night.'}[o.id]});
         }
         return out;
-    }
-
-    function nearOcean() {
-        const at = playerTile();
-        const by = at && waterBy(at);
-        return !!by && by.ocean;
     }
 
     function card() {

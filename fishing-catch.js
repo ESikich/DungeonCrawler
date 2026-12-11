@@ -14,6 +14,7 @@
 Object.assign(Game.Fishing, (function() {
     'use strict';
     const {inBounds, clamp} = Game.Util;
+    const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
     const {RANGE, MAX_WAIT, BY_ID, GUIDE, whenItBites, isWater, environment, habitatAt, rates,
@@ -218,7 +219,7 @@ Object.assign(Game.Fishing, (function() {
             addMessage("Lightning! It's not safe to fish in a thunderstorm.");
             return {ok: false, reason: 'thunder'};
         }
-        const iced = env.iced && !h.ocean;
+        const iced = Game.Fishing.icedAt(env, h);
         if (rig) {
             const u = Game.Tackle.usable(rig, iced);
             if (!u.ok) {
@@ -726,6 +727,8 @@ Object.assign(Game.Fishing, (function() {
     function startTarget() {
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         const grid = Game.world.grid;
+        // Out on the ice, fish a hole right where you stand.
+        if (inBounds(p.x, p.y) && Tile.isIce(grid[p.y][p.x])) return {x: p.x, y: p.y};
         let best = null;
         for (let y = p.y - RANGE; y <= p.y + RANGE; y++) {
             for (let x = p.x - RANGE; x <= p.x + RANGE; x++) {

@@ -120,6 +120,10 @@ Game.Renderer = (function() {
         const size = Game.config.TILE_SIZE;
         target.fillStyle = tintedFill(tile);
         target.fillRect(x, y, size, size);
+        if (Tile.isIce(tile)) {
+            paintIceDetail(target, x, y, col, row);
+            return;
+        }
         // Shore water shows its bottom contours beneath the separate feature layer.
         if (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance)) return;
         if (deferCaster && Game.Shadows.isCaster(tile.kind)) return;
@@ -155,7 +159,11 @@ Game.Renderer = (function() {
             groundCache.set(grid, entry);
         }
         const font = Game.font(size - 4);
-        const redraw = entry.fade !== seasonTint.fade || entry.version !== groundVersion || entry.font !== font;
+        // The ice: redrawn as it thickens or thins (by quarter inches).
+        const ice = Game.Ice.lake(Game.Clock.totalMinutes());
+        const frozen = Math.round(ice.inches * 4) + (ice.melting ? 'm' : '');
+        const redraw = entry.fade !== seasonTint.fade || entry.version !== groundVersion || entry.font !== font
+            || entry.frozen !== frozen;
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
                 const tile = grid[y][x];
@@ -170,6 +178,7 @@ Game.Renderer = (function() {
         entry.fade = seasonTint.fade;
         entry.version = groundVersion;
         entry.font = font;
+        entry.frozen = frozen;
         ctx.drawImage(entry.surface, left, top);
     }
 
@@ -230,6 +239,46 @@ Game.Renderer = (function() {
         }
         return colors[colors.length - 1];
     }
+    // Lake ice: snowy white over the shallows, clearer grey-blue over deep
+    // water, where the dark below shows through (by the same depth steps).
+    // Thin ice is dark and glassy: the less of it, the more the water shows.
+    const iceTones = [[226, 234, 240], [204, 220, 232], [170, 194, 214], [128, 156, 184]];
+    const thinIce = [52, 84, 112];
+    function iceColor(tile) {
+        const depth = tile.depth ?? tile.shoreDistance ?? (tile.walkable ? 1 : 4);
+        let tone = iceTones[iceTones.length - 1];
+        for (let i = 1; i < shoreDepths.length; i++) {
+            if (depth <= shoreDepths[i]) {
+                const t = Math.max(0, (depth - shoreDepths[i - 1]) / (shoreDepths[i] - shoreDepths[i - 1]));
+                tone = iceTones[i - 1].map((c, k) => c + (iceTones[i][k] - c) * t);
+                break;
+            }
+        }
+        const thin = clamp(1 - Game.Ice.onTile(tile) / Game.Ice.SAFE, 0, 1) * 0.75;
+        return tone.map((c, k) => Math.round(c + (thinIce[k] - c) * thin));
+    }
+
+    // A frozen tile's texture: a drift of snow or a hairline crack, the same
+    // every time for the same place.
+    function paintIceDetail(target, x, y, col, row) {
+        const size = Game.config.TILE_SIZE;
+        const h = (Math.imul(col | 0, 73856093) ^ Math.imul(row | 0, 19349663)) >>> 0;
+        const pick = h % 7;
+        if (pick < 2) {
+            target.fillStyle = 'rgba(255,255,255,0.45)';
+            const w = size * (0.35 + (h >>> 4 & 7) / 20);
+            target.fillRect(x + (h >>> 8 & 15) % (size - w), y + 4 + (h >>> 12 & 15) % (size - 8), w, 2);
+        } else if (pick === 2) {
+            target.fillStyle = 'rgba(70,100,130,0.35)';
+            let cx = x + 4 + (h >>> 8 & 15), cy = y + 4 + (h >>> 12 & 15);
+            for (let i = 0; i < 6; i++) {
+                target.fillRect(cx, cy, 2, 1);
+                cx += 2;
+                cy += ((h >>> (16 + i)) & 1) ? 1 : -1;
+            }
+        }
+    }
+
     function updateSeasonTint(day) {
         const fade = day === null ? 0 : Game.Foliage.grassFade(day);
         if (Math.abs(fade - seasonTint.fade) > 0.002) {
@@ -238,6 +287,7 @@ Game.Renderer = (function() {
         }
     }
     function tintedFill(tile) {
+        if (Tile.isIce(tile)) return `rgb(${iceColor(tile).join(',')})`;
         const fade = seasonTint.fade;
         const water = Tile.isWater(tile);
         const color = water && Number.isFinite(tile.depth ?? tile.shoreDistance) ? shoreWaterColor(tile) : tile.color;
@@ -334,6 +384,36 @@ Game.Renderer = (function() {
         return true;
     }
 
+    // A tip-up (Game.TipUps) at (x, y): the dark hole in the ice, the wooden
+    // cross over it, and its orange flag: folded down flat along the upright
+    // while it waits, sprung up and waving once a fish takes the minnow.
+    function renderTipUp(tip, x, y) {
+        const T = Game.config.TILE_SIZE, u = T / 32;
+        const cx = x + T / 2, cy = y + T * 0.62;
+        ctx.fillStyle = 'rgb(28, 52, 74)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 6 * u, 3.5 * u, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgb(122, 84, 46)';
+        ctx.fillRect(cx - 11 * u, cy - 1 * u, 22 * u, 2 * u);              // the cross piece over the hole
+        ctx.fillRect(cx - 1 * u, cy - 5 * u, 2 * u, 9 * u);                // and the other, seen end-on
+        if (Game.TipUps.flagUp(tip)) {
+            ctx.fillRect(cx - 1 * u, cy - 20 * u, 2 * u, 16 * u);          // the spring, standing up
+            const wave = Math.sin(animationSeconds() * 8) * u;
+            ctx.fillStyle = 'rgb(255, 110, 20)';
+            ctx.beginPath();
+            ctx.moveTo(cx + 1 * u, cy - 20 * u);
+            ctx.lineTo(cx + 10 * u, cy - 17 * u + wave);
+            ctx.lineTo(cx + 1 * u, cy - 13 * u);
+            ctx.closePath();
+            ctx.fill();
+        } else {
+            ctx.fillRect(cx - 1 * u, cy - 1 * u, 13 * u, 1.5 * u);          // the spring, folded down
+            ctx.fillStyle = 'rgb(230, 95, 20)';
+            ctx.fillRect(cx + 9 * u, cy - 3 * u, 5 * u, 4 * u);
+        }
+    }
+
     // The minimap (see renderMinimap): its tiles, drawn when they change.
     const MINIMAP_PAD = 8, MINIMAP_MAX = 160;   // px round it, and most px across
     const MINIMAP_MIN = 80, MINIMAP_OVER = 150; // px: the least room beside the view; across, over it
@@ -341,7 +421,7 @@ Game.Renderer = (function() {
 
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
-        if (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance)) return tintedFill(tile);
+        if (Tile.isIce(tile) || (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance))) return tintedFill(tile);
 
         switch (tile.kind) {
             case 'dungeonEntrance': return '#f6d365';
@@ -665,15 +745,15 @@ Game.Renderer = (function() {
             // Draw the water surface between submerged features and shoreline plants.
             const featureSeconds = animationSeconds();
             const surface = grid.place?.shore || grid.place?.kind === 'overworld';
-            const lakeFrozen = surface && Game.Fishing.isIced(Game.Clock.totalMinutes(), false);
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
-                    const movingWater = surface && Tile.isWater(tile) && (tile.kind === 'ocean' || !lakeFrozen);
+                    const frozen = surface && Tile.isIce(tile);
+                    const movingWater = surface && Tile.isWater(tile) && !frozen;
                     if (!tile.features && !movingWater) continue;
                     Game.WaterFeatures.draw(ctx, tile, x, y,
                         left + x * Game.config.TILE_SIZE, top + y * Game.config.TILE_SIZE, featureSeconds,
-                        movingWater ? grid : null);
+                        movingWater ? grid : null, frozen);
                 }
             }
             if (timed) t = P.lap('render.ground', t);
@@ -829,7 +909,12 @@ Game.Renderer = (function() {
                     continue;
                 }
                 if (Game.ECS.getComponent(eid, 'campfire')) continue;
-                
+                const tip = Game.ECS.getComponent(eid, 'tipUp');
+                if (tip) {
+                    renderTipUp(tip, Math.round(pos.x * Game.config.TILE_SIZE + offset.x), Math.round(pos.y * Game.config.TILE_SIZE + offset.y));
+                    continue;
+                }
+
                 this.renderEntity(eid, pos, desc, hp, offset);
             }
             

@@ -56,7 +56,8 @@ Game.Waders = (function() {
     function standingInWater() {
         const eid = Game.world.playerEid;
         const pos = eid !== null && eid !== undefined ? Game.ECS.getComponent(eid, 'position') : null;
-        return !!pos && Game.Util.inBounds(pos.x, pos.y) && Game.Tile.isWater(Game.world.grid[pos.y][pos.x]);
+        return !!pos && Game.Util.inBounds(pos.x, pos.y) && Game.Tile.isWater(Game.world.grid[pos.y][pos.x])
+            && !Game.Tile.isIce(Game.world.grid[pos.y][pos.x]);
     }
 
     // --- What they do ---

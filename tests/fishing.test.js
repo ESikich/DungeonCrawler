@@ -1069,6 +1069,236 @@ function testHandheldFishingButtons() {
     assert(r.selectBack === 'cast' && r.startDone !== 'stringer', 'Select should go back to fishing, Start finish: ' + JSON.stringify(r));
 }
 
+// Frozen lakes: they freeze in early winter and thaw in spring, by the
+// weather; walk out on the ice, stay dry, fish a hole at your feet. Thin ice
+// won't hold you, or may give way; after ice-out, deep water blocks again,
+// but someone caught out there can swim in.
+function testLakeIce() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const grid = Game.world.grid;
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const T = Game.Tile;
+            const out = {};
+            for (let y = p.y - 4; y <= p.y + 4; y++) {
+                for (let x = p.x - 4; x <= p.x + 4; x++) if (Game.Util.inBounds(x, y)) grid[y][x] = T.grass();
+            }
+            Game.ECS.getEntitiesWith(['position']).filter(e => e !== eid).forEach(e => Game.ECS.destroyEntity(e));
+            // A deep lake to the east, a rock frozen into it, and the ocean beside it.
+            for (let x = p.x + 1; x <= p.x + 3; x++) grid[p.y][x] = T.water();
+            const rock = T.water(); rock.features = ['rock'];
+            grid[p.y + 1][p.x + 1] = rock;
+            grid[p.y - 1][p.x + 1] = T.ocean();
+            const home = {x: p.x, y: p.y};
+            Game.Weather.force = 0;
+
+            // The season: first ice and ice-out, as months, and the thickest it gets.
+            const I = Game.Ice, season = I.season(I.seasonStart(131));
+            let first = -1, last = -1, peak = 0;
+            for (let i = 0; i < I.SEASON_DAYS; i++) {
+                if (season.thick[i] > 0) { if (first < 0) first = i; last = i + 1; }
+                peak = Math.max(peak, season.thick[i]);
+            }
+            out.firstIce = Game.Astro.date(season.start + first).month;
+            out.iceOut = Game.Astro.date(season.start + last).month;
+            out.peak = peak;
+            // It freezes unevenly: at first ice the shallows are iced and the deep
+            // water open; at the end, open water along the shore and ice out deep.
+            const iced = (day, depth) => Game.Fishing.icedAt(Game.Fishing.environment(day * 1440), {depth, ocean: false});
+            out.firstShallow = iced(season.start + first, 1); out.firstDeep = iced(season.start + first, 14);
+            out.lastShallow = iced(season.start + last - 2, 1); out.lastDeep = iced(season.start + last - 2, 14);
+            // Days when the ice over the lake (depth 6) is too thin to stand on, and thin but holding.
+            const deep = d => I.thickness(d * 1440 + 720, 6);
+            let tooThin = -1, thin = -1;
+            for (let d = season.start + first; d < season.start + first + 40; d++) {
+                if (tooThin < 0 && deep(d) > 0 && deep(d) < I.HOLD) tooThin = d;
+                if (thin < 0 && deep(d) >= I.HOLD + 0.2 && deep(d) < I.SAFE - 0.2) thin = d;
+            }
+            out.tooThin = tooThin; out.thin = thin;
+            if (tooThin >= 0) {
+                Game.state.day = tooThin; Game.state.timeMinutes = 720;
+                Game.world.messages = [];
+                Game.Turn.move(eid, p.x + 1, p.y);
+                out.thinBlocked = p.x === home.x && Game.world.messages.some(m => /too thin/.test(m.text));
+            }
+            if (thin >= 0) {
+                Game.state.day = thin; Game.state.timeMinutes = 720;
+                Game.state.bodyHeat = Game.BodyHeat.fresh();
+                Game.BodyHeat.update('rest');
+                const random = Math.random;
+                Math.random = () => 0;
+                Game.Turn.move(eid, p.x + 1, p.y);
+                Math.random = random;
+                out.brokeThrough = p.x === home.x + 1 && Game.BodyHeat.wet() >= 75;
+                p.x = home.x; p.y = home.y;
+                Game.state.bodyHeat = Game.BodyHeat.fresh();
+            }
+
+            Game.state.day = 131; Game.state.timeMinutes = 12 * 60;    // January
+            out.janIce = T.isIce(grid[p.y][p.x + 1]);
+            out.oceanIce = T.isIce(grid[p.y - 1][p.x + 1]);
+            out.rockWalk = T.canWalk(rock);
+            Game.Turn.move(eid, p.x + 1, p.y);
+            Game.Turn.move(eid, p.x + 1, p.y);
+            out.onIce = p.x === home.x + 2;
+            Game.BodyHeat.update('walk');
+            out.dryOnIce = Game.BodyHeat.wet() < 40;
+            const target = Game.Fishing.startTarget();
+            out.holeAtFeet = !!target && target.x === p.x && target.y === p.y;
+
+            Game.state.day = 300;                                         // ice-out, still standing out there
+            out.julIce = T.isIce(grid[home.y][home.x + 1]);
+            Game.Turn.move(eid, p.x + 1, p.y);
+            out.swamOut = p.x === home.x + 3;
+            Game.Turn.move(eid, home.x, home.y);   // no jumping back over the water
+            p.x = home.x; p.y = home.y;
+            Game.Turn.move(eid, p.x + 1, p.y);
+            out.blockedFromShore = p.x === home.x;
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert([11, 12].includes(r.firstIce) && r.iceOut === 4 && r.peak > 15 && r.peak < 30,
+        'lakes should freeze in Nov-Dec and thaw in April, 15-30 inches at most: ' + JSON.stringify(r));
+    assert(r.firstShallow && !r.firstDeep && !r.lastShallow && r.lastDeep,
+        'fishing should go by the ice on the spot: shallows first in fall, deep last in spring: ' + JSON.stringify(r));
+    assert(r.thinBlocked && r.brokeThrough, 'too-thin ice should stop you, thin ice may break: ' + JSON.stringify(r));
+    assert(r.janIce && !r.oceanIce && !r.rockWalk, 'in January the lake should freeze but not the ocean, and rocks stay in the way: ' + JSON.stringify(r));
+    assert(r.onIce && r.dryOnIce, 'you should walk out on the ice and stay dry: ' + JSON.stringify(r));
+    assert(r.holeAtFeet, 'on the ice, fishing should start at your feet: ' + JSON.stringify(r));
+    assert(!r.julIce && r.swamOut && r.blockedFromShore, 'after ice-out, deep water should block, but you can swim from it: ' + JSON.stringify(r));
+}
+
+// Tip-ups: set one on the ice with a minnow; the flag goes up on a bite, and
+// walking into it fights the fish; too late and the bait's gone. Either way
+// it's left empty: walking into it with no flag opens its menu, to bait it
+// again or pull it up. Left out at the thaw, it's lost. Old Nils sells them,
+// two at most.
+function testTipUps() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const g = Game.world.grid;
+            const out = {};
+            Game.Weather.force = 0;
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.grass();
+            for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g[y][x] = Game.Tile.water();
+            Game.ECS.getEntitiesWith(['position']).filter(e => e !== eid).forEach(e => Game.ECS.destroyEntity(e));
+            Game.Places.save();
+            Game.state.day = 140; Game.state.timeMinutes = 10 * 60;    // midwinter
+            Game.Areas.enterShore(1, 0, Game.Tile.water());
+            Game.Screens.reset('game');
+            Game.state.playerGold = 100;
+            inv.items.push(JSON.parse(JSON.stringify(Game.Items.dataFor('tackleBox'))));
+            const T = Game.Tackle, TU = Game.TipUps;
+            T.state().bait.minnow = 3;
+
+            // Old Nils sells them, up to two.
+            out.sells = Game.Angler.stock().some(s => s.id === 'tipUp');
+            Game.Angler.buy('tipUp'); Game.Angler.buy('tipUp');
+            out.soldOut = !Game.Angler.stock().some(s => s.id === 'tipUp');
+            const tipItem = () => inv.items.findIndex(it => it.effect === 'tipUp');
+            out.packed = Game.Items.countOf(inv.items[tipItem()]);
+
+            // Setting one: on the ice beside you, a minnow spent.
+            const pp = Game.ECS.getComponent(eid, 'position');
+            // Out on the ice, with more ice beside.
+            const G = Game.world.grid, ice = (x, y) => G[y] && Game.Tile.canWalk(G[y][x]) && Game.Tile.isIce(G[y][x]);
+            find: for (let y = 1; y < G.length - 1; y++) for (let x = 1; x < G[0].length - 1; x++) {
+                if (ice(x, y) && ice(x + 1, y) && ice(x - 1, y) && ice(x, y - 1) && ice(x, y + 1)) { pp.x = x; pp.y = y; break find; }
+            }
+            out.onIce = Game.Tile.isIce(G[pp.y][pp.x]);
+            out.set = Game.Items.useInventoryItem(tipItem());
+            const tips = TU.here();
+            out.count = tips.length; out.out = TU.out(); out.minnows = T.state().bait.minnow;
+            out.packedAfter = Game.Items.countOf(inv.items[tipItem()]);
+            const tu = tips[0];
+
+            // A flag: watch says so, and walking into it fights the fish.
+            const now = Game.Clock.totalMinutes();
+            Object.assign(tu.tip, {flagAt: now - 1, dropAt: now + 20, species: 'walleye',
+                size: Game.Fishing.rollSize(Game.Fishing.BY_ID.walleye, () => 0.5), land: 2});
+            Game.world.messages = [];
+            TU.watch();
+            out.flagSaid = Game.world.messages.some(m => /flag's up/.test(m.text));
+            Game.Turn.move(eid, tu.x, tu.y);
+            out.screen = Game.Screens.name();
+            const fight = Game.Screens.top();
+            out.phase = fight.run && fight.run.phase;
+            fight.run.hook.pos = fight.run.hook.start + fight.run.hook.width / 2;
+            out.hooked = Game.Fishing.setHook(fight.run);
+            for (let i = 0; i < 100 && fight.run.phase !== 'done'; i++) fight.update(0.5);
+            out.afterFight = Game.Screens.name();
+            out.landed = !!(fight.run.result && fight.run.result.catch);
+            const tip = Game.ECS.getComponent(tu.eid, 'tipUp');
+            out.leftEmpty = !tip.baited && T.state().bait.minnow === 2;
+            if (Game.Screens.is('catch')) Game.Screens.top().decide(false);
+            while (!Game.Screens.is('game')) Game.Screens.close();
+
+            // Empty, walking into it opens its menu: bait it again.
+            Game.Turn.move(eid, tu.x, tu.y);
+            out.menu = Game.Screens.name();
+            out.menuRows = TU.options(tu.eid).map(r => r.id).join(',');
+            Game.Screens.top().pick(TU.options(tu.eid)[0]);
+            out.rebaited = tip.baited && T.state().bait.minnow === 1 && Game.Screens.is('game');
+
+            // Too late: the bait's gone, and it's left empty.
+            const later = Game.Clock.totalMinutes();
+            Object.assign(tip, {flagAt: later - 40, dropAt: later - 10, species: 'pike'});
+            Game.world.messages = [];
+            Game.Turn.move(eid, tu.x, tu.y);
+            out.stripped = Game.world.messages.some(m => /minnow is gone/.test(m.text)) && !tip.baited && Game.Screens.is('game');
+
+            // Baited with the last minnow, then pulled up from the menu: the minnow back in the box.
+            Game.Turn.move(eid, tu.x, tu.y);
+            Game.Screens.top().pick(TU.options(tu.eid)[0]);
+            out.lastMinnow = T.state().bait.minnow;
+            tip.flagAt = null;
+            Game.Turn.move(eid, tu.x, tu.y);
+            out.baitedRows = TU.options(tu.eid).map(r => r.id).join(',');
+            Game.Screens.top().pick(TU.options(tu.eid).find(r => r.id === 'pull'));
+            out.pulled = TU.here().length === 0 && TU.out() === 0 && Game.Items.countOf(inv.items[tipItem()]) === 2;
+            out.minnowBack = T.state().bait.minnow;
+
+            // Left out at the thaw: lost, wherever you are, and no longer counted.
+            Game.Items.useInventoryItem(tipItem());
+            const left = TU.here()[0];
+            out.lostAt = left.tip.lostAt;
+            out.lostInSpring = left.tip.lostAt !== null && Game.Astro.date(Math.floor(left.tip.lostAt / 1440)).month >= 3;
+            out.countedBefore = TU.out();
+            Game.state.day = Math.floor(left.tip.lostAt / 1440) + 1;
+            out.countedAfter = TU.out();
+            Game.world.messages = [];
+            TU.watch();
+            out.lost = TU.here().length === 0 && Game.world.messages.some(m => /gone to the bottom/.test(m.text));
+
+            // In open water a tip-up gets nothing.
+            out.summerNone = TU.plan(Game.world.grid, tu.x, tu.y, 300 * 1440 + 600).flagAt === null;
+            Game.Weather.force = null;
+            return out;
+        })();
+    `);
+    const r = result;
+    assert(r.sells && r.soldOut && r.packed === 2, 'Old Nils should sell tip-ups, two at most: ' + JSON.stringify(r));
+    assert(r.onIce && r.set && r.count === 1 && r.out === 1 && r.minnows === 2 && r.packedAfter === 1,
+        'a tip-up should set on the ice with a minnow: ' + JSON.stringify(r));
+    assert(r.flagSaid && r.screen === 'fishing' && r.phase === 'bite' && r.hooked === 'hooked' && r.landed && r.leftEmpty,
+        'a flag should be fought from the hook set, leaving the tip-up empty: ' + JSON.stringify(r));
+    assert(r.menu === 'tipUp' && r.menuRows === 'bait,pull,leave' && r.rebaited, 'an empty tip-up\'s menu should bait it again: ' + JSON.stringify(r));
+    assert(r.stripped, 'too late, the bait should be gone and the tip-up left empty: ' + JSON.stringify(r));
+    assert(r.lastMinnow === 0 && r.baitedRows === 'pull,leave' && r.pulled && r.minnowBack === 1,
+        'a baited tip-up can be pulled up, its minnow back in the box: ' + JSON.stringify(r));
+    assert(r.lostInSpring && r.countedBefore === 1 && r.countedAfter === 0 && r.lost,
+        'a tip-up left out at the thaw should be lost: ' + JSON.stringify(r));
+    assert(r.summerNone, 'a tip-up should get nothing in open water: ' + JSON.stringify(r));
+}
+
 module.exports = {
     testFishingPoleDelivery,
     testShoreChunks,
@@ -1077,5 +1307,7 @@ module.exports = {
     testShoreTime,
     testTackle,
     testFishingRules,
-    testHandheldFishingButtons
+    testHandheldFishingButtons,
+    testLakeIce,
+    testTipUps
 };

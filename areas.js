@@ -227,7 +227,7 @@
                 if (Game.Chunks.enter(p.x, p.y, direction.x, direction.y, oldGrid)) return;
             }
 
-            if (!Game.world.grid[p.y][p.x].walkable) {
+            if (!Tile.canWalk(Game.world.grid[p.y][p.x])) {
                 // Arriving onto water or a rock: clear a spot, and tidy the water
                 // around it (a bridge now leading nowhere, a pond cut too small).
                 Game.world.grid[p.y][p.x] = Tile.grass();

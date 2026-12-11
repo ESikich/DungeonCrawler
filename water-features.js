@@ -578,9 +578,20 @@ Game.WaterFeatures = (function() {
      * bottom first. `seconds` drives the reeds' sway in the wind and the
      * weeds' in the current.
      */
-    function draw(ctx, tile, x, y, px, py, seconds, surfaceGrid) {
+    // `frozen`: the water's iced over. Then the weeds are hidden under it and
+    // the lily pads gone for the winter; rocks stick up through, and the
+    // dead reeds stand.
+    function draw(ctx, tile, x, y, px, py, seconds, surfaceGrid, frozen = false) {
         if (!tile.features) {
             if (surfaceGrid) drawSurface(ctx, tile, surfaceGrid, x, y, px, py, seconds);
+            return;
+        }
+        if (frozen) {
+            // (Rocks poke up through the ice dry, as on the beach.)
+            for (const kind of tile.features) {
+                if (kind === 'rock') drawLayer(ctx, kind, tile, x, y, px, py, seconds, 'land');
+                else if (kind === 'reeds') drawLayer(ctx, kind, tile, x, y, px, py, seconds);
+            }
             return;
         }
         for (const kind of tile.features) {
@@ -626,8 +637,8 @@ Game.WaterFeatures = (function() {
         return tile && tile.kind !== 'bridge' && !isWater(tile);
     }
 
-    function drawLayer(ctx, kind, tile, x, y, px, py, seconds) {
-        const where = tile.kind === 'ocean' ? 'ocean' : tile.kind === 'water' ? 'lake' : 'land';
+    function drawLayer(ctx, kind, tile, x, y, px, py, seconds,
+        where = tile.kind === 'ocean' ? 'ocean' : tile.kind === 'water' ? 'lake' : 'land') {
         let bend = 0;
         if (kind === 'reeds') {
             bend = Math.round(Game.Wind.lean(x, y, seconds) * 2);

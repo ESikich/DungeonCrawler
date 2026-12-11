@@ -106,6 +106,7 @@ Game.Controller = (function() {
             const dt = lastUpdate === null ? 0 : Math.min(0.25, (now - lastUpdate) / 1000);
             lastUpdate = now;
             Game.Screens.update(dt, now);
+            if (Game.world.playerEid && Game.Screens.has('game')) Game.TipUps.watch();
             if (Game.Screens.inPlay()) Game.Camp.checkSunsetWarning();
             this.updateSky();
             Game.Soundscape.update();

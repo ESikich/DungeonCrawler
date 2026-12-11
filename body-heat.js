@@ -303,11 +303,11 @@ Game.BodyHeat = (function() {
         return {level, wet};
     }
 
-    /** Standing in water: soaked. */
+    /** Standing in water (not on the ice over it): soaked. */
     function wade() {
         const pos = playerPos();
         const tile = pos && tileAt(pos.x, pos.y);
-        if (tile && Tile.isWater(tile) && state().wet < WET.wading && !Game.Waders.worn()) {
+        if (tile && Tile.isWater(tile) && !Tile.isIce(tile) && state().wet < WET.wading && !Game.Waders.worn()) {
             if (state().wet < WET_STAGES[3].from) addMessage('You wade into the water.');
             setWet(WET.wading);
         }

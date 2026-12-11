@@ -415,7 +415,7 @@ Game.Chunks = (function() {
             else if (dy > 0) { p.x = entryX; p.y = 0; }
             else { p.x = entryX; p.y = height - 1; }
 
-            if (!Game.world.grid[p.y][p.x].walkable) {
+            if (!Tile.canWalk(Game.world.grid[p.y][p.x])) {
                 Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
 
@@ -507,7 +507,7 @@ Game.Chunks = (function() {
                 return this.enter(tx, ty, dx, dy, fromGrid);
             }
 
-            if (!tile.walkable) {
+            if (!Tile.canWalk(tile)) {
                 Game.world.chunkPath = snapshot.path;
                 Game.world.overworldSection = snapshot.section;
                 p.x = snapshot.x;

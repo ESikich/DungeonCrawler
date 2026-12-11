@@ -69,6 +69,8 @@ const {
     testFishingPoleDelivery,
     testShoreChunks,
     testWaterFeatures,
+    testLakeIce,
+    testTipUps,
     testFishing,
     testShoreTime,
     testTackle,
@@ -171,6 +173,8 @@ testStartBedrollReachable();
 testFishingPoleDelivery();
 testShoreChunks();
 testWaterFeatures();
+testLakeIce();
+testTipUps();
 testFishing();
 testFishingRules();
 testHandheldFishingButtons();

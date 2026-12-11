@@ -377,6 +377,40 @@
             effect: 'fire',
             reusable: true
         },
+        // Sold by Old Nils (see Game.Angler): set out on the ice, baited
+        // with a minnow, to fish by themselves (see Game.TipUps).
+        'tipUp': {
+            kind: 'gear',
+            spawns: false,
+            name: 'Tip-up',
+            glyph: '!',
+            color: 'orange',
+            rarity: 'common',
+            stack: 2,
+            desc: 'A wooden cross with a spool and a spring flag. Set it in the ice with a minnow; the flag pops up on a bite.',
+            notice: {
+                title: 'Your new Tip-up!',
+                lines: [
+                    'A line through the ice that fishes',
+                    'by itself.',
+                    '',
+                    'Out on the ice at a shore, use it to',
+                    'set it in a hole beside you, baited',
+                    'with a minnow. You can have two out.',
+                    '',
+                    'When a fish takes the minnow, the',
+                    'orange flag springs up. Hurry over',
+                    'and walk into it to fight the fish',
+                    'before it drops the bait.',
+                    '',
+                    'Walk into it with no flag to bait it',
+                    'again or pull it up. Don\'t leave it',
+                    'out at the thaw: it goes down with',
+                    'the ice.'
+                ]
+            },
+            effect: 'tipUp'
+        },
         // Lures go straight into the tackle box when picked up. Spinners and
         // jigs come in the starter box, so only the others turn up in the dungeons.
         'lureSpoon': {
