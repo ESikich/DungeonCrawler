@@ -1121,12 +1121,13 @@ function testStarterCottage() {
         move(0,-1);
         const inside = Game.world.grid;
         const entered = Game.Areas.where() === 'cottage';
+        const hasHearth = Game.Places.live().layout.furniture.filter(([kind])=>kind === 'wall-fireplace').length === 1;
         move(0,1);
         const exited = Game.world.grid === outside && p.x === start.x+2 && p.y === start.y;
         move(0,-1);
         const revisited = entered && Game.world.grid === inside;
         Game.Controller.initGame();
-        return {blocked,entered,exited,revisited};
+        return {blocked,entered,hasHearth,exited,revisited};
     })()`);
     assert(Object.values(result).every(Boolean),'starter cottage wall, entrance, exit and revisit: '+JSON.stringify(result));
 }

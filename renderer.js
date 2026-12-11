@@ -132,10 +132,10 @@ Game.Renderer = (function() {
             return;
         }
         // Shore water shows its bottom contours beneath the separate feature layer.
-        if (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance)) return;
+        if (hasShoreGradient(tile)) return;
         if (deferCaster && Game.Shadows.isCaster(tile.kind)) return;
         if (renderTileImage(tile, x, y, target, col, row)) return;
-        if (tile.glyph && tile.glyph !== '.' && !tile.features) {
+        if (tile.glyph && tile.glyph !== '.' && !tile.features && !Tile.isWater(tile)) {
             renderGlyph(tile.glyph, x, y, getTileGlyphColor(tile), target);
         }
     }
@@ -235,9 +235,14 @@ Game.Renderer = (function() {
         ocean: [[17, 132, 199], [16, 94, 173], [17, 58, 132], [12, 26, 74]]
     };
     const shoreDepths = [1, 3, 6, 14];
+    // Only fishing-zone water (measured depths) gets the gradient; overworld
+    // water keeps its flat depth-band tiles.
+    function hasShoreGradient(tile) {
+        return Tile.isWater(tile) && Number.isFinite(tile.depth);
+    }
     function shoreWaterColor(tile) {
         const colors = shoreBlues[tile.kind];
-        const depth = tile.depth ?? tile.shoreDistance;
+        const depth = tile.depth;
         for (let i = 1; i < shoreDepths.length; i++) {
             if (depth <= shoreDepths[i]) {
                 const t = Math.max(0, (depth - shoreDepths[i - 1]) / (shoreDepths[i] - shoreDepths[i - 1]));
@@ -297,7 +302,7 @@ Game.Renderer = (function() {
         if (Tile.isIce(tile)) return `rgb(${iceColor(tile).join(',')})`;
         const fade = seasonTint.fade;
         const water = Tile.isWater(tile);
-        const color = water && Number.isFinite(tile.depth ?? tile.shoreDistance) ? shoreWaterColor(tile) : tile.color;
+        const color = hasShoreGradient(tile) ? shoreWaterColor(tile) : tile.color;
         // Grass, and the ground under trees (a tree tile's own colour is dark grass).
         const grass = Tile.isGrass(tile) || tile.kind === 'tree';
         if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return `rgb(${color.join(',')})`;
@@ -487,7 +492,7 @@ Game.Renderer = (function() {
 
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
-        if (Tile.isIce(tile) || (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance))) return tintedFill(tile);
+        if (Tile.isIce(tile) || hasShoreGradient(tile)) return tintedFill(tile);
 
         switch (tile.kind) {
             case 'dungeonEntrance': return '#f6d365';

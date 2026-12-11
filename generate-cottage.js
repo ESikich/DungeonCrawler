@@ -4,7 +4,7 @@ function cottageBayEdge(width, depth, bay) {
 }
 
 // Coordinates and reserved footprints use the demo's 32-pixel tile grid.
-function generateCottage(seed) {
+function generateCottage(seed, {requireFireplace = false} = {}) {
   let state = seed >>> 0;
   function pick(count) {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -94,13 +94,15 @@ function generateCottage(seed) {
     return false;
   }
   const dining = rooms[0], sleeping = rooms.at(-1);
+  const lounge = rooms.length > 1 ? rooms[1] : dining;
+  const placeHearth = () => place(lounge,2,1,[['wall-fireplace',0.25,-1]],'hearth');
+  if (requireFireplace) placeHearth();
   place(dining,2,2,[['chair',0.63,0.02],['table',0.05,0.77]]);
   // Reserve the bedside runner along with the bed so later props leave it clear.
   if (!place(sleeping,2,3,[['runner',1,0],['bed',0,0.12]])) {
     place(sleeping,1,2,[['bed',0,0]]);
   }
-  const lounge = rooms.length > 1 ? rooms[1] : dining;
-  if (rooms.length > 1 || pick(2)) place(lounge,2,1,[['wall-fireplace',0.25,-1]],'hearth');
+  if (!requireFireplace && (rooms.length > 1 || pick(2))) placeHearth();
   if (rooms.length > 1) {
     const seating = [['rug',0,0.35],['couch',0.55,0]];
     if (!place(lounge,3,3,seating)) place(dining,3,3,seating);

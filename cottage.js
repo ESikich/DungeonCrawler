@@ -17,7 +17,7 @@ Game.Cottage = (() => {
     }
 
     function homeRecord() {
-        return Game.Places.get(key) || Game.Places.add(key,{layout:generateCottage(Game.world.overworldSeed)});
+        return Game.Places.get(key) || Game.Places.add(key,{layout:generateCottage(Game.world.overworldSeed,{requireFireplace:true})});
     }
 
     function climate(t = Game.Clock.totalMinutes()) {
