@@ -99,6 +99,12 @@
  *  round again after DAY_MUSIC_GAP: a longer quiet than the rain's, as it's
  *  heard all day. At sunset it fades out.
  *
+ *  Battle music: from the moment a battle opens until its screen closes,
+ *  before anything else (a fishing song playing is cut off, not let
+ *  finish), fading in at once and going round with no gap, as a fight can
+ *  outlast it. When the battle's over it fades and the music of the place
+ *  comes back (after its own delay).
+ *
  *  musicWanted() picks which music should be playing; update() switches to
  *  it, letting a fishing song finish rather than cutting it off.
  *
@@ -189,6 +195,9 @@ Game.Soundscape = (function() {
     const DUNGEON_MUSIC = 'assets/sound/music/dungeon.ogg';
     const DUNGEON_DELAY = 2;   // seconds underground before it starts
 
+    const BATTLE_MUSIC = 'assets/sound/music/battle.ogg';
+    const BATTLE_FADE_IN = 0.3;  // seconds: the fight starts now
+
     const DAY_MUSIC = 'assets/sound/music/daytime.ogg';
     const DAY_MUSIC_GAP = 60;  // seconds of quiet between plays
 
@@ -198,7 +207,7 @@ Game.Soundscape = (function() {
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, BATTLE_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -352,6 +361,7 @@ Game.Soundscape = (function() {
         },
 
         musicWanted(rain) {
+            if (Game.Screens && Game.Screens.has('battle')) return {key: BATTLE_MUSIC, delay: 0, gap: 0, fadeIn: BATTLE_FADE_IN};
             if (this.fishing()) {
                 nilsTalked = false;   // the talk's over: his theme doesn't come back after
                 return {key: FISHING, urls: FISHING_MUSIC, delay: 0, gap: MUSIC_GAP};
@@ -407,8 +417,8 @@ Game.Soundscape = (function() {
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: 0.6});
             const music = this.musicWanted(inside ? 0 : rain), now = Game.Sound.music();
             if (music ? music.key !== now : now) {
-                // A fishing song finishes before whatever comes next.
-                const afterCurrent = now === FISHING;
+                // A fishing song finishes before whatever comes next (but not before a fight).
+                const afterCurrent = now === FISHING && !(music && music.key === BATTLE_MUSIC);
                 if (music) Game.Sound.playMusic(music.key, Object.assign({afterCurrent}, music));
                 else Game.Sound.stopMusic({afterCurrent});
             }

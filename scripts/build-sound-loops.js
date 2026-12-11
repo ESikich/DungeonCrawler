@@ -106,6 +106,8 @@ const MUSIC = [
     {source: 'daytime.flac', out: 'music/daytime.ogg'},
     // Played underground, on every dungeon floor (see Game.Soundscape.DUNGEON_MUSIC).
     {source: 'dungeon.flac', out: 'music/dungeon.ogg'},
+    // Played through every battle, round and round (see Game.Soundscape.BATTLE_MUSIC).
+    {source: 'battle.flac', out: 'music/battle.ogg'},
     // Played while fishing, shuffled (see Game.Soundscape.FISHING_MUSIC).
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({source: `fishing/fishing${n}.flac`, out: `music/fishing/fishing${n}.ogg`}))
 ];

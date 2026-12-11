@@ -835,6 +835,12 @@ Game.Renderer = (function() {
                         });
                     }
                     if (room.ready) {
+                        // Just come in (not drawn a moment ago): the room as it was when we left is
+                        // out of date, so it's lit afresh before it's shown, not swapped in frames later.
+                        const now = performance.now();
+                        const arriving = !(now - room.drawnAt < 500);
+                        room.drawnAt = now;
+                        if (arriving) room.pending = null;
                         const minute = Game.Clock.minutes();
                         const fire = Game.Cottage.climate().lit;
                         const skyDay = Game.Clock.day();
@@ -855,7 +861,7 @@ Game.Renderer = (function() {
                             const candle = Game.Clock.isNight();
                             const layout = Game.Places.live().layout;
                             const options = {night,fire,sky,daylight,candle,skyColor,cloudCover,transmission};
-                            if (!room.art) {
+                            if (!room.art || arriving) {
                                 room.art = CottageArt.prepare(room.surface,layout.rows,layout.furniture,true,layout.windowBay,options,room.cache);
                             } else {
                                 const surface = document.createElement('canvas');

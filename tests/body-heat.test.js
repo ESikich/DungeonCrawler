@@ -338,4 +338,35 @@ function testWaders() {
     assert(result.toPack && result.toGear && result.upToHead, `the menu cursor should move between the gear and the pack: ${show}`);
     assert(!result.droppedWorn, `dropping them should take them off: ${show}`);
 }
-module.exports = {testBodyHeat, testWaders};
+function testHearthWarmth() {
+    const result = run(`(function() {
+        Game.Controller.initGame();
+        const move = (dx, dy) => Game.Controller.handleMove(dx, dy);
+        move(1, 0); move(0, -1); move(1, 0); move(0, -1);
+        const inside = Game.Areas.where() === 'cottage';
+        const hearth = Game.Places.live().layout.furniture.find(([kind]) => kind === 'wall-fireplace' || kind === 'fireplace');
+        const left = Math.floor(hearth[1]), row = Math.round(hearth[2]);
+        const at = (x, y) => Game.Cottage.hearthWarmth({x, y});
+        const out = {inside, front: [at(left, row + 1), at(left + 1, row + 1)], two: at(left, row + 2),
+            corner: at(left + 2, row + 2), three: at(left - 1, row + 3), far: at(left, row + 9)};
+        // Drying: faster in front of a lit hearth than across the room, and no faster when it's out.
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position'), saved = {x: pos.x, y: pos.y};
+        const room = Game.Cottage.climate(), t = Game.Clock.totalMinutes();
+        const rate = (x, y, lit) => { Object.assign(pos, {x, y}); room.lit = lit; return Game.BodyHeat.wetRate(t); };
+        out.dryFront = rate(left, row + 1, true);
+        out.dryFar = rate(left, row + 9, true);
+        out.dryCold = rate(left, row + 1, false);
+        Object.assign(pos, saved);
+        Game.Controller.initGame();
+        return out;
+    })()`);
+    const W = run('Game.Campfire.FIRE_WARMTH'), show = JSON.stringify(result);
+    assert(result.inside, 'the test should be in the cottage');
+    assert(result.front.every(w => w === W[1] / 2), 'in front of the hearth, half what beside a campfire gives: ' + show);
+    assert(result.two === W[2] / 2 && result.corner === W[2] / 2 && result.three === W[3] / 2, 'farther off, half a campfire at the same steps: ' + show);
+    assert(result.far === 0, 'across the house, nothing: ' + show);
+    assert(result.dryFront < result.dryFar && result.dryFar === result.dryCold && result.dryCold < 0,
+        'a lit hearth should dry you faster up close; across the room, or cold, just the room: ' + show);
+}
+
+module.exports = {testBodyHeat, testWaders, testHearthWarmth};

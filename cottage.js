@@ -70,12 +70,19 @@ Game.Cottage = (() => {
         return result;
     }
 
+    const hearthShare = 0.5; // A hearth warms half as much as a campfire the same number of steps away.
+
+    /** Degrees (°F) the hearth adds at `pos` (whether or not it's lit: the caller asks). */
     function hearthWarmth(pos) {
         const hearth = homeRecord().hearth;
         if (!hearth || !pos) return 0;
+        // Steps from the hearth, which spans the two tiles of wall above the tiles in front of it.
         const [,x,y] = hearth;
-        const distance = Math.hypot(pos.x+0.5-(x+0.75),pos.y+0.5-(y+1));
-        return Math.max(0,1-distance/3)*12;
+        const left = Math.floor(x), row = Math.round(y);
+        const dx = Math.max(0,left-pos.x,pos.x-(left+1));
+        const d = Math.max(dx,Math.abs(pos.y-row));
+        const warmth = Game.Campfire.FIRE_WARMTH;
+        return d < warmth.length ? warmth[d]*hearthShare : 0;
     }
 
     /** Where the hearth's fire is, in tiles, while it burns; otherwise null. */

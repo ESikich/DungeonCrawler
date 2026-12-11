@@ -271,7 +271,12 @@ Game.BodyHeat = (function() {
         // In the bedroll in the forest, no wetter, and no drier either.
         if (Game.Camp.bedrollShelters()) return 0;
         const pos = playerPos();
-        if (!Game.Areas.outdoors()) return -WET.dryUnderground;
+        if (!Game.Areas.outdoors()) {
+            // Indoors, a lit hearth dries you as it warms you: like a campfire, at its share.
+            const hearth = pos && Game.Areas.where() === 'cottage' && Game.Cottage.climate(t).lit
+                ? WET.fire * Game.Cottage.hearthWarmth(pos) / Game.Campfire.FIRE_WARMTH[1] : 0;
+            return -WET.dryUnderground - hearth;
+        }
         const c = Game.Weather.conditions(Math.round(t));
         const forest = Game.Areas.where() === 'forest';
         const under = forest ? WET.under.forest : treeBeside(pos) ? WET.under.tree : 1;

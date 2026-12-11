@@ -334,6 +334,34 @@ function testNilsTheme() {
     assert(missing.length === 0, 'missing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 
+function testBattleMusic() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape, S = Game.Sound, Screens = Game.Screens;
+        S.stopMusic();
+        Screens.reset('game');
+        SS.update();
+        const before = S.music();
+        // Fishing, then a fight breaks out: the battle music comes first.
+        Screens.open('cast', {target: {x: 0, y: 0}});
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const goblin = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), pos.x + 1, pos.y);
+        Game.Battle.begin(goblin, 'player');
+        SS.update();
+        const fighting = S.music();
+        Game.Battle.end();
+        Game.ECS.destroyEntity(goblin);
+        Screens.reset('game');
+        SS.update();
+        const after = S.music();
+        S.stopMusic();
+        return {before, fighting, after};
+    })()`);
+    const battle = run('Game.Soundscape.BATTLE_MUSIC');
+    assert(result.fighting === battle, 'a battle should bring its music, even over fishing: ' + JSON.stringify(result));
+    assert(result.before !== battle && result.after !== battle, 'no battle music out of a battle: ' + JSON.stringify(result));
+    assert(fs.existsSync(path.join(rootDir, battle)), 'the battle music should be built: ' + battle);
+}
+
 function testFishingMusic() {
     const result = run(`(function() {
         const SS = Game.Soundscape, W = Game.Weather, S = Game.Sound, Screens = Game.Screens;
@@ -453,4 +481,4 @@ function testWildlifeSounds() {
     }
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testNilsTheme, testFishingMusic};
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testNilsTheme, testFishingMusic, testBattleMusic};

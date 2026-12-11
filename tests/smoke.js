@@ -83,6 +83,7 @@ const {
     testHunger,
     testFirstDungeonTinderbox,
     testBodyHeat,
+    testHearthWarmth,
     testWaders,
     testSoundSettings,
     testRainSoundscape,
@@ -93,6 +94,7 @@ const {
     testDoorSounds,
     testNilsTheme,
     testFishingMusic,
+    testBattleMusic,
     testBedrollKeepsRainOff,
     testLightningStrikes,
     testFireInBadWeather,
@@ -191,6 +193,7 @@ testAngler();
 testHunger();
 testFirstDungeonTinderbox();
 testBodyHeat();
+testHearthWarmth();
 testWaders();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
@@ -203,6 +206,7 @@ testFootsteps();
 testDoorSounds();
 testNilsTheme();
 testFishingMusic();
+testBattleMusic();
 testBedrollKeepsRainOff();
 testLightningStrikes();
 testFireInBadWeather();
