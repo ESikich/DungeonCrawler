@@ -479,10 +479,10 @@
         const handheld = Game.handheld();
         ctx.font = Game.font(24);
         ctx.fillStyle = 'lime';
-        ctx.fillText(handheld ? 'Press Start' : 'Press Enter to start', W / 2, H - 62);
+        ctx.fillText(handheld ? 'Press Start   (Select: Settings)' : 'Press Enter to start', W / 2, H - 62);
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
-        ctx.fillText(handheld ? 'A: Fish / Confirm | B: Wait / Back | Select: Settings'
+        ctx.fillText(handheld ? 'Stick: Move | Start: Menu | Select: Map | B: Wait'
             : 'WASD: Move | Esc: Menu | M: Map | O: Settings', W / 2, H - 28);
         ctx.restore();
     }

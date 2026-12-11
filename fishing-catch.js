@@ -798,6 +798,18 @@ Object.assign(Game.Fishing, (function() {
         return null;
     }
 
+    /**
+     * Whether the pole would do something where the player stands: beside
+     * water outdoors (down to the shore), or at the shore within casting range
+     * of it. (The HUD offers F/A FISH only then.)
+     */
+    Game.Fishing.canFish = function(playerEid = Game.world.playerEid) {
+        if (!Game.Fishing.pole() || !Game.Areas.outdoors()) return false;
+        if (Game.Areas.where() === 'shore') return !!Game.Fishing.startTarget();
+        const pos = Game.ECS.getComponent(playerEid, 'position');
+        return !!(pos && waterDirectionFrom(pos.x, pos.y));
+    };
+
     // Beside water, the fishing pole takes you down to the shore (see
     // Game.Areas.enterShore); at the shore, it aims a cast.
     Game.Items.registerEffect('fish', (item, playerEid) => {

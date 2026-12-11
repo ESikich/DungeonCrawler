@@ -1299,7 +1299,43 @@ function testTipUps() {
     assert(r.summerNone, 'a tip-up should get nothing in open water: ' + JSON.stringify(r));
 }
 
+// The HUD offers fishing only where the pole would work: beside water, or at the shore within reach of it.
+function testCanFish() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const F = Game.Fishing, eid = Game.world.playerEid;
+            const p = Game.ECS.getComponent(eid, 'position');
+            const g = Game.world.grid;
+            const fill = (dx0, dx1, make) => {
+                for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + dx0; x <= p.x + dx1; x++) if (Game.Util.inBounds(x, y)) g[y][x] = make();
+            };
+            fill(-3, 3, () => Game.Tile.grass());
+            const out = {};
+            out.noPole = F.canFish();
+            Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
+            Game.Items.createFromData(Game.Items.dataFor('fishingPole'), p.x, p.y);
+            Game.Items.pickupAt(p.x, p.y);
+            out.dryLand = F.canFish();
+            fill(2, 3, () => Game.Tile.water());
+            out.twoAway = F.canFish();
+            fill(1, 3, () => Game.Tile.water());
+            out.beside = F.canFish();
+            Game.Dungeons.enter();
+            out.underground = F.canFish();
+            Game.Dungeons.exit();
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.noPole === false, 'no fishing without a pole: ' + show);
+    assert(result.dryLand === false && result.twoAway === false, 'no fishing away from the water: ' + show);
+    assert(result.beside === true, 'fishing right beside the water: ' + show);
+    assert(result.underground === false, 'no fishing underground: ' + show);
+}
+
 module.exports = {
+    testCanFish,
     testFishingPoleDelivery,
     testShoreChunks,
     testWaterFeatures,

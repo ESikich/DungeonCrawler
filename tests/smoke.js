@@ -73,6 +73,7 @@ const {
     testTipUps,
     testFishing,
     testShoreTime,
+    testCanFish,
     testTackle,
     testFishingRules,
     testHandheldFishingButtons,
@@ -180,6 +181,7 @@ testFishing();
 testFishingRules();
 testHandheldFishingButtons();
 testShoreTime();
+testCanFish();
 testTackle();
 testAngler();
 testHunger();
