@@ -79,20 +79,49 @@ Game.Renderer = (function() {
         return c;
     }
 
-    function renderTileImage(tile, x, y, target) {
+    // Floor tiles share a kind. Their existing palette selects the atlas cell.
+    const floorCells = {
+        '50,50,50': 0,      // ordinary
+        '70,70,100': 1,     // special
+        '100,100,150': 2,   // secret
+        '150,150,50': 3,    // treasure
+        '100,50,50': 4,     // danger
+        '100,50,30': 5,     // scorched ground near lava
+        '120,60,30': 6,     // lava chamber
+        '150,70,20': 7,     // hot ground around the central pool
+        '50,100,150': 8,    // ice chamber
+        '100,50,150': 9     // shrine
+    };
+
+    function renderTileImage(tile, x, y, target, col, row) {
         const image = tileImages[tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
 
+        if (tile.kind === 'wall') {
+            // Choose by map position so scrolling and camera shake keep the same masonry.
+            const hash = Math.imul(col, 73856093) ^ Math.imul(row, 19349663);
+            const cell = (hash >>> 8) & 3;
+            target.drawImage(image, cell % 2 * 32, Math.floor(cell / 2) * 32, 32, 32,
+                x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
+            return true;
+        }
+        if (tile.kind === 'floor') {
+            const cell = floorCells[tile.color.join(',')];
+            if (cell === undefined) return false;
+            target.drawImage(image, cell % 5 * 32, Math.floor(cell / 5) * 32, 32, 32,
+                x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
+            return true;
+        }
         target.drawImage(image, x, y, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
         return true;
     }
 
-    function paintGroundTile(target, tile, x, y, deferCaster) {
+    function paintGroundTile(target, tile, x, y, deferCaster, col, row) {
         const size = Game.config.TILE_SIZE;
         target.fillStyle = tintedFill(tile);
         target.fillRect(x, y, size, size);
         if (deferCaster && Game.Shadows.isCaster(tile.kind)) return;
-        if (renderTileImage(tile, x, y, target)) return;
+        if (renderTileImage(tile, x, y, target, col, row)) return;
         if (tile.glyph && tile.glyph !== '.' && !tile.features) {
             renderGlyph(tile.glyph, x, y, getTileGlyphColor(tile), target);
         }
@@ -130,7 +159,7 @@ Game.Renderer = (function() {
                 const tile = grid[y][x];
                 const i = y * cols + x;
                 if (redraw || entry.cells[i] !== tile || entry.features[i] !== !!tile.features) {
-                    paintGroundTile(entry.brush, tile, x * size, y * size, true);
+                    paintGroundTile(entry.brush, tile, x * size, y * size, true, x, y);
                     entry.cells[i] = tile;
                     entry.features[i] = !!tile.features;
                 }
@@ -333,6 +362,8 @@ Game.Renderer = (function() {
             Game.TreeArt.prepare();
             loadTileImage('rock', 'assets/sprites/terrain/rock.png');
             loadTileImage('sand', 'assets/sprites/terrain/sand.png');
+            loadTileImage('floor', 'assets/sprites/terrain/dungeonFloorAtlas.png');
+            loadTileImage('wall', 'assets/sprites/terrain/dungeonWallAtlas.png');
             loadTileImage('dungeonEntrance', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('downStairs', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('dungeonExit', 'assets/sprites/terrain/dungeonExit.png');
@@ -740,7 +771,7 @@ Game.Renderer = (function() {
             const isSeen = isOutdoors || vision.seen.has(`${x},${y}`);
 
             if (isVisible) {
-                paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage);
+                paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage, x, y);
             } else if (isSeen) {
                 // Memory (dimmed)
                 const dimColor = tile.color.map(c => Math.floor(c / 4));
