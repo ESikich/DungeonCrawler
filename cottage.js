@@ -2,7 +2,8 @@ Game.Cottage = (() => {
     const key = 'house:start';
 
     const retention = 0.5 ** (1/120); // Half the indoor/outdoor difference disappears in two hours.
-    const hearthRise = 0.5; // Fahrenheit degrees per game minute of burning, before heat loss.
+    const hearthRise = 0.16; // Heat added by a lit hearth, in °F per game minute.
+    const burnMinutes = 60;
 
     const maxSolarGain = 8; // Fahrenheit degrees added to the equilibrium temperature under a high, clear sun.
 
@@ -20,6 +21,12 @@ Game.Cottage = (() => {
         return Game.Places.get(key) || Game.Places.add(key,{layout:generateCottage(Game.world.overworldSeed,{requireFireplace:true})});
     }
 
+    function initialClimate(minute, hearth) {
+        const temp = Game.Weather.conditions(minute).temp;
+        const lit = !!hearth && Math.round(temp) < 60;
+        return {at:minute,temp,lit,burnUntil:lit ? minute+burnMinutes : 0};
+    }
+
     function climate(t = Game.Clock.totalMinutes()) {
         const home = homeRecord();
         const now = Game.Clock.totalMinutes();
@@ -29,8 +36,7 @@ Game.Cottage = (() => {
         }
         if (!home.climate || now < home.climate.at) {
             home.previousClimate = null;
-            const temp = Game.Weather.conditions(minute).temp;
-            home.climate = {at:minute,temp,lit:!!home.hearth && temp<60};
+            home.climate = initialClimate(minute,home.hearth);
         }
         const current = home.climate;
         if (minute === current.at) return current;
@@ -40,20 +46,23 @@ Game.Cottage = (() => {
         if (past) {
             start = home.previousClimate;
             if (!start || minute < start.at) {
-                const temp = Game.Weather.conditions(minute).temp;
-                return {at:minute,temp,lit:!!home.hearth && temp<60};
+                return initialClimate(minute,home.hearth);
             }
         }
         let {temp,lit} = start;
-        const manualUntil = start.manualUntil ?? 0;
+        let burnUntil = start.burnUntil ?? (lit ? start.at+burnMinutes : 0);
         let target;
         for (let m = start.at; m < minute; m++) {
             if (m === start.at || m % 5 === 0) target = sunlitTarget(m - m % 5);
             temp = target + (temp - target)*retention + (lit ? hearthRise : 0);
-            if (home.hearth && temp < 60) lit = true;
-            if (temp >= 67 && m+1 >= manualUntil) lit = false;
+            // The thermostat uses the same whole degrees as the indoor thermometer.
+            const displayed = Math.round(temp);
+            const at = m+1;
+            if (lit && at < burnUntil) continue;
+            lit = !!home.hearth && displayed < (lit ? 67 : 60);
+            burnUntil = lit ? at+burnMinutes : 0;
         }
-        const result = {at:minute,temp,lit,manualUntil};
+        const result = {at:minute,temp,lit,burnUntil};
         if (!past) {
             home.previousClimate = current;
             home.climate = result;
@@ -104,7 +113,7 @@ Game.Cottage = (() => {
             return false;
         }
         room.lit = true;
-        room.manualUntil = room.at + 30; // Give the player time to cook even in a warm room.
+        room.burnUntil = room.at + burnMinutes;
         Game.MessageSystem.add('You strike the tinderbox and light the hearth.');
         return true;
     }

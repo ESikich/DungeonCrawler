@@ -149,7 +149,7 @@ Game.Soundscape = (function() {
     const NIGHT_RAIN = 0.3;         // rain intensity that hushes them (and the cicadas)
     const CICADAS = {name: 'cicadas', url: 'assets/sound/ambience/cicadas.ogg', gain: 0.5};
     const CICADA_TEMP = [72, 82];   // °F: silent below the first, full above the second
-    const BIRDS = {name: 'birds', url: 'assets/sound/ambience/birds.ogg', gain: 0.26};
+    const BIRDS = {name: 'birds', url: 'assets/sound/ambience/birds.ogg', gain: 0.26, cottageGain: 0.32};
     const BIRD_SPRING = [59, 99];   // day of the year (0: Jan 1): arriving from Mar 1, all back by Apr 10
     const BIRD_FALL = [287, 333];   // ...leaving from Oct 15, all gone by Nov 30
 
@@ -243,7 +243,7 @@ Game.Soundscape = (function() {
             return {
                 night: sun('night') * above(NIGHT_TEMP) * dry * NIGHT.gain,
                 cicadas: sun('cicadas') * above(CICADA_TEMP) * dry * CICADAS.gain,
-                birds: sun('birds') * birdSeason * dry * BIRDS.gain
+                birds: sun('birds') * birdSeason * dry * (Game.Areas.outdoors() ? BIRDS.gain : BIRDS.cottageGain)
             };
         },
 
