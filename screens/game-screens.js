@@ -430,7 +430,8 @@
 
     // --- Game over ---
 
-    Game.Events.on('player.death', () => Screens.open('gameOver'));
+    // (Beaten in a battle, the battle screen shows it first, then opens game over.)
+    Game.Events.on('player.death', () => { if (!Screens.has('battle')) Screens.open('gameOver'); });
 
     Screens.define('gameOver', {
         showsBelow: true,

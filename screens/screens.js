@@ -87,9 +87,9 @@ Game.Screens = (function() {
             return stack.map(s => s.name);
         },
 
-        /** In a game and not held up by the menu or game over. */
+        /** In a game and not held up by the menu, a battle or game over. */
         inPlay() {
-            return this.has('game') && !this.has('menu') && !this.has('gameOver');
+            return this.has('game') && !this.has('menu') && !this.has('battle') && !this.has('gameOver');
         },
 
         /** Open `name` on top. Returns the screen, or null if it refused. */

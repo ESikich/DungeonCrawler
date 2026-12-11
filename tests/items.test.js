@@ -20,12 +20,18 @@ function testCombatDamageEvent() {
             Game.ECS.addComponent(targetId, 'descriptor', {name: 'Training Dummy', glyph: 'd', color: 'gray'});
             Game.ECS.addComponent(targetId, 'blocker', {passable: false});
 
-            Game.Combat.attack(Game.world.playerEid, targetId);
+            // (A blow can miss: one that can't.)
+            const stats = Game.ECS.getComponent(Game.world.playerEid, 'stats');
+            const accuracy = stats.accuracy;
+            stats.accuracy = 999;
+            const struck = Game.Combat.strike(Game.world.playerEid, targetId);
+            stats.accuracy = accuracy;
             unsubscribe();
 
             return {
                 damageEvents,
                 lastAmount,
+                struck,
                 remainingHp: Game.ECS.getComponent(targetId, 'health').hp
             };
         })();
@@ -34,6 +40,8 @@ function testCombatDamageEvent() {
     assert(result.damageEvents === 1, 'combat attacks should emit one combat.damage event');
     assert(result.lastAmount > 0, 'combat.damage should include a positive damage amount');
     assert(result.remainingHp < 999, 'combat attack should still apply damage');
+    assert(!result.struck.missed && result.struck.amount === result.lastAmount && !result.struck.killed,
+        'strike should say what it did: ' + JSON.stringify(result.struck));
 }
 
 function testItemCreation() {

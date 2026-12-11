@@ -1,12 +1,12 @@
 /** =========================
- *  Combat: a blow struck, a kill and its XP, the monsters next to the
- *  player striking, and the player levelling up.
+ *  Combat: a blow struck (hit or miss), a kill and its XP, and the player
+ *  levelling up. Fights themselves are battles: see Game.Battle.
  *  ========================= */
 
 Game.Combat = (function() {
     'use strict';
 
-    const {randInt, inBounds} = Game.Util;
+    const {randInt, clamp} = Game.Util;
     const {add: addMessage} = Game.MessageSystem;
 
     /**
@@ -57,64 +57,82 @@ Game.Combat = (function() {
         }
     }
 
+    /**
+     * The chance (0 to 1) that a blow from `attackerId` lands on `targetId`:
+     * 85%, and 3% more or less for each point of the attacker's accuracy
+     * over or under the target's evasion, kept between 50% and 98%.
+     */
+    function hitChance(attackerId, targetId) {
+        const acc = Game.Effects.stat(attackerId, 'accuracy');
+        const eva = Game.Effects.stat(targetId, 'evasion');
+        return clamp(0.85 + 0.03 * (acc - eva), 0.5, 0.98);
+    }
+
     return {
         gainXP,
+        hitChance,
 
-        /** `attackerId` strikes `targetId`: damage, the run's tallies, and a death or kill. */
-        attack(attackerId, targetId) {
-            const as = Game.ECS.getComponent(attackerId, 'stats');
+        /**
+         * `attackerId` strikes `targetId` (in a battle, see Game.Battle): it
+         * may miss; a hit does 3 to 8 plus a third of the attacker's
+         * strength, half again on a critical (1 in 10), halved if the target
+         * is `guarding`, less what the target's effects take off. Counts the
+         * run's tallies, and ends in the player's death or a kill (loot and
+         * XP). Says nothing: the caller tells it. Returns {missed, warded,
+         * amount, critical, killed}.
+         */
+        strike(attackerId, targetId, {guarding = false} = {}) {
+            const result = {missed: false, warded: false, amount: 0, critical: false, killed: false};
             const th = Game.ECS.getComponent(targetId, 'health');
-            const td = Game.ECS.getComponent(targetId, 'descriptor');
-            const ad = Game.ECS.getComponent(attackerId, 'descriptor');
             const tpos = Game.ECS.getComponent(targetId, 'position');
-            if (!as || !th || !tpos) return;
+            if (!Game.ECS.getComponent(attackerId, 'stats') || !th || !tpos) return result;
+            const playerEid = Game.world.playerEid;
+
+            if (attackerId === playerEid) Game.stats.timesAttacked++;
+            if (Math.random() >= hitChance(attackerId, targetId)) {
+                result.missed = true;
+                return result;
+            }
 
             const dmg = randInt(3, 8) + Math.floor(Game.Effects.stat(attackerId, 'strength') / 3);
-            const isCritical = Math.random() < 0.1;
-            const finalDamage = Game.Effects.takeHit(targetId, isCritical ? Math.floor(dmg * 1.5) : dmg);
-            if (finalDamage === null) return;
-
-            th.hp -= finalDamage;
+            result.critical = Math.random() < 0.1;
+            let amount = Game.Effects.takeHit(targetId, result.critical ? Math.floor(dmg * 1.5) : dmg);
+            if (amount === null) {
+                result.warded = true;
+                return result;
+            }
+            if (guarding) amount = Math.max(1, Math.floor(amount / 2));
+            result.amount = amount;
+            th.hp -= amount;
 
             Game.Events.emit('combat.damage', {
                 attackerId,
                 targetId,
                 position: {x: tpos.x, y: tpos.y},
-                amount: finalDamage,
-                isCritical
+                amount,
+                isCritical: result.critical
             });
 
-            // Track stats
-            if (attackerId === Game.world.playerEid) {
-                Game.Turn.noteAttack();
-                Game.stats.totalDamageDealt += finalDamage;
-                Game.stats.timesAttacked++;
-            } else if (targetId === Game.world.playerEid) {
-                Game.stats.totalDamageTaken += finalDamage;
-            }
-
-            const targetName = td ? td.name : 'enemy';
-            const attackerName = ad ? ad.name : 'attacker';
-            const critText = isCritical ? ' CRITICAL!' : '';
-            addMessage(`Dealt ${finalDamage} damage to ${targetName}!${critText}`);
+            if (attackerId === playerEid) Game.stats.totalDamageDealt += amount;
+            else if (targetId === playerEid) Game.stats.totalDamageTaken += amount;
 
             if (th.hp <= 0) {
-                addMessage(targetName + ' defeated!');
-
-                if (targetId === Game.world.playerEid) {
+                result.killed = true;
+                if (targetId === playerEid) {
+                    const ad = Game.ECS.getComponent(attackerId, 'descriptor');
                     Game.stats.deathCause = 'Combat';
-                    Game.stats.killedBy = attackerName;
+                    Game.stats.killedBy = ad ? ad.name : 'attacker';
                     Game.stats.endTime = Date.now();
-                    addMessage('You have died! Press R to restart.');
                     Game.Events.emit('player.death', {
                         attackerId,
-                        attackerName,
+                        attackerName: Game.stats.killedBy,
                         targetId
                     });
                 } else {
                     this.kill(targetId, attackerId);
                 }
             }
+            return result;
         },
 
         /** `victimId` is killed by `killerId`: it drops its loot, and the player gets its XP. */
@@ -142,32 +160,6 @@ Game.Combat = (function() {
                 gainXP(xv.xp);
             }
             Game.ECS.destroyEntity(victimId);
-        },
-
-        /** Each live monster next to the player (and awake, or seeing them) strikes. */
-        enemyAttacks() {
-            const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            if (!ppos) return;
-            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-            for (let i = 0; i < dirs.length; i++) {
-                const nx = ppos.x + dirs[i][0];
-                const ny = ppos.y + dirs[i][1];
-                if (!inBounds(nx, ny)) continue;
-
-                const ents = Game.ECS.getEntitiesAt(nx, ny);
-                for (let j = 0; j < ents.length; j++) {
-                    const eid = ents[j];
-                    if (eid === Game.world.playerEid) continue;
-
-                    const hp = Game.ECS.getComponent(eid, 'health');
-                    if (!hp || hp.hp <= 0) continue;
-
-                    const ai = Game.ECS.getComponent(eid, 'ai');
-                    if (ai && !(ai.active || Game.Vision.canSeePlayer(eid))) continue;
-
-                    this.attack(eid, Game.world.playerEid);
-                }
-            }
         }
     };
 })();

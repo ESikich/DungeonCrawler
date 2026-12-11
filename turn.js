@@ -1,7 +1,8 @@
 /** =========================
- *  Turn: moving (or attacking by walking into something), and one player
- *  action and what follows it: the monsters' turn (Game.Monsters), their
- *  blows (Game.Combat), vision (Game.Vision), effects and the clock.
+ *  Turn: moving (or starting a battle by walking into a monster), and one
+ *  player action and what follows it: the monsters' turn (Game.Monsters),
+ *  a battle if one reaches the player (Game.Battle), vision (Game.Vision),
+ *  effects and the clock.
  *  ========================= */
 
 Game.Turn = (function() {
@@ -23,8 +24,8 @@ Game.Turn = (function() {
     let moves = [];
 
     /**
-     * Move `eid` to (toX, toY) now: off the edge of an outdoor screen, an
-     * attack on whatever blocks the way, or a step (the player picks up
+     * Move `eid` to (toX, toY) now: off the edge of an outdoor screen, a
+     * battle if the player and a monster walk into each other, or a step (the player picks up
      * what's there and arrives: stairs, a dungeon entrance...).
      */
     function move(eid, toX, toY) {
@@ -67,11 +68,14 @@ Game.Turn = (function() {
                 if (isPlayer) addMessage("That's hot! Better not walk into the fire.");
                 return;
             }
+            // The player and a monster walking into each other fight it out
+            // (Game.Battle); monsters only bump into each other.
             const blocker = Game.ECS.getComponent(tid, 'blocker');
             if (blocker && !blocker.passable) {
                 const th = Game.ECS.getComponent(tid, 'health');
                 if (th && th.hp > 0) {
-                    Game.Combat.attack(eid, tid);
+                    if (isPlayer) Game.Battle.begin(tid, 'player');
+                    else if (tid === Game.world.playerEid) Game.Battle.begin(eid, 'foes');
                     return;
                 }
             }
@@ -84,6 +88,30 @@ Game.Turn = (function() {
             Game.Items.pickupAt(toX, toY);
             Game.Areas.arriveAt(toX, toY, fromX, fromY);
         }
+    }
+
+    /**
+     * Time passes after one player action, `activity` ('walk', 'rest' or
+     * 'fight'): effects count down, and the clock, body heat, tiredness,
+     * hunger and the weather move on.
+     */
+    function passTime(activity) {
+        const playerEid = Game.world.playerEid;
+        Game.Effects.tick(playerEid);
+        Game.state.turnCount++;
+        // A tired player is slower: their steps take longer. So is one in waders.
+        Game.Clock.advance(Game.Clock.minutesPerTurn() * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity));
+        Game.BodyHeat.afterTime(activity);
+        Game.Tiredness.afterTime(activity, playerEid);
+        Game.Hunger.afterTime(activity);
+        Game.Weather.afterTurn();
+    }
+
+    // The time since the last turn was spent resting.
+    function restedSince() {
+        Game.BodyHeat.update('rest');
+        Game.Tiredness.update('rest');
+        Game.Hunger.update('rest');
     }
 
     /** Carry out the queued moves, in the order they were asked for. */
@@ -128,13 +156,16 @@ Game.Turn = (function() {
             const playerEid = Game.world.playerEid;
             const pos = Game.ECS.getComponent(playerEid, 'position');
             const from = pos ? pos.x + ',' + pos.y : null;
-            // The time since the last turn was spent resting; an exhausted
-            // player may nod off and lose this action.
-            Game.BodyHeat.update('rest');
-            Game.Tiredness.update('rest');
-            Game.Hunger.update('rest');
+            // An exhausted player may nod off and lose this action.
+            restedSince();
             if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn())) moves = moves.filter(m => m.eid !== playerEid);
             processMoves();
+            // Walking into a monster starts a battle: its rounds are the turns from here.
+            if (Game.Battle.current()) {
+                speedActions = 0;
+                moves = [];
+                return false;
+            }
             const moved = !!pos && pos.x + ',' + pos.y !== from;
             const activity = playerAttacked ? 'fight' : (moved ? 'walk' : 'rest');
 
@@ -149,20 +180,19 @@ Game.Turn = (function() {
             processMoves();
             Game.Vision.updateAll();
 
-            if (!playerAttacked && !changedArea) {
-                Game.Combat.enemyAttacks();
-            }
+            // Awake monsters next to the player start a battle (one that
+            // walked into them already has).
+            if (!playerAttacked && !changedArea) Game.Battle.engageAdjacent();
 
-            Game.Effects.tick(Game.world.playerEid);
             changedArea = false;
-            Game.state.turnCount++;
-            // A tired player is slower: their steps take longer. So is one in waders.
-            Game.Clock.advance(Game.Clock.minutesPerTurn() * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity));
-            Game.BodyHeat.afterTime(activity);
-            Game.Tiredness.afterTime(activity, playerEid);
-            Game.Hunger.afterTime(activity);
-            Game.Weather.afterTurn();
+            passTime(activity);
             return false;
+        },
+
+        /** A round of a battle (Game.Battle) passes: a turn of fighting. */
+        battleRound() {
+            restedSince();
+            passTime('fight');
         }
     };
 })();

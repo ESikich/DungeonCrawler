@@ -48,6 +48,11 @@ const {
     testForestChunks,
     testOverworldWaterAndBridgeShapes,
     testCombatDamageEvent,
+    testBumpingStartsABattleAndWinningIt,
+    testMonstersStartBattlesAndStrikeFirst,
+    testGuardRunAndSpeed,
+    testItemsInBattle,
+    testLosingABattle,
     testItemCreation,
     testItemTaxonomy,
     testItemSpritesExist,
@@ -89,6 +94,7 @@ const {
     require('./world.test'),
     require('./sky.test'),
     require('./items.test'),
+    require('./battle.test'),
     require('./fishing.test'),
     require('./tiredness.test'),
     require('./angler.test'),
@@ -145,6 +151,11 @@ testForestChunks();
 testScreenSeams();
 testFallFoliage();
 testCombatDamageEvent();
+testBumpingStartsABattleAndWinningIt();
+testMonstersStartBattlesAndStrikeFirst();
+testGuardRunAndSpeed();
+testItemsInBattle();
+testLosingABattle();
 testItemCreation();
 testItemTaxonomy();
 testItemSpritesExist();

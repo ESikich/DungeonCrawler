@@ -1,0 +1,424 @@
+/** =========================
+ *  Battle: a fight between the player and the monsters beside them, round
+ *  by round, on its own screen (screens/battle-screen.js).
+ *
+ *  A battle starts when the player walks into a monster (the player has
+ *  the first move) or an awake monster reaches the player (the monsters
+ *  strike first): begin(), from Game.Turn. Every other awake monster
+ *  beside the player joins in, up to MAX_FOES. The world waits meanwhile.
+ *
+ *  Each round the player picks one action, act():
+ *    fight   strike one foe (Game.Combat.strike: it can miss)
+ *    item    use something from the pack (potions, elixirs, scrolls, bombs, food)
+ *    guard   brace: the foes' blows do half this round
+ *    run     try to get away: likelier the quicker the player is than the
+ *            quickest foe, and likelier each time it's tried
+ *  then each foe still standing strikes, and a turn's time passes
+ *  (Game.Turn.battleRound: effects, the clock, tiredness, hunger). With a
+ *  speed boost the player acts twice before the foes do, as on the map.
+ *
+ *  What happens comes back as beats, for the screen to play one at a time:
+ *    {text, kind, actor, target, amount, critical, item, hp}
+ *  kind: 'strike', 'miss', 'warded', 'heal', 'die', 'item', 'guard', 'flee',
+ *  'fall' (the player beaten) or 'info'; actor and target: 'hero' or a foe's
+ *  index; hp: everyone's health once the beat has happened,
+ *  {hero, foes: [...]}, so the screen's bars follow the story.
+ *
+ *  The battle is over (battle.over) once it's 'won', 'fled' (ran),
+ *  'escaped' (an item carried the player or the foes apart) or 'lost'. The
+ *  screen then calls end(). The rules emit 'battle.started' and leave the
+ *  screen to the screens.
+ *  ========================= */
+
+Game.Battle = (function() {
+    'use strict';
+
+    const {clamp} = Game.Util;
+
+    const MAX_FOES = 3;
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+    // What a battle can use from the pack: by the item's effect.
+    const USABLE = new Set(['heal', 'tempBoost', 'utility', 'permanentBoost', 'bomb', 'food', 'eat', 'coffee']);
+
+    // The battle under way, or null.
+    let battle = null;
+
+    const health = eid => Game.ECS.getComponent(eid, 'health');
+    const hpOf = eid => { const h = health(eid); return h ? Math.max(0, h.hp) : 0; };
+    const alive = () => battle.foes.filter(f => f.alive);
+    // 'a goblin', 'an orc'; a counted thing ('3 Gold') takes none.
+    const article = name => (/^\d/.test(name) ? '' : /^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
+    const the = name => 'the ' + name;
+    const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+    /** Names joined as English: 'a, b and c'. */
+    function listed(names) {
+        return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    }
+
+    // Whether monster `eid` is up for a fight: alive, not hushed by a
+    // scroll (or still catching its breath after the player ran), and awake.
+    function ready(eid) {
+        if (hpOf(eid) <= 0) return false;
+        const ai = Game.ECS.getComponent(eid, 'ai');
+        if (!ai) return false;
+        if (ai.silenced > 0) return false;
+        return !!(ai.active || Game.Vision.canSeePlayer(eid));
+    }
+
+    // The monsters (with health) on the four squares beside the player.
+    function beside() {
+        const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        if (!ppos) return [];
+        const out = [];
+        for (const [dx, dy] of DIRS) {
+            for (const eid of Game.ECS.getEntitiesAt(ppos.x + dx, ppos.y + dy)) {
+                if (eid !== Game.world.playerEid && Game.ECS.getComponent(eid, 'ai') && hpOf(eid) > 0) out.push(eid);
+            }
+        }
+        return out;
+    }
+
+    function isBeside(eid) {
+        return beside().indexOf(eid) !== -1;
+    }
+
+    function join(eid) {
+        if (!battle || battle.foes.length >= MAX_FOES || battle.foes.some(f => f.eid === eid)) return;
+        const desc = Game.ECS.getComponent(eid, 'descriptor') || {};
+        const h = health(eid);
+        const ai = Game.ECS.getComponent(eid, 'ai');
+        if (ai) ai.active = true;
+        battle.foes.push({
+            eid,
+            name: desc.name || 'Monster',
+            sprite: desc.sprite || null,
+            glyph: desc.glyph || '?',
+            color: desc.color || 'white',
+            maxHp: h ? h.maxHp : 1,
+            hp: hpOf(eid),
+            alive: true
+        });
+    }
+
+    // Everyone's health now, for a beat.
+    function snapshot() {
+        for (const f of battle.foes) if (f.alive) f.hp = hpOf(f.eid);
+        return {hero: hpOf(Game.world.playerEid), foes: battle.foes.map(f => f.hp)};
+    }
+
+    function beat(beats, fields) {
+        beats.push(Object.assign({kind: 'info'}, fields, {hp: snapshot()}));
+    }
+
+    /**
+     * Run `fn`, keeping the messages it adds (Game.MessageSystem) out of the
+     * play area's log: they're told in the battle instead. Returns
+     * {result, lines}.
+     */
+    function heard(fn) {
+        const before = new Set(Game.world.messages);
+        const result = fn();
+        const lines = Game.world.messages.filter(m => !before.has(m)).map(m => m.text);
+        Game.world.messages = Game.world.messages.filter(m => before.has(m));
+        return {result, lines};
+    }
+
+    // Tell the lines `heard` kept, each a beat.
+    function tell(beats, lines) {
+        for (const text of lines) beat(beats, {text});
+    }
+
+    // The names of the items on `pos` that weren't in `before` (a set of
+    // entities): what a foe dropped there as it fell.
+    function dropped(pos, before) {
+        if (!pos) return [];
+        return Game.ECS.getEntitiesAt(pos.x, pos.y)
+            .filter(eid => !before.has(eid))
+            .map(eid => Game.ECS.getComponent(eid, 'item'))
+            .filter(Boolean)
+            .map(item => item.name);
+    }
+
+    // A foe that fell (to a blow or a bomb): it's down, what it dropped,
+    // and the XP the kill gave (`lines`, from Game.Combat.gainXP).
+    function fell(beats, i, lines, loot) {
+        const f = battle.foes[i];
+        f.alive = false;
+        f.hp = 0;
+        beat(beats, {kind: 'die', target: i, text: capital(the(f.name)) + ' is defeated!'});
+        if (loot.length) beat(beats, {text: capital(the(f.name)) + ' dropped ' + listed(loot.map(article)) + '.'});
+        tell(beats, lines);
+    }
+
+    // The player strikes foe `i`.
+    function playerStrikes(beats, i) {
+        const f = battle.foes[i];
+        const pos = Object.assign({}, Game.ECS.getComponent(f.eid, 'position'));
+        const before = new Set(Game.ECS.getEntitiesAt(pos.x, pos.y));
+        const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid));
+        const name = the(f.name);
+        if (r.missed) {
+            beat(beats, {kind: 'miss', actor: 'hero', target: i, text: 'You swing at ' + name + '... and miss!'});
+            return;
+        }
+        beat(beats, {
+            kind: 'strike', actor: 'hero', target: i, amount: r.amount, critical: r.critical,
+            text: (r.critical ? 'A critical hit! ' : '') + 'You hit ' + name + ' for ' + r.amount + '.'
+        });
+        if (r.killed) fell(beats, i, lines, dropped(pos, before));
+    }
+
+    // Each foe still standing strikes the player (one hushed by a scroll
+    // loses its turn). Ends the battle if the player falls.
+    function foesTurn(beats) {
+        const playerEid = Game.world.playerEid;
+        battle.foes.forEach((f, i) => {
+            if (!f.alive || battle.over) return;
+            const ai = Game.ECS.getComponent(f.eid, 'ai');
+            if (ai && ai.silenced > 0) {
+                ai.silenced--;
+                beat(beats, {text: capital(the(f.name)) + ' stands dazed in the hush.'});
+                return;
+            }
+            const name = capital(the(f.name));
+            const r = Game.Combat.strike(f.eid, playerEid, {guarding: battle.guarding});
+            if (r.missed) {
+                beat(beats, {kind: 'miss', actor: i, target: 'hero', text: name + ' attacks... you dodge!'});
+            } else if (r.warded) {
+                beat(beats, {kind: 'warded', actor: i, target: 'hero', text: name + ' attacks, but the ward turns it aside.'});
+            } else {
+                beat(beats, {
+                    kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical,
+                    text: (r.critical ? 'A savage blow! ' : '') + name + ' hits you for ' + r.amount + '.'
+                });
+            }
+            if (r.killed) {
+                battle.over = 'lost';
+                beat(beats, {kind: 'fall', target: 'hero', text: 'You collapse...'});
+            }
+        });
+    }
+
+    // The round is over: a turn's time passes (its messages told: an
+    // effect wearing off, a potion's regeneration).
+    function endRound(beats) {
+        battle.guarding = false;
+        battle.actions = 0;
+        battle.round++;
+        const hpBefore = hpOf(Game.world.playerEid);
+        const {lines} = heard(() => Game.Turn.battleRound());
+        const healed = hpOf(Game.world.playerEid) - hpBefore;
+        tell(beats, lines);
+        if (healed > 0) beat(beats, {kind: 'heal', target: 'hero', amount: healed, text: 'You regain ' + healed + ' HP.'});
+    }
+
+    // Foes no longer beside the player (a scroll blinked them away, a ward
+    // pushed the foes back) are out of the battle.
+    function dropFoesApart(beats) {
+        let gone = 0;
+        battle.foes.forEach(f => {
+            if (!f.alive || isBeside(f.eid)) return;
+            f.alive = false;
+            f.gone = true;
+            gone++;
+        });
+        if (!gone) return;
+        if (!alive().length) {
+            battle.over = 'escaped';
+            beat(beats, {kind: 'flee', actor: 'hero', text: 'You are out of reach. The fight is over.'});
+        } else {
+            beat(beats, {text: gone === 1 ? 'One foe is out of reach.' : gone + ' foes are out of reach.'});
+        }
+    }
+
+    function useItem(beats, index) {
+        const playerEid = Game.world.playerEid;
+        const inv = Game.ECS.getComponent(playerEid, 'inventory');
+        const item = inv && inv.items[index];
+        if (!item) return false;
+        const hpBefore = hpOf(playerEid);
+        const foesBefore = battle.foes.map(f => (f.alive ? hpOf(f.eid) : 0));
+        const positions = battle.foes.map(f => Object.assign({}, Game.ECS.getComponent(f.eid, 'position')));
+        const itemsBefore = new Set(Game.ECS.getEntitiesWith(['item']));   // (to tell what the fallen dropped)
+        const {result: used, lines} = heard(() => Game.Items.useInventoryItem(index));
+        if (!used) {
+            // Couldn't be used (too full to eat...): say why, and the turn isn't spent.
+            tell(beats, lines.length ? lines : ["That won't help here."]);
+            return false;
+        }
+        beat(beats, {kind: 'item', actor: 'hero', item, text: 'You use ' + article(item.name) + '.'});
+        // The XP for any foe it killed is told once they've fallen.
+        const xpLines = lines.filter(t => /\bXP\b|level/.test(t));
+        const said = lines.filter(t => xpLines.indexOf(t) === -1);
+        const healed = hpOf(playerEid) - hpBefore;
+        if (healed > 0) beat(beats, {kind: 'heal', target: 'hero', amount: healed, text: said.shift() || 'You regain ' + healed + ' HP.'});
+        // What it did to the foes (a bomb): each hit, told here in place of
+        // the item's own lines, then who fell.
+        const hits = [];
+        battle.foes.forEach((f, i) => {
+            if (f.alive && hpOf(f.eid) < foesBefore[i]) hits.push(i);
+        });
+        if (!hits.length) tell(beats, said);
+        const fallen = [];
+        for (const i of hits) {
+            const f = battle.foes[i];
+            const lost = foesBefore[i] - hpOf(f.eid);
+            beat(beats, {kind: 'strike', actor: 'item', target: i, amount: lost,
+                text: capital(the(f.name)) + ' takes ' + lost + ' damage!'});
+            if (hpOf(f.eid) <= 0) fallen.push(i);
+        }
+        fallen.forEach((i, k) => fell(beats, i, k === fallen.length - 1 ? xpLines : [], dropped(positions[i], itemsBefore)));
+        if (!fallen.length) tell(beats, xpLines);
+        dropFoesApart(beats);
+        return true;
+    }
+
+    function tryToRun(beats) {
+        const playerEid = Game.world.playerEid;
+        const quickest = Math.max(...alive().map(f => Game.Effects.stat(f.eid, 'agility')));
+        const chance = clamp(0.5 + 0.05 * (Game.Effects.stat(playerEid, 'agility') - quickest) + 0.15 * battle.runs, 0.25, 0.95);
+        battle.runs++;
+        if (Math.random() < chance) {
+            // The foes take a couple of turns to give chase (see Game.Monsters).
+            for (const f of alive()) {
+                const ai = Game.ECS.getComponent(f.eid, 'ai');
+                if (ai) ai.silenced = Math.max(ai.silenced || 0, 2);
+            }
+            battle.over = 'fled';
+            beat(beats, {kind: 'flee', actor: 'hero', text: 'You got away safely!'});
+            return true;
+        }
+        beat(beats, {text: "You try to run, but can't get away!"});
+        return false;
+    }
+
+    return {
+        MAX_FOES,
+
+        /** The battle under way ({foes, over, round, guarding, ...}), or null. */
+        current() {
+            return battle;
+        },
+
+        /**
+         * A battle with monster `eid` starts (or it joins the one starting
+         * this turn): `initiative` 'player' if the player walked into it,
+         * 'foes' if it came at the player. The other awake monsters beside
+         * the player join in.
+         */
+        begin(eid, initiative) {
+            if (battle) {
+                join(eid);
+                return;
+            }
+            if (hpOf(Game.world.playerEid) <= 0) return;
+            battle = {foes: [], initiative, round: 0, actions: 0, runs: 0, guarding: false, over: null, opened: false};
+            join(eid);
+            for (const other of beside()) if (ready(other)) join(other);
+            Game.Events.emit('battle.started', {initiative, foes: battle.foes.map(f => f.eid)});
+        },
+
+        /** Awake monsters beside the player at the end of a turn start a battle (they strike first). */
+        engageAdjacent() {
+            const first = beside().find(ready);
+            if (first !== undefined) this.begin(first, 'foes');
+        },
+
+        /** The first beats: who's here, and the foes' first blows if they came at the player. */
+        opening() {
+            if (!battle || battle.opened) return [];
+            battle.opened = true;
+            const beats = [];
+            const names = listed(battle.foes.map(f => article(f.name)));
+            if (battle.initiative === 'foes') {
+                beat(beats, {text: capital(names) + (battle.foes.length > 1 ? ' attack!' : ' attacks!')});
+                foesTurn(beats);
+            } else {
+                beat(beats, {text: 'You face ' + names + '!'});
+            }
+            return beats;
+        },
+
+        /** What the player can use here: [{index, item}], index into the pack. */
+        usableItems() {
+            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            if (!inv) return [];
+            const out = [];
+            inv.items.forEach((item, index) => {
+                if (!item.worn && !item.fishingGear && USABLE.has(item.effect)) out.push({index, item});
+            });
+            return out;
+        },
+
+        /**
+         * The player acts: {type: 'fight', target} (a foe's index), {type:
+         * 'item', index} (into the pack), {type: 'guard'} or {type: 'run'}.
+         * Then, unless it's over or the player gets another action, the foes
+         * act and the round ends. Returns the beats; beats.spent is false if
+         * the action couldn't be taken (the item couldn't be used), and the
+         * player chooses again.
+         */
+        act(action) {
+            const beats = [];
+            beats.spent = false;
+            if (!battle || battle.over) return beats;
+            const playerEid = Game.world.playerEid;
+
+            switch (action.type) {
+                case 'fight': {
+                    let i = action.target | 0;
+                    if (!battle.foes[i] || !battle.foes[i].alive) i = battle.foes.indexOf(alive()[0]);
+                    if (i < 0) return beats;
+                    playerStrikes(beats, i);
+                    break;
+                }
+                case 'item':
+                    if (!useItem(beats, action.index)) return beats;
+                    break;
+                case 'guard':
+                    battle.guarding = true;
+                    beat(beats, {kind: 'guard', actor: 'hero', text: 'You raise your guard.'});
+                    break;
+                case 'run':
+                    tryToRun(beats);
+                    break;
+                default:
+                    return beats;
+            }
+            beats.spent = true;
+
+            if (!battle.over && !alive().length) battle.over = 'won';
+            if (battle.over === 'won') {
+                endRound(beats);
+                beat(beats, {text: 'Victory!'});
+                return beats;
+            }
+            if (battle.over) {
+                if (battle.over !== 'lost') endRound(beats);
+                return beats;
+            }
+
+            // A speed boost: a second action before the foes move.
+            if (Game.Effects.has(playerEid, 'speed') && battle.actions === 0) {
+                battle.actions = 1;
+                beat(beats, {text: "You're quick! You act again."});
+                return beats;
+            }
+            foesTurn(beats);
+            if (battle.over !== 'lost') endRound(beats);
+            return beats;
+        },
+
+        /** The battle is done with (the screen has shown how it ended). */
+        end() {
+            battle = null;
+        },
+
+        /** A new game: no battle. */
+        reset() {
+            battle = null;
+        }
+    };
+})();

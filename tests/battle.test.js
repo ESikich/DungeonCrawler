@@ -1,0 +1,238 @@
+// Battles (Game.Battle and the battle screen): how they start, the four
+// commands, winning, running, losing.
+const {run, assert} = require('./harness');
+
+// A fresh game with the player on open ground and a goblin on the square to
+// their right (no other monster about), and helpers to drive the screen.
+const ARENA = `
+    Game.Controller.initGame();
+    var S = Game.Screens, B = Game.Battle;
+    var player = Game.world.playerEid;
+    var ppos = Game.ECS.getComponent(player, 'position');
+    var free = (x, y) => Game.Util.inBounds(x, y) && Game.world.grid[y][x].walkable && !Game.ECS.getEntitiesAt(x, y).length;
+    (function() {
+        const grid = Game.world.grid;
+        for (let y = 1; y < grid.length - 1; y++) {
+            for (let x = 1; x < grid[y].length - 2; x++) {
+                if (free(x, y) && free(x + 1, y) && free(x - 1, y)) { ppos.x = x; ppos.y = y; return; }
+            }
+        }
+    })();
+    var goblin = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), ppos.x + 1, ppos.y);
+    var key = k => S.input(k, {key: k, code: k, preventDefault() {}});
+    // Press Enter (and let the screen run) until the battle screen closes.
+    var playOut = (limit = 400) => {
+        for (let i = 0; i < limit && S.has('battle'); i++) {
+            key('Enter');
+            S.update(0.05, Date.now());
+        }
+    };
+    var stats = Game.ECS.getComponent(player, 'stats');
+    var hp = Game.ECS.getComponent(player, 'health');
+`;
+
+function testBumpingStartsABattleAndWinningIt() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            const out = {};
+            const turns = Game.state.turnCount;
+            const xp = Game.ECS.getComponent(player, 'progress').xp;
+            const killed = Game.stats.enemiesKilled;
+            Game.Controller.handleMove(1, 0);
+            out.screen = S.name();
+            out.foes = B.current() && B.current().foes.map(f => f.eid);
+            out.initiative = B.current() && B.current().initiative;
+            out.stayed = ppos.x;
+            out.turnsOnBump = Game.state.turnCount - turns;
+            out.awake = Game.ECS.getComponent(goblin, 'ai').active;
+
+            // A sure, deadly blow each round.
+            stats.strength = 999; stats.accuracy = 999;
+            playOut();
+            out.after = S.list().join(',');
+            out.gone = !Game.ECS.getComponent(goblin, 'position');
+            out.xpGained = Game.ECS.getComponent(player, 'progress').xp > xp || Game.ECS.getComponent(player, 'progress').level > 1;
+            out.killed = Game.stats.enemiesKilled - killed;
+            out.turns = Game.state.turnCount - turns;
+            out.battle = B.current();
+            out.logClear = !Game.world.messages.some(m => /XP/.test(m.text));
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.screen === 'battle' && result.initiative === 'player', 'walking into a monster should open a battle the player starts: ' + show);
+    assert(result.foes && result.foes.length === 1, 'the goblin should be the one foe: ' + show);
+    assert(result.turnsOnBump === 0, 'the bump itself should take no turn (the rounds do): ' + show);
+    assert(result.awake, 'a monster in a battle is awake: ' + show);
+    assert(result.after === 'game' && result.battle === null, 'winning should close the battle and go back to the game: ' + show);
+    assert(result.gone && result.killed === 1 && result.xpGained, 'the goblin should be killed, for XP: ' + show);
+    assert(result.turns >= 1, 'each round should be a turn: ' + show);
+    assert(result.logClear, "what the battle told shouldn't be left in the play area's log: " + show);
+}
+
+function testMonstersStartBattlesAndStrikeFirst() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            const out = {};
+            Game.ECS.getComponent(goblin, 'ai').active = true;
+            hp.hp = hp.maxHp = 9999;
+            Game.Controller.handleWait();
+            out.screen = S.name();
+            out.initiative = B.current() && B.current().initiative;
+            const opening = S.top().queue;
+            out.kinds = opening.map(b => b.kind);
+            out.first = opening[0] && opening[0].text;
+            // Every beat says something, and carries everyone's health.
+            out.complete = opening.every(b => typeof b.text === 'string' && b.text && b.hp && b.hp.foes.length === 1);
+
+            // A second goblin beside the player, awake, joins (a third asleep doesn't).
+            B.end(); S.close('battle');
+            const two = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), ppos.x - 1, ppos.y);
+            Game.ECS.getComponent(two, 'ai').active = true;
+            Game.Controller.handleWait();
+            out.joined = B.current() && B.current().foes.length;
+            B.end(); S.close('battle');
+
+            // Hushed (a scroll, or catching their breath after the player ran), they don't.
+            Game.ECS.getComponent(goblin, 'ai').silenced = 3;
+            Game.ECS.getComponent(two, 'ai').silenced = 3;
+            Game.Controller.handleWait();
+            out.hushed = S.name();
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.screen === 'battle' && result.initiative === 'foes', 'an awake monster beside the player should start a battle: ' + show);
+    assert(/attacks!$/.test(result.first) && ['strike', 'miss'].indexOf(result.kinds[1]) !== -1,
+        'a monster that starts a battle should strike first: ' + show);
+    assert(result.complete, 'every beat should have its text and health: ' + show);
+    assert(result.joined === 2, 'other awake monsters beside the player should join: ' + show);
+    assert(result.hushed === 'game', 'hushed monsters should not start a battle: ' + show);
+}
+
+function testGuardRunAndSpeed() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            const out = {};
+            const random = Math.random;
+            hp.hp = hp.maxHp = 9999;
+            const gstats = Game.ECS.getComponent(goblin, 'stats');
+            gstats.accuracy = 999;
+            Game.ECS.getComponent(goblin, 'health').hp = 9999;
+
+            // Guarding halves the blows that land (the same roll each time).
+            Math.random = () => 0.3;
+            const open = Game.Combat.strike(goblin, player).amount;
+            const guarded = Game.Combat.strike(goblin, player, {guarding: true}).amount;
+            out.halved = guarded === Math.max(1, Math.floor(open / 2));
+            B.begin(goblin, 'player');
+            B.opening();
+            const beats = B.act({type: 'guard'});
+            const blow = beats.find(b => b.kind === 'strike' && b.target === 'hero');
+            out.guardBlow = blow && blow.amount === guarded;
+            out.guardOff = B.current().guarding === false;
+            Math.random = random;
+
+            // A speed boost: two actions before the foes act.
+            Game.Effects.add(player, 'speed', 100);
+            const first = B.act({type: 'guard'});
+            const second = B.act({type: 'guard'});
+            out.speedFirst = first.some(b => b.actor === 0);
+            out.speedSecond = second.some(b => b.actor === 0);
+            Game.Effects.removeWhere(player, e => e.type === 'speed');
+
+            // Running: a quick player gets away; the goblin waits a couple of turns.
+            stats.agility = 999;
+            for (let i = 0; i < 20 && !B.current().over; i++) B.act({type: 'run'});
+            out.fled = B.current().over;
+            out.silenced = Game.ECS.getComponent(goblin, 'ai').silenced;
+            playOut();
+            out.after = S.name();
+            out.goblinLives = !!Game.ECS.getComponent(goblin, 'position');
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.halved, 'a guarded blow should do half: ' + show);
+    assert(result.guardBlow && result.guardOff, "GUARD should halve the foes' blows for the round, then drop: " + show);
+    assert(!result.speedFirst && result.speedSecond, 'with a speed boost the foes should act after every second action: ' + show);
+    assert(result.fled === 'fled' && result.silenced >= 2, 'RUN should get a quick player away, and the foe should wait: ' + show);
+    assert(result.after === 'game' && result.goblinLives, 'running should go back to the world with the goblin still there: ' + show);
+}
+
+function testItemsInBattle() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            const out = {};
+            const inv = Game.ECS.getComponent(player, 'inventory');
+            inv.items.length = 0;
+            inv.items.push(Game.Items.dataFor('potion'), Game.Items.dataFor('bomb'), Game.Items.dataFor('bedroll'));
+            hp.hp = 10;
+            Game.ECS.getComponent(goblin, 'stats').accuracy = -999;   // (its blows all miss)
+            B.begin(goblin, 'player');
+            B.opening();
+            out.usable = B.usableItems().map(u => u.item.name);
+
+            const potion = B.usableItems().find(u => u.item.effect === 'heal');
+            const drink = B.act({type: 'item', index: potion.index});
+            out.healed = hp.hp > 10 && drink.some(b => b.kind === 'heal');
+            out.drunk = !inv.items.some(i => i.effect === 'heal');
+            out.spent = drink.spent;
+
+            Game.ECS.getComponent(goblin, 'health').hp = 1;
+            const bomb = B.usableItems().find(u => u.item.effect === 'bomb');
+            const boom = B.act({type: 'item', index: bomb.index});
+            out.boomKinds = boom.map(b => b.kind);
+            out.over = B.current().over;
+            playOut();
+            out.after = S.name();
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.usable.length === 2 && result.usable.indexOf('Bedroll') === -1, 'only what helps in a fight should be offered: ' + show);
+    assert(result.healed && result.drunk && result.spent, 'a healing potion should heal, be used up and take the turn: ' + show);
+    assert(result.boomKinds.indexOf('strike') !== -1 && result.boomKinds.indexOf('die') !== -1 && result.over === 'won',
+        'a bomb should hit the foe, and killing the last one should win: ' + show);
+    assert(result.after === 'game', 'the battle should close once won: ' + show);
+}
+
+function testLosingABattle() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            const out = {};
+            hp.hp = 1;
+            const g = Game.ECS.getComponent(goblin, 'stats');
+            g.accuracy = 999; g.strength = 999;
+            B.begin(goblin, 'player');
+            const s = S.top();
+            for (let i = 0; i < 6 && s.mode !== 'command'; i++) { key('Enter'); S.update(0.05, Date.now()); }
+            key('ArrowDown');   // GUARD
+            key('Enter');
+            out.over = B.current() && B.current().over;
+            out.held = S.list().join(',');
+            playOut();
+            out.after = S.list().join(',');
+            out.killedBy = Game.stats.killedBy;
+            Game.Controller.initGame();
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.over === 'lost', 'falling to 0 HP should lose the battle: ' + show);
+    assert(result.held === 'game,battle', 'game over should wait until the battle has shown the fall: ' + show);
+    assert(result.after === 'game,gameOver' && result.killedBy === 'Goblin', 'then game over should open: ' + show);
+}
+
+module.exports = {
+    testBumpingStartsABattleAndWinningIt,
+    testMonstersStartBattlesAndStrikeFirst,
+    testGuardRunAndSpeed,
+    testItemsInBattle,
+    testLosingABattle
+};

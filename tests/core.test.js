@@ -180,7 +180,7 @@ function testScreenStack() {
             const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 0, 0);
             hp.hp = 1;
             const st = Game.ECS.getComponent(foe, 'stats'); if (st) { st.accuracy = 999; st.strength = 999; }
-            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Combat.attack(foe, Game.world.playerEid);
+            for (let i = 0; i < 20 && hp.hp > 0; i++) Game.Combat.strike(foe, Game.world.playerEid);
             out.died = hp.hp <= 0;
             out.gameOver = S.list().join(',');
             out.gameOverHeld = (key('i'), S.name());
@@ -245,7 +245,7 @@ function testHelpersComeFromTheirModules() {
 function testRulesDontOpenScreens() {
     // The game's rules report what happened (events, return values); the
     // screens decide what to show. So the rules run without any screens.
-    const rules = ['vision.js', 'combat.js', 'turn.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
+    const rules = ['vision.js', 'combat.js', 'turn.js', 'battle.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
         'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js', 'thunderbolts.js'];
     const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));

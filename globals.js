@@ -70,6 +70,7 @@ const Game = {
         refill(this.stats, this.freshStats());
         this.ECS.reset();
         this.Turn.reset();
+        this.Battle.reset();
         this.Weather.reset();
         this.Slide.reset();
         this.Walk.reset();

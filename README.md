@@ -49,6 +49,19 @@ A bedroll lies near the start; picking it up shows a short welcome, and the rule
 
 Each way the clock fast-forwards over 5 seconds and you can't act until it's done. It can't be used with an enemy in sight or underground, and you keep it after use. While you carry it, a badge in the corner tells you when you're standing in a spot where it works, and half an hour before sunset you're warned that night is coming.
 
+## Battles
+
+Walk into a monster and a battle starts, on its own screen (`battle.js` for the rules, `screens/battle-screen.js` for the screen); an awake monster that reaches you starts one too, and strikes first. Any other awake monsters beside you join in, up to 3. The world waits while you fight.
+
+The monsters stand at the top right with their health at the top left; you're at the bottom left, seen from behind, with your portrait, level, health and XP. Each round you pick one of four commands (arrows and Enter, or the stick and A; Esc or B goes back), then each monster still standing strikes:
+
+- **Fight:** strike a monster (pick which when there are several). A blow lands 85% of the time, 3% more or less for each point of the striker's accuracy over or under the target's evasion (50% to 98%); 1 in 10 is a critical, for half again.
+- **Item:** use a potion, elixir, scroll, bomb or food from the pack. A scroll that carries you or the monsters apart ends the fight. One that can't be used says why and doesn't take the turn.
+- **Guard:** the monsters' blows do half this round.
+- **Run:** get away 50% of the time, 5% more or less for each point of your agility over or under the quickest monster's, and 15% more for each try (25% to 95%). The monsters then wait two turns before giving chase.
+
+Each round is a turn: effects count down, and the clock, tiredness (as fighting) and hunger move on. With a speed boost you act twice before the monsters do. Win and you get each monster's XP, and its loot lies where it stood.
+
 ## XP
 
 Killing monsters gives the most XP (3 to 20 a kill). Fishing and exploring give some too:
