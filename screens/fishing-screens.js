@@ -762,6 +762,12 @@
             bx += (px - bx) * t * 0.85; by += (py - by) * t * 0.85;
         }
         const bob = f.phase === 'wait' ? Math.sin(now / 350) * 1.5 : f.phase === 'bite' ? 3 + Math.sin(now / 60) * 2 : 0;
+        if (f.phase === 'wait' && !Game.Fishing.isIced(f.plan.t, f.plan.h.ocean)) {
+            const age = (f.waited + f.carry) / Game.Fishing.WAIT_MINUTES_PER_SECOND;
+            if (age < 0.8) surfaceRing(bx, by, age / 0.8, 0.7);
+        } else if (f.phase === 'bite') {
+            surfaceRing(bx, by + 2, ((f.hook.window - f.hook.left) / 0.75) % 1, 0.65);
+        }
         ctx.strokeStyle = f.phase === 'wait' ? 'rgba(240,240,220,0.6)' : 'rgba(255,255,240,0.95)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -776,18 +782,21 @@
         ctx.beginPath();
         ctx.arc(bx, by + bob - 2, 4, 0, Math.PI);
         ctx.fill();
-        if (f.phase === 'bite') {
-            ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.5 * Math.sin(now / 80)})`;
-            ctx.beginPath();
-            ctx.arc(bx, by + 2, 9 + (now / 40) % 8, 0, Math.PI * 2);
-            ctx.stroke();
-        }
         Game.Camera.end(ctx);
         renderFishingPanel(f, now);
     }
 
     // Lure colours, by what's tied on.
     const LURE_COLORS = {spinner: '#dde4ee', spoon: '#f2c94c', crankbait: '#ff9a3c', topwater: '#8fe36b'};
+
+    function surfaceRing(x, y, phase, opacity) {
+        const radius = 4 + 11 * phase;
+        ctx.strokeStyle = `rgba(222,246,255,${opacity * (1 - phase)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(x, y, radius, radius * 0.55, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
 
     // A casting lure on its retrieve (see Game.Fishing.lureAt): it splashes
     // down where it was aimed, settles, comes back across the water with a
@@ -815,10 +824,7 @@
             const since = ((minute % r.period) + r.period) % r.period;
             if (since < 1.2) {
                 // Splashdown.
-                ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - since / 1.2)})`;
-                ctx.beginPath();
-                ctx.arc(at.x, at.y, 3 + since * 9, 0, Math.PI * 2);
-                ctx.stroke();
+                surfaceRing(at.x, at.y, since / 1.2, 0.8);
             } else if (lure.tile !== 0 || since >= 1.5) {
                 // A wake, spreading back the way it came.
                 const dx = at.x - px, dy = at.y - py, len = Math.hypot(dx, dy) || 1;

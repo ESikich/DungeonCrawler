@@ -120,6 +120,8 @@ Game.Renderer = (function() {
         const size = Game.config.TILE_SIZE;
         target.fillStyle = tintedFill(tile);
         target.fillRect(x, y, size, size);
+        // Shore water shows its bottom contours beneath the separate feature layer.
+        if (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance)) return;
         if (deferCaster && Game.Shadows.isCaster(tile.kind)) return;
         if (renderTileImage(tile, x, y, target, col, row)) return;
         if (tile.glyph && tile.glyph !== '.' && !tile.features) {
@@ -210,6 +212,24 @@ Game.Renderer = (function() {
 
     // Grass and water colours follow the season (dormant grass, colder water).
     const seasonTint = {fade: 0, colors: new Map()};
+    // Fishing shores carry measured bottom depths. Keep the strongest contrast
+    // near the bank, then ease from open-water blue to navy over deeper holes.
+    const shoreBlues = {
+        water: [[26, 147, 211], [22, 108, 181], [18, 69, 142], [11, 34, 85]],
+        ocean: [[17, 132, 199], [16, 94, 173], [17, 58, 132], [12, 26, 74]]
+    };
+    const shoreDepths = [1, 3, 6, 14];
+    function shoreWaterColor(tile) {
+        const colors = shoreBlues[tile.kind];
+        const depth = tile.depth ?? tile.shoreDistance;
+        for (let i = 1; i < shoreDepths.length; i++) {
+            if (depth <= shoreDepths[i]) {
+                const t = Math.max(0, (depth - shoreDepths[i - 1]) / (shoreDepths[i] - shoreDepths[i - 1]));
+                return colors[i - 1].map((c, k) => Math.round(c + (colors[i][k] - c) * t));
+            }
+        }
+        return colors[colors.length - 1];
+    }
     function updateSeasonTint(day) {
         const fade = day === null ? 0 : Game.Foliage.grassFade(day);
         if (Math.abs(fade - seasonTint.fade) > 0.002) {
@@ -220,13 +240,14 @@ Game.Renderer = (function() {
     function tintedFill(tile) {
         const fade = seasonTint.fade;
         const water = Tile.isWater(tile);
+        const color = water && Number.isFinite(tile.depth ?? tile.shoreDistance) ? shoreWaterColor(tile) : tile.color;
         // Grass, and the ground under trees (a tree tile's own colour is dark grass).
         const grass = Tile.isGrass(tile) || tile.kind === 'tree';
-        if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return `rgb(${tile.color.join(',')})`;
-        const key = (water ? 'w' : 'g') + tile.color.join(',');
+        if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return `rgb(${color.join(',')})`;
+        const key = (water ? 'w' : 'g') + color.join(',');
         let fill = seasonTint.colors.get(key);
         if (!fill) {
-            const c = water ? Game.Foliage.waterColor(tile.color, fade) : Game.Foliage.grassColor(tile.color, fade);
+            const c = water ? Game.Foliage.waterColor(color, fade) : Game.Foliage.grassColor(color, fade);
             fill = `rgb(${c.join(',')})`;
             seasonTint.colors.set(key, fill);
         }
@@ -320,6 +341,7 @@ Game.Renderer = (function() {
 
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
+        if (Tile.isWater(tile) && Number.isFinite(tile.depth ?? tile.shoreDistance)) return tintedFill(tile);
 
         switch (tile.kind) {
             case 'dungeonEntrance': return '#f6d365';
@@ -640,14 +662,18 @@ Game.Renderer = (function() {
                 return;
             }
             drawOutdoorGround(grid, cols, rows, left, top);
-            // Reeds, lily pads, weeds and rocks in the water (shore chunks).
+            // Draw the water surface between submerged features and shoreline plants.
             const featureSeconds = animationSeconds();
+            const surface = grid.place?.shore || grid.place?.kind === 'overworld';
+            const lakeFrozen = surface && Game.Fishing.isIced(Game.Clock.totalMinutes(), false);
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
-                    if (!tile.features) continue;
+                    const movingWater = surface && Tile.isWater(tile) && (tile.kind === 'ocean' || !lakeFrozen);
+                    if (!tile.features && !movingWater) continue;
                     Game.WaterFeatures.draw(ctx, tile, x, y,
-                        left + x * Game.config.TILE_SIZE, top + y * Game.config.TILE_SIZE, featureSeconds);
+                        left + x * Game.config.TILE_SIZE, top + y * Game.config.TILE_SIZE, featureSeconds,
+                        movingWater ? grid : null);
                 }
             }
             if (timed) t = P.lap('render.ground', t);

@@ -1084,7 +1084,7 @@ Game.OverworldGen = (function() {
                 const kind = grid[y][x].kind;
                 if (!Tile.isWater(grid[y][x])) continue;
 
-                const shoreDistance = nearestDistance(x, y, landSources, 6);
+                const shoreDistance = nearestDistance(x, y, landSources, 14);
                 if (kind === 'ocean') {
                     if (shoreDistance <= 1) {
                         applyOverworldTile(x, y, Tile.shallowOcean());
@@ -1104,6 +1104,8 @@ Game.OverworldGen = (function() {
                 } else {
                     applyOverworldTile(x, y, Tile.veryDeepWater());
                 }
+                // Keep the distance within each gameplay depth band for the water renderer.
+                if (grid.place?.kind === 'overworld') grid[y][x].shoreDistance = shoreDistance;
             }
         }
     }

@@ -578,9 +578,52 @@ Game.WaterFeatures = (function() {
      * bottom first. `seconds` drives the reeds' sway in the wind and the
      * weeds' in the current.
      */
-    function draw(ctx, tile, x, y, px, py, seconds) {
-        if (!tile.features) return;
-        for (const kind of tile.features) drawLayer(ctx, kind, tile, x, y, px, py, seconds);
+    function draw(ctx, tile, x, y, px, py, seconds, surfaceGrid) {
+        if (!tile.features) {
+            if (surfaceGrid) drawSurface(ctx, tile, surfaceGrid, x, y, px, py, seconds);
+            return;
+        }
+        for (const kind of tile.features) {
+            if (kind === 'rock' || kind === 'weeds') drawLayer(ctx, kind, tile, x, y, px, py, seconds);
+        }
+        if (surfaceGrid) drawSurface(ctx, tile, surfaceGrid, x, y, px, py, seconds);
+        for (const kind of tile.features) {
+            if (kind === 'lilyPad' || kind === 'reeds') drawLayer(ctx, kind, tile, x, y, px, py, seconds);
+        }
+    }
+
+    function drawSurface(ctx, tile, grid, x, y, px, py, seconds) {
+        const wind = Game.Wind;
+        const gust = Math.min(1, wind.strength) * wind.gust(x, y, seconds);
+        const seed = random(31, x, y, 7);
+        const phase = (seconds / (2.8 + seed * 1.6) + seed * 11) % 1;
+        const glint = Math.max(0, 1 - Math.abs(phase - 0.5) * 3);
+        const light = Math.min(1, glint * 0.85 + gust * 0.55);
+        if (light > 0.08) {
+            const rx = px + 5 + Math.floor(seed * 11 + (phase - 0.5) * 7 * wind.dirX);
+            const ry = py + 6 + Math.floor(random(37, x, y, 3) * 17 + (phase - 0.5) * 5 * wind.dirY);
+            const crest = 4 + Math.round(light * 5);
+            ctx.fillStyle = `rgba(5,46,109,${light * 0.75})`;
+            ctx.fillRect(rx + 1, ry + 2, crest, 2);
+            ctx.fillStyle = `rgba(110,210,252,${light})`;
+            ctx.fillRect(rx, ry, crest, 2);
+            ctx.fillRect(rx + crest, ry - 1, 3, 1);
+        }
+        if ((tile.depth ?? tile.shoreDistance) !== 1) return;
+        const wave = (1 + Math.sin(seconds * 1.8 - (x + y) * 0.8)) / 2;
+        if (wave < 0.35) return;
+        const inset = 1 + Math.round((1 - wave) * 3);
+        const start = 3 + Math.floor(seed * 12);
+        const length = 4 + Math.round(wave * 8);
+        ctx.fillStyle = `rgba(100,208,250,${wave * (tile.kind === 'ocean' ? 0.85 : 0.65)})`;
+        if (isBank(grid[y][x - 1])) ctx.fillRect(px + inset, py + start, 1, length);
+        if (isBank(grid[y][x + 1])) ctx.fillRect(px + SIZE - 1 - inset, py + start, 1, length);
+        if (isBank(grid[y - 1]?.[x])) ctx.fillRect(px + start, py + inset, length, 1);
+        if (isBank(grid[y + 1]?.[x])) ctx.fillRect(px + start, py + SIZE - 1 - inset, length, 1);
+    }
+
+    function isBank(tile) {
+        return tile && tile.kind !== 'bridge' && !isWater(tile);
     }
 
     function drawLayer(ctx, kind, tile, x, y, px, py, seconds) {
