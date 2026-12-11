@@ -90,8 +90,10 @@
         return new Tile(true, false, [0, 0, 0], '', 'dungeonEntrance');
     };
 
-    Tile.bridge = function() {
-        return new Tile(true, false, [126, 82, 42], '=', 'bridge');
+    Tile.bridge = function(direction = 'horizontal') {
+        const tile = new Tile(true, false, [126, 82, 42], '=', 'bridge');
+        tile.sprite = direction === 'vertical' ? 'bridgeVertical' : 'bridge';
+        return tile;
     };
 
     // Water: lakes and rivers, and the ocean, in tones by depth

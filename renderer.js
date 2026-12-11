@@ -94,7 +94,7 @@ Game.Renderer = (function() {
     };
 
     function renderTileImage(tile, x, y, target, col, row) {
-        const image = tileImages[tile.kind];
+        const image = tileImages[tile.sprite || tile.kind];
         if (!image || !image.complete || image.naturalWidth === 0) return false;
 
         if (tile.kind === 'wall') {
@@ -473,6 +473,8 @@ Game.Renderer = (function() {
             loadTileImage('sand', 'assets/sprites/terrain/sand.png');
             loadTileImage('floor', 'assets/sprites/terrain/dungeonFloorAtlas.png');
             loadTileImage('wall', 'assets/sprites/terrain/dungeonWallAtlas.png');
+            loadTileImage('bridge', 'assets/sprites/terrain/bridge.png');
+            loadTileImage('bridgeVertical', 'assets/sprites/terrain/bridgeVertical.png');
             loadTileImage('dungeonEntrance', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('downStairs', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('dungeonExit', 'assets/sprites/terrain/dungeonExit.png');

@@ -128,12 +128,12 @@ Game.OverworldGen = (function() {
         applyOverworldTile(x, y, Tile.dungeonEntrance());
         for (const dy of [1, 2]) {
             const tile = grid[y + dy] && grid[y + dy][x];
-            if (tile && !tile.walkable) applyOverworldTile(x, y + dy, Tile.isWater(tile) ? Tile.bridge() : Tile.grass());
+            if (tile && !tile.walkable) applyOverworldTile(x, y + dy, Tile.isWater(tile) ? Tile.bridge('vertical') : Tile.grass());
         }
         if (startAreaReach(x, y + 1).touchesEdge) return;
         for (let ty = y + 3; ty < Game.config.SCREEN_HEIGHT; ty++) {
             const tile = grid[ty][x];
-            if (!tile.walkable) applyOverworldTile(x, ty, Tile.isWater(tile) ? Tile.bridge() : Tile.grass());
+            if (!tile.walkable) applyOverworldTile(x, ty, Tile.isWater(tile) ? Tile.bridge('vertical') : Tile.grass());
         }
     }
 
@@ -768,7 +768,7 @@ Game.OverworldGen = (function() {
             applyOverworldTile(x + 1, y, Tile.water());
         }
         for (let y = startY; y <= endY; y++) {
-            applyOverworldTile(x, y, Tile.bridge());
+            applyOverworldTile(x, y, Tile.bridge('vertical'));
         }
         return true;
     }
@@ -1383,7 +1383,7 @@ Game.OverworldGen = (function() {
             const tile = grid[y][x];
             if (tile.walkable) continue;
             const isWater = Tile.isWater(tile);
-            applyOverworldTile(x, y, isWater ? Tile.bridge() : Tile.grass());
+            applyOverworldTile(x, y, isWater ? Tile.bridge(dir.dy ? 'vertical' : 'horizontal') : Tile.grass());
         }
     }
 
