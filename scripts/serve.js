@@ -14,7 +14,8 @@ const mimeTypes = {
     '.ogg': 'audio/ogg',
     '.png': 'image/png',
     '.ttf': 'font/ttf',
-    '.wav': 'audio/wav'
+    '.wav': 'audio/wav',
+    '.webm': 'video/webm'
 };
 
 function send(res, status, body, type = 'text/plain') {

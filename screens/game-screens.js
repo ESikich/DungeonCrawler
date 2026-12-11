@@ -19,12 +19,62 @@
 
     // --- Start ---
 
+    // The start screen's picture: Hadley Finn fishing by the ruins at night,
+    // a 26 s loop (built by scripts/build-splash.js), played muted in a
+    // <video> that isn't on the page and drawn onto the canvas each frame.
+    // While the video isn't playing (still loading, autoplay refused, or a
+    // browser that can't play it, like VS Code's Simple Browser) a still of
+    // it is drawn instead. Made when the start screen is first drawn; asked
+    // to play once each time the start screen shows, and again on a key or
+    // click (which lets a refused autoplay start); paused once a game starts.
+    const SPLASH_URL = 'assets/splash/hadleyFinnNight.webm';
+    const SPLASH_STILL_URL = 'assets/splash/hadleyFinnNight.png';
+    let splash = null, splashStill = null, splashAsked = false;
+    function playSplash() {
+        if (splash && splash.paused) splash.play().catch(() => {});   // refused: the still stays
+        splashAsked = true;
+    }
+    /** What to draw behind the title: the video while it plays, else the still once loaded, else null. */
+    function splashPicture() {
+        if (!splashStill) {
+            splashStill = document.createElement('img');
+            splashStill.src = SPLASH_STILL_URL;
+            const video = document.createElement('video');
+            if (typeof video.play === 'function') {
+                splash = video;
+                splash.muted = true;        // (muted, it may start without a click or key)
+                splash.loop = true;
+                splash.playsInline = true;
+                splash.preload = 'auto';
+                splash.src = SPLASH_URL;
+            }
+        }
+        if (!splashAsked) playSplash();
+        if (splash && !splash.paused && splash.readyState >= 2 && splash.videoWidth) {
+            return {image: splash, w: splash.videoWidth, h: splash.videoHeight};
+        }
+        if (splashStill.complete && splashStill.naturalWidth) {
+            return {image: splashStill, w: splashStill.naturalWidth, h: splashStill.naturalHeight};
+        }
+        return null;
+    }
+
     Screens.define('start', {
         opaque: true,
         input(key, e) {
-            if (Keys.isConfirm(key, e) && !e.repeat) Game.Controller.initGame();
-            else if (Keys.is(key, 'o')) Screens.open('settings');
+            if (Keys.isConfirm(key, e) && !e.repeat) {
+                if (splash) splash.pause();
+                splashAsked = false;        // ask again when the start screen next shows
+                Game.Controller.initGame();
+                e.preventDefault();
+                return;
+            }
+            playSplash();
+            if (Keys.is(key, 'o')) Screens.open('settings');
             e.preventDefault();
+        },
+        click() {
+            playSplash();
         },
         render(context) {
             bind(context);
@@ -397,22 +447,43 @@
     // --- Drawing ---
 
     function renderStartScreen() {
+        const W = canvas.width, H = canvas.height;
+        ctx.save();
+        // The picture, filling the screen (its top and bottom cropped to fit), over black until it's ready.
+        ctx.fillStyle = '#05070d';
+        ctx.fillRect(0, 0, W, H);
+        const picture = splashPicture();
+        if (picture) {
+            const scale = Math.max(W / picture.w, H / picture.h);
+            const w = picture.w * scale, h = picture.h * scale;
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(picture.image, (W - w) / 2, (H - h) / 2, w, h);
+        }
+        // Shade the bottom so the prompts read over the water.
+        const shade = ctx.createLinearGradient(0, H * 0.62, 0, H);
+        shade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        shade.addColorStop(1, 'rgba(0, 0, 0, 0.75)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, H * 0.62, W, H * 0.38);
+
+        ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        // The title up in the night sky, left of the moon.
         ctx.font = Game.font(48);
         ctx.fillStyle = 'white';
-        ctx.textAlign = 'center';
-        ctx.fillText('DUNGEON DURGON', canvas.width / 2, canvas.height / 2 - 50);
-        
+        ctx.fillText('DUNGEON DURGON', W * 0.42, H * 0.17);
+
+        const handheld = Game.handheld();
         ctx.font = Game.font(24);
         ctx.fillStyle = 'lime';
-        const handheld = Game.handheld();
-        ctx.fillText(handheld ? 'Press Start' : 'Press Enter to start', canvas.width / 2, canvas.height / 2 + 20);
-        
+        ctx.fillText(handheld ? 'Press Start' : 'Press Enter to start', W / 2, H - 62);
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
         ctx.fillText(handheld ? 'A: Fish / Confirm | B: Wait / Back | Select: Settings'
-            : 'WASD: Move | Esc: Menu | M: Map | O: Settings', canvas.width / 2, canvas.height / 2 + 60);
-        
-        ctx.textAlign = 'left';
+            : 'WASD: Move | Esc: Menu | M: Map | O: Settings', W / 2, H - 28);
+        ctx.restore();
     }
 
     // While carrying the bedroll outdoors, a small badge says when the
