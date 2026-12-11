@@ -1300,7 +1300,8 @@
     }
     // Talking to Old Nils: his portrait and yours facing each other, who he
     // is and what he's saying between them, your gold under yours, then the
-    // menu, his stock or your fish.
+    // menu, his stock or your fish (buying and selling, your gold goes over
+    // the prices instead, where the eye is).
     function renderAnglerOverlay(screen, rows) {
         const A = Game.Angler;
         const panelWidth = 760;
@@ -1315,7 +1316,9 @@
         const sel = rows[screen.sel];
         const descLines = screen.mode === 'buy' && sel && sel.desc ? 1 : 0;
         const header = Math.max(pad + P + 28, 92 + speech.length * 22);
-        const panelHeight = header + 28 + rows.length * rowH + descLines * 26 + 56;
+        const trading = screen.mode === 'buy' || screen.mode === 'sell';
+        const goldRow = trading ? 30 : 0;
+        const panelHeight = header + 28 + goldRow + rows.length * rowH + descLines * 26 + 56;
         const panelX = Math.round((canvas.width - panelWidth) / 2);
         const panelY = Math.max(8, Math.round((canvas.height - panelHeight) / 2));
         Game.Draw.dim(ctx, 0.55);
@@ -1333,10 +1336,12 @@
         ctx.font = Game.font(16);
         ctx.fillStyle = '#b98';
         ctx.fillText('the angler', tx + 2, panelY + 62);
-        ctx.textAlign = 'center';
-        ctx.font = Game.font(18);
-        ctx.fillStyle = '#fc0';
-        ctx.fillText('Gold: ' + (Game.state.playerGold || 0), heroX + P / 2, py + P + 16);
+        if (!trading) {
+            ctx.textAlign = 'center';
+            ctx.font = Game.font(18);
+            ctx.fillStyle = '#fc0';
+            ctx.fillText('Gold: ' + (Game.state.playerGold || 0), heroX + P / 2, py + P + 16);
+        }
         ctx.textAlign = 'left';
         ctx.font = Game.font(18);
         ctx.fillStyle = '#f0e6d0';
@@ -1346,6 +1351,24 @@
             y += 22;
         }
         y = panelY + header + 28;
+        if (trading) {
+            // What you have to spend, over the price column.
+            ctx.textAlign = 'left';
+            ctx.font = Game.font(16);
+            ctx.fillStyle = '#b98';
+            ctx.fillText(screen.mode === 'buy' ? 'For sale' : 'Your catch', panelX + 44, y);
+            ctx.textAlign = 'right';
+            ctx.font = Game.font(20);
+            ctx.fillStyle = '#fc0';
+            ctx.fillText('Your gold: ' + (Game.state.playerGold || 0) + 'g', panelX + panelWidth - 30, y);
+            ctx.strokeStyle = 'rgba(204,153,102,0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(panelX + 24, y + 15.5);
+            ctx.lineTo(panelX + panelWidth - 24, y + 15.5);
+            ctx.stroke();
+            y += goldRow;
+        }
         // The choices.
         rows.forEach((r, i) => {
             if (i === screen.sel) {

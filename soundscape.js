@@ -28,6 +28,31 @@
  *  its side of the screen, and quieter once it burns low. Fetched the first
  *  time a fire is lit within earshot.
  *
+ *  Each kind of wildlife has its own band of the sun's altitude (WILD_SUN)
+ *  it fades across, the same at dusk and dawn, so they overlap in the
+ *  twilight rather than trading places at one moment: the crickets start
+ *  quietly as the sun sets, under the last of the birds, and fade away under
+ *  the first of them at dawn. The fade goes as the square of a smoothstep:
+ *  a whisper at first that swells (a quarter of full at halfway), and a
+ *  long quiet tail going out.
+ *
+ *  Night: insects (crickets and katydids, nearly all above 3 kHz) outdoors
+ *  after dark: up from just above the horizon to well below it. Insects
+ *  only sing when it's warm, so they fall quiet as it cools through
+ *  NIGHT_TEMP (°F, as the thermometer reads), and they hush in the rain
+ *  (gone by NIGHT_RAIN). Quieter than the rain (NIGHT.gain): a bed under
+ *  everything else. Fetched the first night it's heard.
+ *
+ *  Cicadas: their daytime counterpart, droning outdoors on hot days. They
+ *  stop around sunset and start again after sunrise, sing only in the heat
+ *  (CICADA_TEMP), and hush in the rain like the others. Fetched the first
+ *  hot day they're heard.
+ *
+ *  Birds: songbirds outdoors by day, the dawn chorus starting faintly well
+ *  before sunrise, from spring to fall: they arrive across BIRD_SPRING and leave
+ *  across BIRD_FALL (days of the year), so winter is quiet. They hush in
+ *  the rain like the insects. Fetched the first day they're heard.
+ *
  *  Footsteps: one each time the hero steps onto the next tile, a little
  *  different each time (pitch and loudness), so a walk doesn't tick like a
  *  clock. Which sound depends on what's underfoot (stepSurface: cave,
@@ -67,6 +92,11 @@
  *  after the gap; climb out and it fades. It takes the place of the rain's
  *  (which isn't heard down there anyway); fishing and Nils's theme come first.
  *
+ *  Daytime music: outdoors while the sun is up, when nothing else wants to
+ *  play (the rain's music comes first), after MUSIC_DELAY like the rain's,
+ *  round again after DAY_MUSIC_GAP: a longer quiet than the rain's, as it's
+ *  heard all day. At sunset it fades out.
+ *
  *  musicWanted() picks which music should be playing; update() switches to
  *  it, letting a fishing song finish rather than cutting it off.
  *
@@ -103,6 +133,21 @@ Game.Soundscape = (function() {
     const FIRE_PAN = 6;          // tiles to one side for the sound to be as far that way as it goes
     const OPEN = 20000;
 
+    const NIGHT = {name: 'night', url: 'assets/sound/ambience/night.ogg', gain: 0.5};
+    // Sun altitude (degrees) each fades across: silent at the first, full at the second.
+    const WILD_SUN = {
+        night: [2, -10],    // from just before sunset to deep in the dusk
+        cicadas: [-2, 8],   // stopping around sunset
+        birds: [-10, 6]     // the dawn chorus from ~50 minutes before sunrise, full a while after
+    };
+    const NIGHT_TEMP = [50, 60];    // °F: silent below the first, full above the second
+    const NIGHT_RAIN = 0.3;         // rain intensity that hushes them (and the cicadas)
+    const CICADAS = {name: 'cicadas', url: 'assets/sound/ambience/cicadas.ogg', gain: 0.5};
+    const CICADA_TEMP = [72, 82];   // °F: silent below the first, full above the second
+    const BIRDS = {name: 'birds', url: 'assets/sound/ambience/birds.ogg', gain: 0.4};
+    const BIRD_SPRING = [59, 99];   // day of the year (0: Jan 1): arriving from Mar 1, all back by Apr 10
+    const BIRD_FALL = [287, 333];   // ...leaving from Oct 15, all gone by Nov 30
+
     const FOOTSTEP = 'assets/sound/steps/footstep.ogg';
     // What a step on each surface sounds like (anything not listed: default).
     const STEP_SOUNDS = {default: FOOTSTEP};
@@ -113,7 +158,7 @@ Game.Soundscape = (function() {
 
     const RAIN_MUSIC = 'assets/sound/music/rain.mp3';
     const MUSIC_START = 0.1, MUSIC_STOP = 0.02;   // rain intensity
-    const MUSIC_DELAY = 10;    // seconds before weather or time-of-day music starts
+    const MUSIC_DELAY = 3;     // seconds before weather or time-of-day music starts
     const MUSIC_GAP = 10;      // seconds of quiet before the music plays again
     const MUSIC_FADE_OUT = 6;  // seconds it takes to fade when the rain stops
     let rainMusic = false;     // past MUSIC_START and not yet down to MUSIC_STOP
@@ -130,13 +175,16 @@ Game.Soundscape = (function() {
     const DUNGEON_MUSIC = 'assets/sound/music/dungeon.ogg';
     const DUNGEON_DELAY = 2;   // seconds underground before it starts
 
+    const DAY_MUSIC = 'assets/sound/music/daytime.ogg';
+    const DAY_MUSIC_GAP = 60;  // seconds of quiet between plays
+
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') nilsTalked = true; });
     Game.Events.on('game.resetStart', () => { nilsTalked = false; rainMusic = false; });
 
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -167,6 +215,31 @@ Game.Soundscape = (function() {
                 gain: near * CAMPFIRE.gain * (Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
                 pan: clamp((best.x - pos.x) / FIRE_PAN, -0.8, 0.8),
                 cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, near)
+            };
+        },
+
+        /**
+         * The wildlife's gains at rain intensity `rain`: {night, cicadas, birds},
+         * each 0 to its loop's gain. Outdoors only; the night insects after dark
+         * when it's warm, the cicadas by day when it's hot, the birds by day
+         * outside winter; none in the rain.
+         */
+        wildlife(rain) {
+            const silent = {night: 0, cicadas: 0, birds: 0};
+            if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return silent;
+            if (!Game.Areas.outdoors()) return silent;
+            const sunAlt = Game.Clock.sky(Game.Clock.minutes()).sunAlt;
+            const sun = name => { const [from, to] = WILD_SUN[name]; return smooth((sunAlt - from) / (to - from)) ** 2; };
+            const temp = Game.Weather.conditions().temp;
+            const above = ([lo, hi]) => smooth((temp - lo) / (hi - lo));
+            const dry = 1 - smooth(rain / NIGHT_RAIN);
+            const doy = Game.Climate.dayOfYear(Game.Clock.day());
+            const within = ([from, to]) => smooth((doy - from) / (to - from));
+            const birdSeason = Math.min(within(BIRD_SPRING), 1 - within(BIRD_FALL));
+            return {
+                night: sun('night') * above(NIGHT_TEMP) * dry * NIGHT.gain,
+                cicadas: sun('cicadas') * above(CICADA_TEMP) * dry * CICADAS.gain,
+                birds: sun('birds') * birdSeason * dry * BIRDS.gain
             };
         },
 
@@ -245,7 +318,7 @@ Game.Soundscape = (function() {
         /**
          * The music that should be playing at rain intensity `rain`:
          * {key, url or urls, delay, gap}, or null for none. Fishing comes
-         * first, then Nils's theme, then the dungeon's, then the rain.
+         * first, then Nils's theme, then the dungeon's, then the rain's, then the day's.
          */
         /** Whether the player is fishing or cleaning fish (one of FISHING_SCREENS is open). */
         fishing() {
@@ -272,7 +345,11 @@ Game.Soundscape = (function() {
             }
             if (!rainMusic && rain >= MUSIC_START) rainMusic = true;
             else if (rainMusic && rain <= MUSIC_STOP) rainMusic = false;
-            return rainMusic ? {key: RAIN_MUSIC, delay: MUSIC_DELAY, gap: MUSIC_GAP} : null;
+            if (rainMusic) return {key: RAIN_MUSIC, delay: MUSIC_DELAY, gap: MUSIC_GAP};
+            if (Game.Screens.has('game') && Game.Areas.outdoors() && !Game.Clock.isNight()) {
+                return {key: DAY_MUSIC, delay: MUSIC_DELAY, gap: DAY_MUSIC_GAP};
+            }
+            return null;
         },
 
         update() {
@@ -288,6 +365,11 @@ Game.Soundscape = (function() {
             const mix = this.mix(rain, storm);
             mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain, {ease: EASE}));
             Game.Sound.level(STORM.name, mix.storm, {ease: EASE});
+            const wildlife = this.wildlife(rain);
+            for (const [loop, gain] of [[NIGHT, wildlife.night], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
+                if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
+                Game.Sound.level(loop.name, gain, {ease: 3});
+            }
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: 0.6});

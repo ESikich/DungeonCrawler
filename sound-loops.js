@@ -21,5 +21,17 @@ Game.SoundLoops = {
     "assets/sound/camp/campfire.ogg": {
         "frames": 1940400,
         "rate": 44100
+    },
+    "assets/sound/ambience/night.ogg": {
+        "frames": 9569297,
+        "rate": 48000
+    },
+    "assets/sound/ambience/cicadas.ogg": {
+        "frames": 2889012,
+        "rate": 44100
+    },
+    "assets/sound/ambience/birds.ogg": {
+        "frames": 6614114,
+        "rate": 44100
     }
 };

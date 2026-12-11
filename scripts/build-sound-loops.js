@@ -81,12 +81,21 @@ const LOOPS = [
     {source: 'heavyRain.flac', out: 'weather/heavyRain.ogg', crossfade: 2.5},
     // A minute of crackling that fades in over its first 7 s and out over its last 5.
     // Recorded wide; narrowed to a third, so it sounds like one fire.
-    {source: 'campfire.flac', out: 'camp/campfire.ogg', crossfade: 4, trim: 7, trimEnd: 5, width: 0.34}
+    {source: 'campfire.flac', out: 'camp/campfire.ogg', crossfade: 4, trim: 7, trimEnd: 5, width: 0.34},
+    // Three and a half minutes of insects at night, steady all through. A little
+    // lower quality, like the storm: it's long, and it plays under everything.
+    {source: 'nightAmbience.flac', out: 'ambience/night.ogg', crossfade: 4, quality: 4},
+    // A minute of cicadas droning in the heat of the day, steady all through.
+    {source: 'cicada.flac', out: 'ambience/cicadas.ogg', crossfade: 3},
+    // Two and a half minutes of songbirds; fades in over its first second and out over its last 1.5.
+    {source: 'birds.flac', out: 'ambience/birds.ogg', crossfade: 4, trim: 1.2, trimEnd: 1.6}
 ];
 
 // source file -> a piece of music.
 const MUSIC = [
     {source: 'nilsTheme.flac', out: 'music/nilsTheme.ogg'},
+    // Played outdoors by day (see Game.Soundscape.DAY_MUSIC).
+    {source: 'daytime.flac', out: 'music/daytime.ogg'},
     // Played underground, on every dungeon floor (see Game.Soundscape.DUNGEON_MUSIC).
     {source: 'dungeon.flac', out: 'music/dungeon.ogg'},
     // Played while fishing, shuffled (see Game.Soundscape.FISHING_MUSIC).

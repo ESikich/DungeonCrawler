@@ -117,6 +117,11 @@ function testRainSoundscape() {
         const musicRain = musicAt(0.5);
         const musicLull = musicAt(0.05);
         const musicStopped = musicAt(0);
+        // Daytime music: by day when it's dry; none at night.
+        const savedTime = Game.state.timeMinutes;
+        Game.state.timeMinutes = 0;
+        const musicNight = musicAt(0);
+        Game.state.timeMinutes = savedTime;
         musicAt(0.5);
         Game.Dungeons.enter();
         SS.update();
@@ -138,7 +143,8 @@ function testRainSoundscape() {
         return {dry, drizzle, downpour, snowing, underground, noGame, steady, smoothMix,
             stormy, calm, stormUnderground,
             stormMix: [0, 0.15, 0.2, 0.25, 1].map(s => SS.mix(0.5, s)),
-            musicDry, musicRain, musicLull, musicStopped, musicUnderground, rainMusic: SS.RAIN_MUSIC, dungeonMusic: SS.DUNGEON_MUSIC,
+            musicDry, musicRain, musicLull, musicStopped, musicNight, musicUnderground, rainMusic: SS.RAIN_MUSIC, dungeonMusic: SS.DUNGEON_MUSIC,
+            dayMusic: SS.DAY_MUSIC, isDay: !Game.Clock.isNight(),
             light: mix(0.15), middle: mix(0.45), heavy: mix(0.9), handover: mix(SS.HANDOVERS[0]), onset: power(0.01)};
     })()`);
     assert(result.dry === 0, 'no rain sound when dry');
@@ -150,9 +156,11 @@ function testRainSoundscape() {
     assert(result.steady, 'the loops should add up to the same power through every handover');
     assert(result.smoothMix, 'the mix should change smoothly with the rain, never jump');
     assert(result.onset < 0.05, 'the first rain should fade in from silence');
-    assert(result.musicDry === null && result.musicRain === result.rainMusic, 'rain music should start in a rain: ' + JSON.stringify(result));
+    assert(result.isDay && result.musicDry === result.dayMusic, 'a dry day outdoors should play the daytime music: ' + JSON.stringify(result));
+    assert(result.musicRain === result.rainMusic, 'rain music should start in a rain, in place of the day\'s: ' + JSON.stringify(result));
     assert(result.musicLull === result.rainMusic, 'a lull in the rain should not stop the music');
-    assert(result.musicStopped === null, 'the rain music should stop once dry');
+    assert(result.musicStopped === result.dayMusic, 'once dry, the daytime music should come back');
+    assert(result.musicNight === null, 'no daytime music at night: ' + JSON.stringify(result));
     assert(result.musicUnderground === result.dungeonMusic, 'underground, the dungeon music should take over from the rain\'s: ' + JSON.stringify(result));
     assert(result.stormy > 0 && result.calm === 0 && result.stormUnderground === 0, 'a storm should be heard outdoors only: ' + JSON.stringify(result));
     const [none, , middle, , full] = result.stormMix;
@@ -165,7 +173,7 @@ function testRainSoundscape() {
     assert(result.underground === 0, 'rain is not heard underground');
     assert(result.noGame === 0, 'rain is not heard on the start screen');
     // The loops the soundscape plays are in the repo.
-    const urls = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url, Game.Soundscape.RAIN_MUSIC, Game.Soundscape.DUNGEON_MUSIC)');
+    const urls = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url, Game.Soundscape.RAIN_MUSIC, Game.Soundscape.DUNGEON_MUSIC, Game.Soundscape.DAY_MUSIC)');
     const missing = urls.filter(url => !fs.existsSync(path.join(rootDir, url)));
     assert(missing.length === 0, 'missing sound loops (node scripts/build-sound-loops.js): ' + missing.join(', '));
     // Each loop's true length is noted, so it loops round without the decoder's padding.
@@ -351,4 +359,59 @@ function testFishingMusic() {
     assert(result.tracks.length > 1 && missing.length === 0, 'missing fishing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testFootsteps, testNilsTheme, testFishingMusic};
+function testWildlifeSounds() {
+    const result = run(`(function() {
+        const W = Game.Weather, SS = Game.Soundscape;
+        const savedTime = Game.state.timeMinutes;
+        const savedDay = Game.state.day;
+        const at = (minutes, temp, precip = 0, doy = 180) => {
+            Game.state.timeMinutes = minutes;
+            Game.state.day = savedDay - Game.Climate.dayOfYear(savedDay) + doy;
+            W.releaseOverrides(); W.force = null;
+            Object.assign(W.overrides, {precip, temp, storm: 0, snow: 0});
+            W.reset();
+            return SS.wildlife(SS.rain());
+        };
+        const midnight = at(0, 70), noon = at(720, 70), cold = at(0, 40), cool = at(0, 55), rain = at(0, 70, 0.8);
+        const hotNoon = at(720, 90), hotMidnight = at(0, 90), hotRain = at(720, 90, 0.8);
+        // Around sunrise: the crickets fading out as the birds come up, both partway.
+        const sunrise = Math.round(Game.Clock.sunrise());
+        const preDawn = at(sunrise - 30, 70), atSunrise = at(sunrise, 70), afterSunrise = at(sunrise + 30, 70);
+        const january = at(720, 70, 0, 15), april = at(720, 70, 0, 120), lateNovember = at(720, 70, 0, 330);
+        Game.Dungeons.enter();
+        const underground = at(0, 70);
+        Game.Dungeons.exit();
+        Game.state.timeMinutes = savedTime;
+        Game.state.day = savedDay;
+        W.releaseOverrides();
+        W.reset();
+        return {midnight, noon, cold, cool, rain, underground, hotNoon, hotMidnight, hotRain, january, april, lateNovember, preDawn, atSunrise, afterSunrise,
+            full: SS.NIGHT.gain, fullCicadas: SS.CICADAS.gain, fullBirds: SS.BIRDS.gain};
+    })()`);
+    const show = JSON.stringify(result);
+    assert(Math.abs(result.midnight.night - result.full) < 1e-9, 'a warm night outdoors should be heard at full: ' + show);
+    assert(result.noon.night === 0, 'no night insects at noon: ' + show);
+    assert(result.cold.night === 0 && result.cool.night > 0 && result.cool.night < result.full, 'insects fall quiet as it cools: ' + show);
+    assert(result.rain.night === 0, 'insects hush in the rain: ' + show);
+    assert(result.underground.night === 0 && result.underground.cicadas === 0, 'no insects underground: ' + show);
+    assert(Math.abs(result.hotNoon.cicadas - result.fullCicadas) < 1e-9 && result.hotNoon.night === 0, 'cicadas, not crickets, on a hot afternoon: ' + show);
+    assert(result.noon.cicadas === 0, 'no cicadas on a mild day: ' + show);
+    assert(result.hotMidnight.cicadas === 0, 'no cicadas at night: ' + show);
+    assert(result.hotRain.cicadas === 0, 'cicadas hush in the rain: ' + show);
+    assert(Math.abs(result.april.birds - result.fullBirds) < 1e-9 && Math.abs(result.noon.birds - result.fullBirds) < 1e-9, 'birds sing on spring and summer days: ' + show);
+    assert(result.january.birds === 0, 'no birds in winter: ' + show);
+    assert(result.lateNovember.birds > 0 && result.lateNovember.birds < result.fullBirds, 'birds thin out through the fall: ' + show);
+    assert(result.midnight.birds === 0 && result.rain.birds === 0, 'no birds at night or in the rain: ' + show);
+    const fullNight = result.full, fullBirds = result.fullBirds;
+    assert(result.preDawn.birds > 0 && result.preDawn.birds < 0.25 * fullBirds, 'the birds should start faintly before sunrise: ' + show);
+    assert(result.atSunrise.birds > result.preDawn.birds && result.afterSunrise.birds > result.atSunrise.birds, 'the birds should swell through the dawn: ' + show);
+    assert(result.preDawn.night > result.atSunrise.night && result.atSunrise.night > 0 && result.atSunrise.night < fullNight,
+        'the crickets should fade out across the dawn, overlapping the birds: ' + show);
+    assert(result.afterSunrise.night === 0, 'the crickets should be gone a while after sunrise: ' + show);
+    for (const loop of ['NIGHT', 'CICADAS', 'BIRDS']) {
+        const url = run('Game.Soundscape.' + loop + '.url');
+        assert(fs.existsSync(path.join(rootDir, url)) && run('!!Game.SoundLoops[Game.Soundscape.' + loop + '.url]'), 'the wildlife loop should be built: ' + url);
+    }
+}
+
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testWildlifeSounds, testFootsteps, testNilsTheme, testFishingMusic};

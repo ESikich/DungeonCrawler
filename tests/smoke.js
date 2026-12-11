@@ -85,6 +85,7 @@ const {
     testSoundSettings,
     testRainSoundscape,
     testCampfireSound,
+    testWildlifeSounds,
     testFootsteps,
     testNilsTheme,
     testFishingMusic,
@@ -190,6 +191,7 @@ testGlowSurvivesLeavingAPlace();
 testSoundSettings();
 testRainSoundscape();
 testCampfireSound();
+testWildlifeSounds();
 testFootsteps();
 testNilsTheme();
 testFishingMusic();
