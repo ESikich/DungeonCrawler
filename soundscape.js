@@ -26,7 +26,9 @@
  *  A campfire crackling: the nearest one burning, loudest beside it and
  *  fading out by FIRE_HEAR tiles away, more muffled the farther it is, from
  *  its side of the screen, and quieter once it burns low. Fetched the first
- *  time a fire is lit within earshot.
+ *  time a fire is lit within earshot. In the cottage it's the hearth, while
+ *  it burns, a little quieter and heard faintly from every corner (the
+ *  fires outside can't be heard through the walls).
  *
  *  Each kind of wildlife has its own band of the sun's altitude (WILD_SUN)
  *  it fades across, the same at dusk and dawn, so they overlap in the
@@ -129,6 +131,8 @@ Game.Soundscape = (function() {
     const FIRE_NEAR = 1.5;       // tiles: within this, a fire is heard at full
     const FIRE_HEAR = 8;         // ...fading to nothing by this far away
     const FIRE_LOW = 0.55;       // a fire burning low, this loud
+    const HEARTH = 0.75;         // the cottage hearth, this loud: a small fire in a grate, not a bonfire
+    const HEARTH_ROOM = 0.3;     // ...and never quieter than this share of that anywhere in the cottage (it's one house)
     const FIRE_FAR_CUTOFF = 1200; // Hz: the low-pass at the edge of earshot (open beside it)
     const FIRE_PAN = 6;          // tiles to one side for the sound to be as far that way as it goes
     const OPEN = 20000;
@@ -161,6 +165,12 @@ Game.Soundscape = (function() {
     const STEP_PITCH_VARY = 0.07; // a step's speed (and pitch), 1 give or take this
     let lastPos = null;          // where the hero was last frame: {x, y, grid}
 
+    // A door opening and shutting behind you: one of eight takes, never the same twice running.
+    const DOORS = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `assets/sound/doors/door${n}.ogg`);
+    const DOOR_GAIN = 0.4;       // a little louder than a step
+    const DOOR_PITCH_VARY = 0.04;
+    let lastDoor = -1;
+
     const RAIN_MUSIC = 'assets/sound/music/rain.mp3';
     const MUSIC_START = 0.1, MUSIC_STOP = 0.02;   // rain intensity
     const MUSIC_DELAY = 3;     // seconds before weather or time-of-day music starts
@@ -188,7 +198,7 @@ Game.Soundscape = (function() {
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -200,7 +210,8 @@ Game.Soundscape = (function() {
 
         /**
          * The campfire as heard: {gain, pan, cutoff} for the nearest fire
-         * burning within FIRE_HEAR tiles of the player (gain 0 when there's none).
+         * burning within FIRE_HEAR tiles of the player (gain 0 when there's none);
+         * in the cottage, its hearth while lit.
          */
         campfire() {
             const silent = {gain: 0, pan: 0, cutoff: OPEN};
@@ -208,15 +219,17 @@ Game.Soundscape = (function() {
             const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             if (!pos) return silent;
             let best = null, bestD = Infinity;
-            for (const f of Game.Campfire.fires()) {
-                if (!(Game.Campfire.minutesLeft(f) > 0)) continue;
+            const fires = Game.Areas.where() === 'cottage' ? [Game.Cottage.litHearth()].filter(Boolean)
+                : Game.Campfire.fires().filter(f => Game.Campfire.minutesLeft(f) > 0);
+            for (const f of fires) {
                 const d = Math.hypot(f.x - pos.x, f.y - pos.y);
                 if (d < bestD) { best = f; bestD = d; }
             }
-            if (!best || bestD >= FIRE_HEAR) return silent;
-            const near = 1 - smooth((bestD - FIRE_NEAR) / (FIRE_HEAR - FIRE_NEAR));
+            if (!best || (best.eid && bestD >= FIRE_HEAR)) return silent;
+            let near = 1 - smooth((bestD - FIRE_NEAR) / (FIRE_HEAR - FIRE_NEAR));
+            if (!best.eid) near = Math.max(HEARTH_ROOM, near);
             return {
-                gain: near * CAMPFIRE.gain * (Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
+                gain: near * CAMPFIRE.gain * (!best.eid ? HEARTH : Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
                 pan: clamp((best.x - pos.x) / FIRE_PAN, -0.8, 0.8),
                 cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, near)
             };
@@ -255,6 +268,15 @@ Game.Soundscape = (function() {
             if (tile && tile.kind === 'sand') return 'sand';
             if (Tile.isWater(tile)) return 'water';
             return 'grass';
+        },
+
+        /** Play a door, any but the last one played; returns its url. */
+        door() {
+            let i = Math.floor(Math.random() * (DOORS.length - 1));
+            if (i >= lastDoor && lastDoor >= 0) i++;
+            lastDoor = i;
+            Game.Sound.play(DOORS[i], 'sfx', DOOR_GAIN, {rate: 1 + DOOR_PITCH_VARY * (Math.random() * 2 - 1)});
+            return DOORS[i];
         },
 
         /** The sound of a step on `surface`. */
@@ -357,7 +379,10 @@ Game.Soundscape = (function() {
         },
 
         update() {
-            if (Game.world && Game.world.playerEid) Game.Sound.preload(FOOTSTEP);
+            if (Game.world && Game.world.playerEid) {
+                Game.Sound.preload(FOOTSTEP);
+                for (const url of DOORS) Game.Sound.preload(url);
+            }
             const surface = this.stepTaken();
             if (surface) {
                 const vary = () => Math.random() * 2 - 1;

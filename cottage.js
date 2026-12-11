@@ -78,6 +78,14 @@ Game.Cottage = (() => {
         return Math.max(0,1-distance/3)*12;
     }
 
+    /** Where the hearth's fire is, in tiles, while it burns; otherwise null. */
+    function litHearth() {
+        const hearth = homeRecord().hearth;
+        if (!hearth || !climate().lit) return null;
+        const [,x,y] = hearth;
+        return {x:x+0.25,y:y+0.5};   // its middle, as hearthWarmth measures from
+    }
+
     function besideBed(playerEid) {
         if (Game.Areas.where() !== 'cottage') return false;
         const pos = Game.ECS.getComponent(playerEid,'position');
@@ -139,6 +147,7 @@ Game.Cottage = (() => {
     }
 
     function enter(x, y) {
+        Game.Soundscape.door();
         Game.Places.save();
         const home = homeRecord();
         if (!home.grid) {
@@ -167,10 +176,11 @@ Game.Cottage = (() => {
     }
 
     function leave() {
+        Game.Soundscape.door();
         const outside = Game.Places.live().outside;
         Game.Places.save();
         Game.Places.showOverworld({x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,place,enter,leave,climate,hearthWarmth,besideBed,besideHearth,besideLitHearth,lightHearth};
+    return {key,place,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideHearth,besideLitHearth,lightHearth};
 })();

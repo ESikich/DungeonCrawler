@@ -1,6 +1,6 @@
 // Builds the game's sounds from recordings in assets/source/sound: seamless
-// loops (LOOPS), sounds played once, such as footsteps (ONE_SHOTS), and
-// music (MUSIC).
+// loops (LOOPS), sounds played once, such as footsteps (ONE_SHOTS), takes
+// cut out of one recording (SPLITS), and music (MUSIC).
 //
 // A recording cut out of a longer one starts and ends wherever it was cut,
 // so looped as it is it jumps (a click, and the sound changes) at the seam.
@@ -43,6 +43,13 @@
 // SHOT_LUFS at its loudest moment (it's too short for a steady level):
 // a little above the rain, so steps carry through a downpour.
 //
+// A recording of several takes of one sound (SPLITS) is cut into its takes
+// where it falls silent (below SILENCE for at least `gap` seconds), each
+// take from just before it starts to just after it dies away, then built
+// like a one-shot: door1.ogg, door2.ogg, ... It must hold exactly `count`
+// takes, so a change in the recording that would merge or split one fails
+// the build instead of shifting every sound along.
+//
 // Music is played through, not looped seamlessly, so it's only brought to
 // MUSIC_LUFS over the whole piece (so one piece is as loud as the next) and
 // encoded. Music that came compressed (an MP3) goes in assets/sound/music
@@ -67,6 +74,7 @@ const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const TARGET_LUFS = -26;   // every loop's bed of rain, as loud as this
 const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as music/rain.mp3)
 const SHOT_LUFS = -22;     // a one-shot's loudest moment, as loud as this
+const SILENCE = -60;       // dBFS: quieter than this is the silence between takes
 const CEILING = 0.89;      // the limiter keeps peaks under this (-1 dBFS: room for the encoder)
 const QUALITY = 5;   // Vorbis quality, 0-10 (5: about 160 kbit/s stereo, clean for rain)
 
@@ -108,6 +116,12 @@ const ONE_SHOTS = [
     {source: 'footstep.flac', out: 'steps/footstep.ogg', length: 0.3}
 ];
 
+// recording of several takes -> one sound per take, numbered from 1.
+const SPLITS = [
+    // Eight doors opening and closing, about half a second to a second each.
+    {source: 'door.flac', out: n => `doors/door${n}.ogg`, count: 8, gap: 0.3}
+];
+
 function ffmpeg(args, input) {
     return execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', ...args], {input, maxBuffer: 1 << 30});
 }
@@ -147,6 +161,37 @@ function cut({channels, rate, samples}, seconds) {
     return {channels, rate, samples: out};
 }
 
+/**
+ * The takes of a recording, each a sound of its own: cut where it stays below
+ * SILENCE for `gap` seconds, from 5 ms before a take to 20 ms after it, with
+ * 2 ms faded in and 10 ms out so neither end clicks.
+ */
+function split({channels, rate, samples}, gap) {
+    const frames = samples.length / channels;
+    const threshold = 32768 * Math.pow(10, SILENCE / 20);
+    const loud = f => {
+        for (let c = 0; c < channels; c++) if (Math.abs(samples[f * channels + c]) > threshold) return true;
+        return false;
+    };
+    const runs = [];
+    for (let f = 0; f < frames; f++) {
+        if (!loud(f)) continue;
+        const last = runs[runs.length - 1];
+        if (last && f - last.end < gap * rate) last.end = f + 1;
+        else runs.push({start: f, end: f + 1});
+    }
+    return runs.map(({start, end}) => {
+        const from = Math.max(0, start - Math.round(0.005 * rate)), to = Math.min(frames, end + Math.round(0.02 * rate));
+        const out = samples.slice(from * channels, to * channels);
+        const length = to - from, fadeIn = Math.round(0.002 * rate), fadeOut = Math.round(0.01 * rate);
+        for (let f = 0; f < length; f++) {
+            const g = Math.min(1, (f + 1) / fadeIn, (length - f) / fadeOut);
+            if (g < 1) for (let c = 0; c < channels; c++) out[f * channels + c] = Math.round(out[f * channels + c] * g);
+        }
+        return {channels, rate, samples: out};
+    });
+}
+
 /** Any sound file, decoded to 16-bit samples, interleaved. */
 function decode(file) {
     return readWav(ffmpeg(['-i', file, '-f', 'wav', '-c:a', 'pcm_s16le', '-']));
@@ -163,6 +208,8 @@ function readWav(buf) {
         const body = buf.subarray(pos + 8, Math.min(buf.length, pos + 8 + len));
         if (id === 'fmt ') {
             format = {code: body.readUInt16LE(0), channels: body.readUInt16LE(2), rate: body.readUInt32LE(4), bits: body.readUInt16LE(14)};
+            // WAVE_FORMAT_EXTENSIBLE (written for a recording with a channel layout): the real code is the sub-format's.
+            if (format.code === 0xFFFE && body.length >= 26) format.code = body.readUInt16LE(24);
         } else if (id === 'data') {
             data = body;
             break;
@@ -268,17 +315,28 @@ for (const piece of MUSIC) {
     console.log(`${piece.source} -> ${piece.out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS, ${kb} KB)`);
 }
 
-for (const shot of ONE_SHOTS) {
-    const sound = cut(decode(path.join(SOURCE, shot.source)), shot.length);
-    const outPath = path.join(OUT, shot.out);
+/** A one-shot: brought to SHOT_LUFS at its loudest and encoded. */
+function buildShot(sound, label, out) {
+    const outPath = path.join(OUT, out);
     fs.mkdirSync(path.dirname(outPath), {recursive: true});
     const wav = writeWav(sound);
     const gain = SHOT_LUFS - peakLoudness(wav);
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=1:release=50:level=disabled:latency=1`];
     ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath], wav);
     const level = peakLoudness(writeWav(decode(outPath)));
+    const secs = (sound.samples.length / sound.channels / sound.rate).toFixed(2);
     const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
-    console.log(`${shot.source} -> ${shot.out} (${shot.length} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS at its loudest, ${kb} KB)`);
+    console.log(`${label} -> ${out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS at its loudest, ${kb} KB)`);
+}
+
+for (const shot of ONE_SHOTS) {
+    buildShot(cut(decode(path.join(SOURCE, shot.source)), shot.length), shot.source, shot.out);
+}
+
+for (const set of SPLITS) {
+    const takes = split(decode(path.join(SOURCE, set.source)), set.gap);
+    if (takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);
+    takes.forEach((take, i) => buildShot(take, `${set.source} #${i + 1}`, set.out(i + 1)));
 }
 
 fs.writeFileSync(LENGTHS, `// Generated by scripts/build-sound-loops.js from assets/source/sound. Do not edit.

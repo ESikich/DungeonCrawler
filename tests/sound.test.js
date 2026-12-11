@@ -209,6 +209,31 @@ function testCampfireSound() {
     assert(fs.existsSync(path.join(rootDir, url)) && run('!!Game.SoundLoops[Game.Soundscape.CAMPFIRE.url]'), 'the campfire loop should be built: ' + url);
 }
 
+function testHearthSound() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape;
+        Game.Controller.initGame();
+        const move = (dx, dy) => Game.Controller.handleMove(dx, dy);
+        move(1, 0); move(0, -1); move(1, 0); move(0, -1);
+        const inside = Game.Areas.where() === 'cottage';
+        const room = Game.Cottage.climate();
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        // A campfire outside, at the same numbers as the hero's place in here: not heard.
+        const eid = Game.Campfire.place(pos.x, pos.y, 120);
+        room.lit = true;
+        const lit = SS.campfire();
+        room.lit = false;
+        const out = SS.campfire().gain;
+        Game.ECS.destroyEntity(eid);
+        Game.Controller.initGame();
+        return {inside, lit, out};
+    })()`);
+    assert(result.inside, 'the test should be in the cottage');
+    assert(result.lit.gain > 0, 'a lit hearth should crackle: ' + JSON.stringify(result));
+    assert(result.lit.gain <= run('Game.Soundscape.CAMPFIRE.gain * Game.Soundscape.HEARTH') + 1e-9, 'the hearth should be quieter than a campfire: ' + JSON.stringify(result));
+    assert(result.out === 0, 'a cold hearth is silent, and fires outside are not heard: ' + JSON.stringify(result));
+}
+
 function testFootsteps() {
     const result = run(`(function() {
         const SS = Game.Soundscape;
@@ -247,6 +272,20 @@ function testFootsteps() {
     assert(result.sounds.every(url => typeof url === 'string' && url.length > 0), 'every surface should have a step sound');
     const missing = result.sounds.filter(url => !fs.existsSync(path.join(rootDir, url)));
     assert(missing.length === 0, 'missing step sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
+}
+
+function testDoorSounds() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape;
+        const played = [];
+        for (let i = 0; i < 200; i++) played.push(SS.door());
+        return {doors: SS.DOORS, played};
+    })()`);
+    assert(result.doors.length === 8, 'eight door sounds: ' + result.doors.length);
+    const missing = result.doors.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    assert(missing.length === 0, 'missing door sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
+    assert(result.played.every((url, i) => result.doors.includes(url) && (i === 0 || url !== result.played[i - 1])), 'a door sound should never play twice running');
+    assert(new Set(result.played).size === 8, 'every door sound should get played');
 }
 
 function testNilsTheme() {
@@ -414,4 +453,4 @@ function testWildlifeSounds() {
     }
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testWildlifeSounds, testFootsteps, testNilsTheme, testFishingMusic};
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testNilsTheme, testFishingMusic};

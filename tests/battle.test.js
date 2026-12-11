@@ -172,7 +172,9 @@ function testItemsInBattle() {
             inv.items.length = 0;
             inv.items.push(Game.Items.dataFor('potion'), Game.Items.dataFor('bomb'), Game.Items.dataFor('bedroll'));
             hp.hp = 10;
-            Game.ECS.getComponent(goblin, 'stats').accuracy = -999;   // (its blows all miss)
+            // Its blows all miss: a hit's chance never falls under 50%, however poor its aim, so the dice are fixed.
+            const random = Math.random;
+            Math.random = () => 0.99;
             B.begin(goblin, 'player');
             B.opening();
             out.usable = B.usableItems().map(u => u.item.name);
@@ -188,6 +190,7 @@ function testItemsInBattle() {
             const boom = B.act({type: 'item', index: bomb.index});
             out.boomKinds = boom.map(b => b.kind);
             out.over = B.current().over;
+            Math.random = random;
             playOut();
             out.after = S.name();
             return out;
@@ -208,7 +211,10 @@ function testLosingABattle() {
             const out = {};
             hp.hp = 1;
             const g = Game.ECS.getComponent(goblin, 'stats');
-            g.accuracy = 999; g.strength = 999;
+            g.strength = 999;
+            // Its blow lands: a hit's chance never passes 98%, however good its aim, so the dice are fixed.
+            const random = Math.random;
+            Math.random = () => 0;
             B.begin(goblin, 'player');
             const s = S.top();
             for (let i = 0; i < 6 && s.mode !== 'command'; i++) { key('Enter'); S.update(0.05, Date.now()); }
@@ -216,6 +222,7 @@ function testLosingABattle() {
             key('Enter');
             out.over = B.current() && B.current().over;
             out.held = S.list().join(',');
+            Math.random = random;
             playOut();
             out.after = S.list().join(',');
             out.killedBy = Game.stats.killedBy;

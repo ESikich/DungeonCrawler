@@ -87,8 +87,10 @@ const {
     testSoundSettings,
     testRainSoundscape,
     testCampfireSound,
+    testHearthSound,
     testWildlifeSounds,
     testFootsteps,
+    testDoorSounds,
     testNilsTheme,
     testFishingMusic,
     testBedrollKeepsRainOff,
@@ -195,8 +197,10 @@ testGlowSurvivesLeavingAPlace();
 testSoundSettings();
 testRainSoundscape();
 testCampfireSound();
+testHearthSound();
 testWildlifeSounds();
 testFootsteps();
+testDoorSounds();
 testNilsTheme();
 testFishingMusic();
 testBedrollKeepsRainOff();
