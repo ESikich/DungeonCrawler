@@ -171,9 +171,9 @@ Game.HUD = (function() {
         ctx.restore();
     }
 
-    // A small boxed label; returns its width.
-    function drawChip(ctx, text, x, y, color) {
-        ctx.font = Game.font(17);
+    // A small boxed label, its text `px` high; returns its width.
+    function drawChip(ctx, text, x, y, color, px = 17) {
+        ctx.font = Game.font(px);
         const w = Math.ceil(ctx.measureText(text).width) + VITALS.chipPad * 2;
         const h = VITALS.chipHeight;
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -182,7 +182,7 @@ Game.HUD = (function() {
         ctx.lineWidth = 1;
         ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
         ctx.fillStyle = color;
-        ctx.fillText(text, x + VITALS.chipPad, y + 4);
+        ctx.fillText(text, x + VITALS.chipPad, y + Math.round((h - px) / 2) + 1);
         return w;
     }
 
@@ -213,34 +213,53 @@ Game.HUD = (function() {
         },
 
         // Tiredness, hunger, body heat and wetness (a word each, in its stage's colour), then
-        // the effects as chips, as many as fit, and how many more.
+        // the effects (all of them buffs) as chips. The conditions always show: the
+        // chips get smaller until everything fits, or failing that until the
+        // conditions and a '+3 BUFFS' chip do, with as many buffs between as fit.
         renderConditions(ctx, x, y, width, components) {
-            const chips = [];
-            if (components.tired) chips.push({text: components.tired.tag, color: TIRED_COLORS[components.tired.key] || COLORS.text});
+            const conds = [];
+            if (components.tired) conds.push({text: components.tired.tag, color: TIRED_COLORS[components.tired.key] || COLORS.text});
             if (components.hungry) {
                 const blink = components.hungry.key === 'starving' && Math.floor(Date.now() / 500) % 2;
-                chips.push({text: components.hungry.tag, color: blink ? '#922' : HUNGER_COLORS[components.hungry.key] || COLORS.text});
+                conds.push({text: components.hungry.tag, color: blink ? '#922' : HUNGER_COLORS[components.hungry.key] || COLORS.text});
             }
             if (components.heat) {
                 const k = components.heat.key;
                 const blink = (k === 'hypothermic' || k === 'heatstroke') && Math.floor(Date.now() / 500) % 2;
-                chips.push({text: components.heat.tag, color: blink ? (k === 'heatstroke' ? '#922' : '#239') : HEAT_COLORS[k] || COLORS.text});
+                conds.push({text: components.heat.tag, color: blink ? (k === 'heatstroke' ? '#922' : '#239') : HEAT_COLORS[k] || COLORS.text});
             }
-            if (components.wet) chips.push({text: components.wet.tag, color: WET_COLORS[components.wet.key] || COLORS.text});
+            if (components.wet) conds.push({text: components.wet.tag, color: WET_COLORS[components.wet.key] || COLORS.text});
             // 'SPD (12t)' reads as 'SPD 12' on a chip: the turns left.
-            for (const label of components.effects) chips.push({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status});
-            ctx.font = Game.font(17);
-            const more = n => '+' + n;
+            const buffs = components.effects.map(label => ({text: label.replace(/ \((\d+)t\)$/, ' $1'), color: COLORS.status}));
+            const more = n => ({text: '+' + n + ' BUFF' + (n > 1 ? 'S' : ''), color: COLORS.status});
+
+            const GAP = VITALS.chipGap, MIN_PX = 12;
+            const chipW = c => Math.ceil(ctx.measureText(c.text).width) + VITALS.chipPad * 2;
+            const rowW = (chips, px) => {
+                ctx.font = Game.font(px);
+                return chips.reduce((sum, c) => sum + chipW(c) + GAP, -GAP);
+            };
+            const all = conds.concat(buffs);
+            const fits = px => rowW(all, px) <= width || rowW(conds.concat(buffs.length ? [more(buffs.length)] : []), px) <= width;
+            let px = 17;
+            while (px > MIN_PX && rowW(all, px) > width) px--;
+            if (rowW(all, px) > width) {
+                // Not everything: back up to the biggest size the conditions and the count fit at.
+                px = 17;
+                while (px > MIN_PX && !fits(px)) px--;
+            }
+            ctx.font = Game.font(px);
             let cx = x;
-            for (let i = 0; i < chips.length; i++) {
-                const w = Math.ceil(ctx.measureText(chips[i].text).width) + VITALS.chipPad * 2;
-                const left = chips.length - i - 1;
-                const reserve = left > 0 ? Math.ceil(ctx.measureText(more(left)).width) + VITALS.chipPad * 2 + VITALS.chipGap : 0;
-                if (cx + w + reserve > x + width) {
-                    drawChip(ctx, more(chips.length - i), cx, y, COLORS.textDim);
+            const draw = c => { cx += drawChip(ctx, c.text, cx, y, c.color, px) + GAP; };
+            conds.forEach(draw);
+            for (let i = 0; i < buffs.length; i++) {
+                const left = buffs.length - i - 1;
+                const reserve = left > 0 ? chipW(more(left)) + GAP : 0;
+                if (cx + chipW(buffs[i]) + reserve > x + width) {
+                    draw(more(buffs.length - i));
                     return;
                 }
-                cx += drawChip(ctx, chips[i].text, cx, y, chips[i].color) + VITALS.chipGap;
+                draw(buffs[i]);
             }
         },
 

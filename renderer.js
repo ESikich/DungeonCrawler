@@ -55,7 +55,7 @@ Game.Renderer = (function() {
     const LURE_ART = ['worm', 'leech', 'minnow', 'jig', 'spinner', 'spoon', 'crankbait', 'topwater'];
     // Items drawn from one grey sprite, tinted with the item's own colour
     // (an item's `tint`): potions, elixirs, scrolls and relics.
-    const ITEM_ART = ['tackleBox', 'tinderbox', 'waders', 'sandwich', 'thermosOfCoffee', 'trailRation', 'cookedFishFillet',
+    const ITEM_ART = ['tackleBox', 'tipUp', 'tinderbox', 'waders', 'sandwich', 'thermosOfCoffee', 'trailRation', 'cookedFishFillet',
         'potionBottle', 'elixirFlask', 'scroll', 'relic', 'bomb', 'goldCoin'];
 
     // Tinted copies of grey sprites, made once each: by name and colour.
@@ -389,11 +389,18 @@ Game.Renderer = (function() {
     // while it waits, sprung up and waving once a fish takes the minnow.
     function renderTipUp(tip, x, y) {
         const T = Game.config.TILE_SIZE, u = T / 32;
-        const cx = x + T / 2, cy = y + T * 0.62;
+        const image = tileImages.tipUpSet;
+        const ready = image && image.complete && image.naturalWidth > 0;
+        const cx = x + T / 2, cy = y + (ready ? 26 : 20) * u;
         ctx.fillStyle = 'rgb(28, 52, 74)';
         ctx.beginPath();
         ctx.ellipse(cx, cy, 6 * u, 3.5 * u, 0, 0, Math.PI * 2);
         ctx.fill();
+        if (ready) {
+            const frame = Game.TipUps.flagUp(tip) ? 1 + Math.floor(animationSeconds() * 4) % 2 : 0;
+            ctx.drawImage(image, frame * 32, 0, 32, 32, x, y, T, T);
+            return;
+        }
         ctx.fillStyle = 'rgb(122, 84, 46)';
         ctx.fillRect(cx - 11 * u, cy - 1 * u, 22 * u, 2 * u);              // the cross piece over the hole
         ctx.fillRect(cx - 1 * u, cy - 5 * u, 2 * u, 9 * u);                // and the other, seen end-on
@@ -490,6 +497,7 @@ Game.Renderer = (function() {
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
             for (const name of ITEM_ART) loadTileImage(name, 'assets/sprites/items/' + name + '.png');
+            loadTileImage('tipUpSet', 'assets/sprites/items/tipUpSet.png');
             for (const id of FISH_ART) {
                 loadTileImage('fish.' + id, 'assets/sprites/fish/' + id + '.png');
                 loadTileImage('fishLarge.' + id, 'assets/sprites/fishLarge/' + id + '.png');

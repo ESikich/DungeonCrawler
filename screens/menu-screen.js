@@ -477,15 +477,73 @@
         divider(226);
         renderCondition(playerEid, x, 240, right - x);
 
-        divider(418);
-        heading('EFFECTS', x, 432);
-        const effects = Game.Effects.labels(playerEid);
-        if (!effects.length) text('None right now.', x, 458, '#667', 16);
-        else {
-            ctx.font = font(16);
-            Game.Draw.wrapLines(ctx, effects.join('   '), right - x).slice(0, 3)
-                .forEach((line, i) => text(line, x, 458 + i * 22, '#8f8', 16));
+        divider(392);
+        renderEffects(playerEid, x, 402, right - x);
+    }
+
+    // What a stage of tiredness, hunger, body heat or wetness does to you, in short.
+    const pct = m => '+' + Math.round((m - 1) * 100) + '%';
+    function conditionEffects(playerEid) {
+        const H = Game.HUD.STAGE_COLORS;
+        const out = [];
+        const add = (stage, colors, parts) => {
+            if (stage.tag) out.push({name: stageWord(stage), detail: parts.filter(Boolean).join(', ') || 'no effect yet',
+                color: colors[stage.key] || '#f88'});
+        };
+        const tired = Game.Tiredness.stage();
+        add(tired, H.tired, [
+            tired.step > 1 && tired.step + 'x slower steps',
+            tired.vision && '-' + tired.vision + ' sight in dark',
+            tired.key === 'exhausted' && 'dozing off'
+        ]);
+        const hunger = Game.Hunger.stage();
+        add(hunger, H.hunger, [
+            hunger.strength && '-' + hunger.strength + ' STR',
+            hunger.sleepHeal < 1 && (hunger.sleepHeal > 0 ? 'half sleep healing' : 'no sleep healing'),
+            hunger.tiring > 1 && 'tiring ' + pct(hunger.tiring),
+            hunger.key === 'starving' && 'losing HP'
+        ]);
+        const heat = Game.BodyHeat.stage();
+        add(heat, H.heat, [
+            heat.strength && '-' + heat.strength + ' STR',
+            heat.hunger > 1 && 'hunger ' + pct(heat.hunger),
+            heat.tiring > 1 && 'tiring ' + pct(heat.tiring),
+            heat.hurtMinutes && 'losing HP'
+        ]);
+        const wet = Game.BodyHeat.wetStage();
+        add(wet, H.wet, [
+            'chills you',
+            wet.tiring && 'tiring +' + Math.round(wet.tiring * 100) + '%'
+        ]);
+        return out;
+    }
+
+    // Everything on you: each condition on a line of its own, in its colour,
+    // with what it does; then the potions and the like (all buffs), with the
+    // turns they have left, run together.
+    function renderEffects(playerEid, x, y, w) {
+        heading('EFFECTS', x, y);
+        const conds = conditionEffects(playerEid);
+        const buffs = Game.Effects.labels(playerEid);
+        const top = y + 22, ROW = 17, ROWS = 6, PX = 14, NAME_W = 118;
+        if (!conds.length && !buffs.length) {
+            text('None right now.', x, top, '#667', 16);
+            return;
         }
+        conds.forEach((c, i) => {
+            text(c.name, x, top + i * ROW, c.color, PX);
+            text(fit(c.detail, w - NAME_W, PX), x + NAME_W, top + i * ROW, '#aab', PX);
+        });
+        // The buffs, as many to a line as fit, never split.
+        ctx.font = font(PX);
+        const lines = [];
+        for (const b of buffs) {
+            const last = lines.length - 1;
+            if (last >= 0 && ctx.measureText(lines[last] + '   ' + b).width <= w) lines[last] += '   ' + b;
+            else lines.push(b);
+        }
+        lines.slice(0, ROWS - conds.length)
+            .forEach((line, i) => text(line, x, top + (conds.length + i) * ROW, '#8f8', PX));
     }
 
     function renderStats(playerEid, x, y, w) {
@@ -542,7 +600,7 @@
     function renderCondition(playerEid, x, y, w) {
         heading('CONDITION', x, y);
         const H = Game.HUD.STAGE_COLORS;
-        const row = i => y + 28 + i * 30;
+        const row = i => y + 28 + i * 24;
 
         const hp = Game.ECS.getComponent(playerEid, 'health');
         const maxHp = Game.Effects.maxHp(playerEid);

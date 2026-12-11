@@ -383,6 +383,7 @@
             kind: 'gear',
             spawns: false,
             name: 'Tip-up',
+            sprite: 'tipUp',
             glyph: '!',
             color: 'orange',
             rarity: 'common',
