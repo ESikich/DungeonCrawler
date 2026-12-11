@@ -58,6 +58,7 @@ const {
     testItemSpritesExist,
     testGoldDropLeavesRegistryAlone,
     testSpawnTableFromCatalog,
+    testItemStacking,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
     testMonsterCreation,
@@ -161,6 +162,7 @@ testItemTaxonomy();
 testItemSpritesExist();
 testGoldDropLeavesRegistryAlone();
 testSpawnTableFromCatalog();
+testItemStacking();
 testNewItemEffects();
 testEffectsAddUpAndWearOff();
 testBedroll();

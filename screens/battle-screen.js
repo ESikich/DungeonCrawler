@@ -963,7 +963,7 @@
                     ctx.drawImage(img, cx, cy - 20, 26, 26);
                 }
                 ctx.fillStyle = Game.Draw.rarityColor(item.rarity);
-                ctx.fillText(fitText(ctx, item.name, 300), cx + 34, cy);
+                ctx.fillText(fitText(ctx, Game.Items.nameWithCount(item), 300), cx + 34, cy);
                 if (k === s.itemAt && blink) cursor(ctx, cx - 26, cy - 8);
             }
             if (top > 0) arrow(ctx, x + w - 30, y + 54, -1);

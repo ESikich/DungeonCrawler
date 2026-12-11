@@ -107,6 +107,64 @@ function testItemTaxonomy() {
     assert(result.bombKinds.every(kind => kind === 'bomb'), 'bomb IDs should be kind=bomb');
 }
 
+// The same potion, elixir, scroll, bomb or coffee shares a pack slot:
+// scrolls up to 10, the rest up to 5.
+function testItemStacking() {
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const I = Game.Items, eid = Game.world.playerEid;
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const pos = Game.ECS.getComponent(eid, 'position');
+            inv.items.length = 0;
+            const out = {};
+            out.limits = ['potion', 'strength', 'scrollMapping', 'bomb', 'thermos', 'sandwich', 'vitality'].map(t => I.stackLimit(I.dataFor(t)));
+
+            // Picking up: six potions are a stack of five and one more.
+            for (let i = 0; i < 6; i++) { I.create('potion', pos.x, pos.y); I.pickupAt(pos.x, pos.y); }
+            out.potions = inv.items.map(I.countOf);
+            // Twelve scrolls of mapping: ten, then two.
+            for (let i = 0; i < 12; i++) I.addToPack(inv, I.dataFor('scrollMapping'));
+            out.slots = I.packItems(inv).length;
+            out.scrolls = inv.items.filter(it => it.utilityType === 'mapping').map(I.countOf);
+            // Different potions don't share.
+            I.addToPack(inv, I.dataFor('megaHeal'));
+            out.mega = inv.items.filter(it => it.name === 'Greater Healing Potion').length;
+
+            // Using one takes one off the stack.
+            const hp = Game.ECS.getComponent(eid, 'health');
+            hp.hp = 10;
+            I.useInventoryItem(0);
+            out.afterUse = I.countOf(inv.items[0]);
+
+            // A full pack still tops up the stacks with room (4 + 1 of 5: room for 5), and leaves the rest on the ground.
+            while (!I.packFull(inv)) inv.items.push(I.dataFor('sandwich'));
+            out.roomForPotion = I.roomFor(inv, I.dataFor('potion'));
+            const pile = I.createFromData(Object.assign({}, I.dataFor('potion'), {count: 6}), pos.x, pos.y);
+            I.pickupAt(pos.x, pos.y);
+            out.topped = I.countOf(inv.items[0]);
+            out.leftOnGround = Game.ECS.getComponent(pile, 'item') && I.countOf(Game.ECS.getComponent(pile, 'item'));
+            out.roomForSandwich = I.roomFor(inv, I.dataFor('sandwich'));
+
+            // Dropping drops the whole stack, as one pile that picks up again.
+            Game.ECS.destroyEntity(pile);
+            I.dropInventoryItem(2);   // the ten scrolls
+            out.dropped = Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => Game.ECS.getComponent(e, 'item')).filter(Boolean).map(I.nameWithCount);
+            Game.Controller.initGame();
+            return out;
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(JSON.stringify(result.limits) === '[5,5,10,5,5,1,1]', 'potions, elixirs, bombs and coffee should stack to 5, scrolls to 10, nothing else: ' + show);
+    assert(JSON.stringify(result.potions) === '[5,1]', 'six potions should be a stack of five and one: ' + show);
+    assert(JSON.stringify(result.scrolls) === '[10,2]' && result.slots === 4, 'twelve scrolls should take two slots: ' + show);
+    assert(result.mega === 1, "different potions shouldn't stack: " + show);
+    assert(result.afterUse === 4, 'using one should take one off the stack: ' + show);
+    assert(result.roomForPotion === 5 && result.topped === 5 && result.leftOnGround === 1 && result.roomForSandwich === 0,
+        'a full pack should top up a stack and leave the rest on the ground: ' + show);
+    assert(result.dropped.length === 1 && /x10$/.test(result.dropped[0]), 'dropping a stack should leave one pile of it: ' + show);
+}
+
 function testNewItemEffects() {
     const result = run(`
         (function() {
@@ -605,6 +663,7 @@ module.exports = {
     testCombatDamageEvent,
     testItemCreation,
     testItemTaxonomy,
+    testItemStacking,
     testNewItemEffects,
     testEffectsAddUpAndWearOff,
     testMonsterCreation,

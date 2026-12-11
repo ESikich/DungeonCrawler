@@ -405,6 +405,7 @@ Game.Items = (function() {
         definePotion(options) {
             return Object.assign({
                 kind: 'potion',
+                stack: 5,   // how many of the same share one pack slot (see addToPack)
                 sprite: 'potionBottle', tint: true,   // grey, tinted with its colour
                 glyph: '!',
                 rarity: 'common',
@@ -415,6 +416,7 @@ Game.Items = (function() {
         defineElixir(options) {
             return Object.assign({
                 kind: 'elixir',
+                stack: 5,
                 sprite: 'elixirFlask', tint: true,   // grey, tinted with its colour
                 glyph: '!',
                 rarity: 'rare',
@@ -425,6 +427,7 @@ Game.Items = (function() {
         defineScroll(options) {
             return Object.assign({
                 kind: 'scroll',
+                stack: 10,
                 sprite: 'scroll', tint: true,   // grey, tinted with its colour
                 glyph: '?',
                 rarity: 'common',
@@ -446,6 +449,7 @@ Game.Items = (function() {
         defineBomb(options) {
             return Object.assign({
                 kind: 'bomb',
+                stack: 5,
                 sprite: 'bomb',
                 glyph: '*',
                 rarity: 'common',
@@ -574,9 +578,80 @@ Game.Items = (function() {
         return inv ? inv.items.filter(takesSlot) : [];
     }
 
-    /** Whether `inv` has no room for another item. */
+    /** Whether `inv` has no free pack slot. */
     function packFull(inv) {
         return !inv || packItems(inv).length >= inv.capacity;
+    }
+
+    // --- Stacks: the same potion, elixir, scroll, bomb or coffee shares a
+    // slot, up to the item's `stack` (10 scrolls, 5 of the others). A slot
+    // holds `count` of its item (1 if it has none). ---
+
+    /** How many `item` is: its stack's count. */
+    function countOf(item) {
+        return item && item.count > 1 ? item.count : 1;
+    }
+
+    /** How many of `item` one slot holds. */
+    function stackLimit(item) {
+        return item && item.stack > 1 ? item.stack : 1;
+    }
+
+    /** Whether `a` and `b` are the same thing, to share a stack. */
+    function sameKind(a, b) {
+        return a.name === b.name && a.effect === b.effect && a.kind === b.kind && stackLimit(a) > 1;
+    }
+
+    /** How many of `item` `inv` has room for: what its stacks still hold, and the free slots. */
+    function roomFor(inv, item) {
+        if (!inv) return 0;
+        if (item.fishingGear) return Infinity;
+        const limit = stackLimit(item);
+        let room = (inv.capacity - packItems(inv).length) * limit;
+        for (const it of packItems(inv)) if (sameKind(it, item)) room += Math.max(0, limit - countOf(it));
+        return room;
+    }
+
+    /**
+     * Put `item` (a copy is kept; its count is how many) in `inv`: topping
+     * up its stacks first, then a new slot each. Returns how many went in
+     * (fewer when the pack fills).
+     */
+    function addToPack(inv, item) {
+        if (!inv) return 0;
+        const limit = stackLimit(item);
+        let left = countOf(item);
+        for (const it of packItems(inv)) {
+            if (!left) break;
+            if (!sameKind(it, item)) continue;
+            const add = Math.min(left, limit - countOf(it));
+            if (add > 0) {
+                it.count = countOf(it) + add;
+                left -= add;
+            }
+        }
+        while (left > 0 && (item.fishingGear || !packFull(inv))) {
+            const copy = JSON.parse(JSON.stringify(item));
+            const take = Math.min(left, limit);
+            if (take > 1) copy.count = take; else delete copy.count;
+            inv.items.push(copy);
+            left -= take;
+        }
+        return countOf(item) - left;
+    }
+
+    /** Take one from the stack at `index` in `inv` (the slot empties with the last). */
+    function takeOne(inv, index) {
+        const item = inv.items[index];
+        if (!item) return;
+        if (countOf(item) > 1) item.count -= 1;
+        else inv.items.splice(index, 1);
+    }
+
+    /** `item`'s name, with how many there are: 'Healing Potion x3'. */
+    function nameWithCount(item) {
+        const n = countOf(item);
+        return (item.name || 'Item') + (n > 1 ? ' x' + n : '');
     }
 
     /** The item `inv` has worn in gear slot `slot` ('head', 'body', 'legs', 'feet', 'hands'), or null. */
@@ -608,7 +683,7 @@ Game.Items = (function() {
         const eid = Game.ECS.createEntity();
         Game.ECS.addComponent(eid, 'position', {x: x, y: y});
         Game.ECS.addComponent(eid, 'item', JSON.parse(JSON.stringify(data)));
-        Game.ECS.addComponent(eid, 'descriptor', {name: data.name, glyph: data.glyph, color: data.color, sprite: data.sprite,
+        Game.ECS.addComponent(eid, 'descriptor', {name: nameWithCount(data), glyph: data.glyph, color: data.color, sprite: data.sprite,
             tint: data.tint ? data.color : undefined});
         Game.ECS.addComponent(eid, 'blocker', {passable: true});
         const glow = RARITY_GLOW[data.rarity];
@@ -732,12 +807,20 @@ Game.Items = (function() {
                     pickupHandlers[item.kind](item);
                     Game.ECS.destroyEntity(eid);
                 } else {
-                    if (!item.fishingGear && packFull(inv)) {
-                        addMessage('Inventory full!'); 
-                        continue; 
+                    // Topping up a stack needs no free slot; what doesn't fit stays on the ground.
+                    const took = addToPack(inv, item);
+                    if (!took) {
+                        addMessage('Inventory full!');
+                        continue;
                     }
-                    inv.items.push(JSON.parse(JSON.stringify(item)));
-                    const name = item.name || 'item';
+                    const name = (item.name || 'item') + (took > 1 ? ' x' + took : '');
+                    if (took < countOf(item)) {
+                        item.count = countOf(item) - took;
+                        Game.ECS.getComponent(eid, 'descriptor').name = nameWithCount(item);
+                        addMessage('Picked up ' + name + '. No room for the rest.');
+                        Game.stats.itemsPickedUp += took;
+                        continue;
+                    }
                     const rarity = item.rarity || 'common';
                     const color = rarity === 'epic' ? 'Epic ' : rarity === 'rare' ? 'Rare ' : '';
 
@@ -750,7 +833,7 @@ Game.Items = (function() {
 
                     Game.ECS.destroyEntity(eid);
                     addMessage('Picked up ' + color + name + '.');
-                    Game.stats.itemsPickedUp++;
+                    Game.stats.itemsPickedUp += took;
                     // Core items explain themselves the first time they're found.
                     if (item.notice) showItemNotice(item);
                 }
@@ -785,9 +868,7 @@ Game.Items = (function() {
             used = true;
         }
 
-        if (used && !item.reusable) {
-            inv.items.splice(index, 1);
-        }
+        if (used && !item.reusable) takeOne(inv, inv.items.indexOf(item));
         return used;
     }
 
@@ -800,8 +881,8 @@ Game.Items = (function() {
         if (!inv || !ppos || index < 0 || index >= inv.items.length) return false;
         const data = inv.items[index];
         data.worn = false;   // worn gear (waders) comes off to be dropped
-        Game.Items.createFromData(data, ppos.x, ppos.y);
-        addMessage('Dropped ' + (data.name || 'item') + '.');
+        Game.Items.createFromData(data, ppos.x, ppos.y);   // (a stack drops as one pile)
+        addMessage('Dropped ' + nameWithCount(data) + '.');
         inv.items.splice(index, 1);
         Game.stats.itemsDropped++;
         return true;
@@ -828,6 +909,12 @@ Game.Items = (function() {
         takesSlot,
         packFull,
         wornIn,
+        countOf,
+        stackLimit,
+        roomFor,
+        addToPack,
+        takeOne,
+        nameWithCount,
         /** Show `item`'s notice (how it works), the first time only: for items got some other way than picking up. */
         showNotice(item) {
             if (item && item.notice) showItemNotice(item);

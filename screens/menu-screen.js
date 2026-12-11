@@ -909,6 +909,20 @@
                 text(item.glyph || '?', x + size / 2, y + size / 2 + 1, item.color || '#fff', Math.round(size * 0.55), 'center');
                 ctx.restore();
             }
+            // A stack: how many, in the bottom right corner.
+            const count = Items.countOf(item);
+            if (count > 1) {
+                ctx.save();
+                ctx.font = font(Math.max(11, Math.round(size * 0.3)));
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'alphabetic';
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#000';
+                ctx.strokeText(String(count), x + size - 3, y + size - 3);
+                ctx.fillStyle = '#fff';
+                ctx.fillText(String(count), x + size - 3, y + size - 3);
+                ctx.restore();
+            }
         } else if (label) {
             ctx.save();
             ctx.textBaseline = 'middle';
@@ -951,7 +965,7 @@
             return;
         }
         const item = picked.item;
-        const name = (item.name || 'Item') + (item.worn ? '  (worn)' : '');
+        const name = Items.nameWithCount(item) + (item.worn ? '  (worn)' : '') + (Items.stackLimit(item) > 1 ? '  (stacks to ' + Items.stackLimit(item) + ')' : '');
         text(name, x, y, Game.Draw.rarityColor(item.rarity), 20);
         ctx.font = font(16);
         const notice = screen.notice && screen.notice.index === picked.index ? screen.notice.text : null;

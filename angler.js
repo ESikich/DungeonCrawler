@@ -493,7 +493,6 @@ Game.Angler = (function() {
         const ts = T.state();
         const water = Game.Fishing.environment().water.lake;
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-        const room = !Game.Items.packFull(inv);
         const gold = Game.state.playerGold || 0;
         const out = [];
         for (const s of STOCK) {
@@ -502,10 +501,10 @@ Game.Angler = (function() {
             if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
-            else if (s.item && !room && !Game.Items.dataFor(s.item).fishingGear) { ok = false; why = 'your pack is full'; }
+            else if (s.item && Game.Items.roomFor(inv, Game.Items.dataFor(s.item)) < 1) { ok = false; why = 'your pack is full'; }
             else if (gold < s.price) { ok = false; why = 'not enough gold'; }
             const have = s.bait ? ts.bait[s.bait] || 0 : s.lure ? ts.lures[s.lure] || 0
-                : inv ? inv.items.filter(it => it.id === s.item).length : 0;
+                : inv ? inv.items.filter(it => it.id === s.item).reduce((n, it) => n + Game.Items.countOf(it), 0) : 0;
             out.push({id: s.id, name: s.name, desc: s.desc, price: s.price, ok, why, have});
         }
         return out;
@@ -530,7 +529,7 @@ Game.Angler = (function() {
             const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
             const data = JSON.parse(JSON.stringify(Game.Items.dataFor(s.item)));
             data.id = s.item;
-            inv.items.push(data);
+            Game.Items.addToPack(inv, data);   // (onto a stack of the same, if there's one)
             Game.Items.showNotice(data);   // how it works, the first time (the tinderbox)
         }
         Game.state.playerGold -= s.price;
@@ -574,7 +573,7 @@ Game.Angler = (function() {
 
 // His coffee: drink it to feel less tired.
 Game.Items.register('thermos', {
-    kind: 'food', spawns: false, name: 'Thermos of Coffee', sprite: 'thermosOfCoffee', glyph: '!', color: 'brown', rarity: 'common',
+    kind: 'food', spawns: false, name: 'Thermos of Coffee', sprite: 'thermosOfCoffee', glyph: '!', color: 'brown', rarity: 'common', stack: 5,
     desc: 'Hot black coffee from Old Nils. Takes the edge off being tired.', effect: 'coffee'
 });
 
