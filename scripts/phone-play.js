@@ -1,0 +1,445 @@
+/**
+ * Play the game on a phone and time every frame, through Chrome's DevTools
+ * protocol over adb. It plays with touches on the on-screen stick, the way a
+ * person does, and labels each frame by what was on screen.
+ *
+ *   node scripts/phone-play.js [options]
+ *
+ *   --runs N         playthroughs (default 2); each reloads the page first
+ *   --port N         local port for the phone's DevTools (default 9223)
+ *   --serial S       adb device (default: adb's only device)
+ *   --no-reload      play in the page as it is (no cache-bypassing reload)
+ *   --trace          also record a Chrome trace of each run's walk, written to
+ *                    perf-results/ (open it at https://ui.perfetto.dev)
+ *   --label NAME     name for the results file (default phone)
+ *   --off a,b        turn Game.Perf features off for the run (Game.Perf.FEATURES)
+ *   --cool C         before each run, wait until the phone's skin is at most C
+ *                    degrees (default 38.5; its thermal status goes up at 39).
+ *                    0: don't wait
+ *
+ * Before running: the phone on Wi-Fi debugging with adb connected (`adb
+ * devices` lists it), `npm start` on this PC, and the game open in Chrome on
+ * the phone at http://<this PC's LAN address>:8080/, in front, screen on, in
+ * the handheld layout (one tap on the screen brings it back if it's gone).
+ *
+ * Results: a table per run, and perf-results/<label>-<time>.json.
+ *
+ * Every playthrough is the same: a seeded new game (summer noon, clear, the
+ * clock frozen; nothing is saved), a walk around the overworld across screen
+ * edges, the stairs into the first dungeon, and a walk there (its monsters
+ * cleared first, so no battle starts).
+ *
+ * The overworld walk is in legs, each across a screen edge on open ground.
+ * Before a leg, with the recorder paused, the player is put at the start of a
+ * row (or column) that is clear out to the edge on this screen and on the
+ * next one past it (peeked at, then forgotten, so it is still generated
+ * during the slide, as in play); then the stick is held until they're a few
+ * steps into the next screen. No trees on the way, so no forests.
+ *
+ * Kept representative on purpose:
+ *  - Touch only. Never key events: a keydown is a real keyboard to the game
+ *    (globals.js), and it drops the handheld layout (no controls, no turn
+ *    when the phone is upright), so the run would measure another layout.
+ *  - The layout and the shader canvas size are read before and after; a run
+ *    where they changed is flagged.
+ *  - Not ?profile: its panel covers the stick and costs frame time.
+ *  - Frames are labelled by what was on screen, not by the leg of the route:
+ *    walking into a tree zooms into a forest (and again inside it), and a
+ *    dungeon monster can start a fight. Those get their own rows (forest,
+ *    battle) instead of mixing into overworld or dungeon.
+ *  - A "found an item" notice stops walking; it's closed with A.
+ */
+const {execFileSync} = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const argv = process.argv.slice(2);
+const opt = (name, fallback) => {
+    const i = argv.indexOf('--' + name);
+    if (i === -1) return fallback;
+    const next = argv[i + 1];
+    return next === undefined || next.startsWith('--') ? true : next;
+};
+const runs = Number(opt('runs', 2));
+const port = Number(opt('port', 9223));
+const serial = opt('serial', null);
+const reload = !opt('no-reload', false);
+const trace = !!opt('trace', false);
+const label = opt('label', 'phone');
+const off = typeof opt('off', '') === 'string' ? opt('off', '').split(',').filter(Boolean) : [];
+const cool = Number(opt('cool', 38.5));
+const outDir = path.resolve(__dirname, '..', 'perf-results');
+
+// The overworld walk: legs across screen edges, each the first of these
+// directions (from the next one round) that has a clear way across.
+const OVERWORLD_DIRECTIONS = ['right', 'down', 'left', 'up'];
+const OVERWORLD_LEGS = 10;
+// How many steps of a leg to take on each side of the edge, at most.
+const LEG_STEPS = 9;
+const DUNGEON_ROUTE = [['right', 2000], ['down', 2000], ['left', 2000], ['up', 2000]];
+
+// --- adb ---
+function findAdb() {
+    const candidates = [process.env.ADB,
+        path.join(os.homedir(), 'AppData/Local/Microsoft/WinGet/Packages/Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe/platform-tools/adb.exe')];
+    for (const c of candidates) if (c && fs.existsSync(c)) return c;
+    return 'adb';
+}
+function adb(args, opts) {
+    return execFileSync(findAdb(), (serial ? ['-s', serial] : []).concat(args), opts);
+}
+function forward() {
+    adb(['forward', 'tcp:' + port, 'localabstract:chrome_devtools_remote'], {stdio: 'inherit'});
+}
+// The phone's skin temperature now (degrees C) and its thermal status (0
+// none, 1 light throttling, ...). A hot phone throttles and drops frames
+// whatever the game does, so runs are only comparable at like temperatures.
+function thermal() {
+    const out = adb(['shell', 'dumpsys', 'thermalservice'], {encoding: 'utf8'});
+    const live = out.slice(out.indexOf('Current temperatures from HAL'));
+    const skin = /mValue=([\d.]+), mType=3, mName=VIRTUAL-SKIN/.exec(live);
+    const status = /Thermal Status: (\d)/.exec(out);
+    return {skin: skin ? +(+skin[1]).toFixed(1) : null, status: status ? +status[1] : null};
+}
+// Waits for the phone to cool. Gives up after 10 minutes: on the charger it
+// may not get there. (Not with the tab frozen over DevTools: unfreezing it
+// left the page "hidden" and black until it was switched away from and back.)
+async function coolDown(cdp) {
+    if (!cool) return;
+    let t = thermal();
+    if (t.skin === null || t.skin <= cool) return;
+    process.stdout.write(`Cooling: skin ${t.skin} C, waiting for ${cool}`);
+    const giveUp = Date.now() + 10 * 60000;
+    while (t.skin > cool && Date.now() < giveUp) {
+        await sleep(20000);
+        t = thermal();
+        process.stdout.write(` ${t.skin}`);
+    }
+    console.log(t.skin > cool ? ' (gave up)' : '');
+}
+
+// --- DevTools ---
+async function findGameTab() {
+    const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+    const tabs = (await res.json()).filter(t => t.type === 'page' && /:8080\//.test(t.url));
+    if (!tabs.length) throw new Error('No game tab (a page on port 8080) open in Chrome on the phone.');
+    if (tabs.length > 1) console.warn('Several game tabs; using the first:', tabs[0].url);
+    return tabs[0];
+}
+
+function connect(tab) {
+    return new Promise((resolve, reject) => {
+        const ws = new WebSocket(tab.webSocketDebuggerUrl);
+        let n = 0;
+        const pending = {};
+        const listeners = [];
+        ws.onmessage = e => {
+            const m = JSON.parse(e.data);
+            if (m.id && pending[m.id]) {
+                const {res, rej} = pending[m.id];
+                delete pending[m.id];
+                if (m.error) rej(new Error(m.error.message)); else res(m.result);
+            } else if (m.method) for (const l of listeners) l(m);
+        };
+        ws.onerror = reject;
+        ws.onopen = () => resolve({
+            send(method, params = {}) {
+                return new Promise((res, rej) => { const i = ++n; pending[i] = {res, rej}; ws.send(JSON.stringify({id: i, method, params})); });
+            },
+            async eval(expression) {
+                const r = await this.send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+                if (r.exceptionDetails) throw new Error('In the page: ' + (r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text));
+                return r.result.value;
+            },
+            on(fn) { listeners.push(fn); },
+            close() { ws.close(); }
+        });
+    });
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// --- In the page ---
+const LAYOUT = `[document.documentElement.className, crtShaderCanvas.width, crtShaderCanvas.height, crtScreen.className].join(' ')`;
+
+// Where the stick's touch area is, and each direction as a screen vector (the
+// controller is turned a quarter when the phone is upright).
+const GEOMETRY = `(() => {
+    const shell = document.querySelector('.handheld');
+    const pane = document.querySelector('.left-pane').getBoundingClientRect();
+    const a = document.querySelector('[data-control="A"]').getBoundingClientRect();
+    const t = getComputedStyle(shell).transform;
+    const m = !t || t === 'none' ? new DOMMatrix() : new DOMMatrix(t);
+    const v = (x, y) => [m.a * x + m.c * y, m.b * x + m.d * y];
+    return {cx: pane.left + pane.width / 2, cy: pane.top + pane.height / 2, a: [a.left + a.width / 2, a.top + a.height / 2],
+        right: v(1, 0), down: v(0, 1), left: v(-1, 0), up: v(0, -1)};
+})()`;
+
+// Times every frame, labelled by what's on screen.
+const RECORDER = `(() => {
+    const S = Game.Screens;
+    const what = () => {
+        if (S.has('battle')) return 'battle';
+        if (S.name() === 'notice') return 'notice';
+        if (Game.Stairs.active()) return 'stairs';
+        if (Game.Slide.active()) return 'slide';
+        if (!Game.Areas.outdoors()) return 'dungeon';
+        if (Game.Chunks.atShore()) return 'shore';
+        return Game.Areas.depth() > 0 ? 'forest' : 'overworld';
+    };
+    const rec = window.__phonePlay = {frames: [], on: false, slides: 0, forests: 0, battles: 0, maxDepth: 0};
+    let last = performance.now(), prev = '', depth = Game.Areas.depth();
+    (function frame(t) {
+        if (rec.on) {
+            const now = what();
+            if (now !== prev) {
+                if (now === 'slide') rec.slides++;
+                if (now === 'battle') rec.battles++;
+            }
+            const d = Game.Areas.depth();
+            if (d > depth) rec.forests++;    // into a forest (or a shore), or deeper
+            depth = d;
+            rec.maxDepth = Math.max(rec.maxDepth, d);
+            const v = Game.Camera.view();
+            rec.frames.push([now, t - last, v ? v.left : null, v ? v.top : null]);
+            prev = now;
+        }
+        last = t;
+        requestAnimationFrame(frame);
+    })(last);
+    return 0;
+})()`;
+
+// Plans a leg toward dir and puts the player at its start (only while the
+// recorder is paused). Returns where the leg ends, or null if no way across.
+const PLAN_LEG = (dir, most) => `(() => {
+    const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
+    const d = {right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1]}['${dir}'];
+    const sec = Game.world.overworldSection, next = {x: sec.x + d[0], y: sec.y + d[1]};
+    const key = Game.Places.overworldKey(next), had = !!Game.Places.get(key);
+    const there = Game.Places.overworld(next).grid;
+    if (!had) delete Game.world.places[key];
+    const here = Game.world.grid;
+    const SPECIAL = ['cottageDoor', 'cottageExit', 'dungeonEntrance', 'downStairs', 'dungeonExit'];
+    const clear = (g, x, y, live) => { const t = g[y][x]; return t.walkable && SPECIAL.indexOf(t.kind) < 0 && (!live || !Game.ECS.getEntitiesAt(x, y).length); };
+    const horizontal = d[1] === 0, across = horizontal ? H : W, along = horizontal ? W : H;
+    // Tile k steps from the edge being walked toward (k = 0 at it) on this
+    // screen, and k steps in from the edge arrived at on the next.
+    const at = (lane, k, near) => {
+        const i = near ? (d[0] + d[1] > 0 ? along - 1 - k : k) : (d[0] + d[1] > 0 ? k : along - 1 - k);
+        return horizontal ? [i, lane] : [lane, i];
+    };
+    const run = (g, lane, near) => { let k = 0; while (k < along && clear(g, ...at(lane, k, near), near)) k++; return k; };
+    let best = null;
+    for (let lane = 0; lane < across; lane++) {
+        const a = Math.min(run(here, lane, true), ${most}), b = Math.min(run(there, lane, false), ${most});
+        if (a < 3 || b < 4) continue;
+        if (!best || a + b > best.a + best.b) best = {lane, a, b};
+    }
+    if (!best) return null;
+    const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+    [p.x, p.y] = at(best.lane, best.a - 1, true);
+    Game.Vision.update(Game.world.playerEid);
+    const end = at(best.lane, best.b - 2, false);
+    return {section: next, x: end[0], y: end[1], steps: best.a + best.b - 1};
+})()`;
+
+// Besides frame times, how smoothly the camera moved, per screen kind:
+// camMoving: frames where the view moved; camStall: frames where it stood
+// still between two that moved (a hitch mid-walk); camUneven: moving frames
+// whose move was over 1.5x or under half the median move (a jump or a crawl).
+const SUMMARY = `(() => {
+    const rec = window.__phonePlay, by = {}, cam = {};
+    for (const [what, dt] of rec.frames) (by[what] = by[what] || []).push(dt);
+    const F = rec.frames, move = i => i > 0 && F[i][2] !== null && F[i - 1][2] !== null && F[i][0] === F[i - 1][0]
+        ? Math.hypot(F[i][2] - F[i - 1][2], F[i][3] - F[i - 1][3]) : null;
+    const moves = F.map((_, i) => move(i));
+    for (let i = 1; i < F.length - 1; i++) {
+        const c = cam[F[i][0]] = cam[F[i][0]] || {moving: 0, stall: 0, uneven: 0, list: []};
+        if (moves[i] > 0) { c.moving++; c.list.push(moves[i]); }
+        else if (moves[i] === 0 && moves[i - 1] > 0 && moves[i + 1] > 0) c.stall++;
+    }
+    for (const what in cam) {
+        const c = cam[what], sorted = c.list.slice().sort((a, b) => a - b), med = sorted[sorted.length >> 1];
+        c.uneven = c.list.filter(m => m > med * 1.5 || m < med * 0.5).length;
+        c.median = med ? +med.toFixed(2) : 0;
+        delete c.list;
+    }
+    const out = {};
+    for (const what in by) {
+        const g = by[what].slice().sort((a, b) => a - b), total = g.reduce((a, b) => a + b, 0);
+        out[what] = {seconds: +(total / 1000).toFixed(1), fps: +(g.length * 1000 / total).toFixed(1),
+            p95: +g[Math.floor(g.length * 0.95)].toFixed(1), over20: g.filter(x => x > 20).length,
+            over34: g.filter(x => x > 34).length, max: +g[g.length - 1].toFixed(1)};
+        const c = cam[what];
+        if (c && c.moving) Object.assign(out[what], {camMoving: c.moving, camStall: c.stall, camUneven: c.uneven, camMedianPx: c.median});
+    }
+    // Every frame, compact: what was on screen (first letter) and ms.
+    const raw = rec.frames.map(f => f[0][0] + Math.round(f[1]));
+    return {byScreen: out, raw, slides: rec.slides, forests: rec.forests, battles: rec.battles, maxDepth: rec.maxDepth};
+})()`;
+
+// --- Touch ---
+async function touch(cdp, type, points) {
+    await cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points});
+}
+async function tapA(cdp, geo) {
+    await touch(cdp, 'touchStart', [{x: geo.a[0], y: geo.a[1], id: 2}]);
+    await sleep(80);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(400);
+}
+// Hold the stick toward dir for ms; a notice popup is closed with A on the way.
+async function hold(cdp, geo, dir, ms, stats) {
+    const [vx, vy] = geo[dir];
+    const at = k => [{x: geo.cx + vx * k, y: geo.cy + vy * k, id: 1}];
+    const press = async () => {
+        await touch(cdp, 'touchStart', at(0));
+        for (const k of [8, 16, 24, 30]) { await sleep(16); await touch(cdp, 'touchMove', at(k)); }
+    };
+    const lift = async () => { await touch(cdp, 'touchEnd', []); await sleep(150); };
+    await press();
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        await sleep(300);
+        if (await cdp.eval('Game.Screens.name()') === 'notice') {
+            stats.notices++;
+            await lift();
+            for (let i = 0; i < 5 && await cdp.eval('Game.Screens.name()') === 'notice'; i++) await tapA(cdp, geo);
+            await press();
+        }
+    }
+    await lift();
+}
+
+// Walk one planned leg: hold the stick toward dir until the player reaches
+// leg's end tile (or a notice, a forest or a timeout stops them).
+async function walkLeg(cdp, geo, dir, leg, stats) {
+    const [vx, vy] = geo[dir];
+    const at = k => [{x: geo.cx + vx * k, y: geo.cy + vy * k, id: 1}];
+    await touch(cdp, 'touchStart', at(0));
+    for (const k of [8, 16, 24, 30]) { await sleep(16); await touch(cdp, 'touchMove', at(k)); }
+    const horizontal = dir === 'left' || dir === 'right', sign = dir === 'right' || dir === 'down' ? 1 : -1;
+    const deadline = Date.now() + leg.steps * 300 + 2000;
+    let why = 'timeout';
+    while (Date.now() < deadline) {
+        await sleep(60);
+        const s = await cdp.eval(`(() => { const p = Game.ECS.getComponent(Game.world.playerEid, 'position'), s = Game.world.overworldSection;
+            return {x: p.x, y: p.y, sx: s.x, sy: s.y, screen: Game.Screens.name(), depth: Game.Areas.depth()}; })()`);
+        if (s.screen === 'notice') { why = 'notice'; stats.notices++; break; }
+        if (s.depth > 0) { why = 'forest'; break; }
+        if (s.sx === leg.section.x && s.sy === leg.section.y &&
+            sign * ((horizontal ? s.x : s.y) - (horizontal ? leg.x : leg.y)) >= 0) { why = 'done'; break; }
+    }
+    await touch(cdp, 'touchEnd', []);
+    await sleep(300);
+    if (why === 'notice') for (let i = 0; i < 5 && await cdp.eval('Game.Screens.name()') === 'notice'; i++) await tapA(cdp, geo);
+    return why;
+}
+
+// --- Tracing ---
+async function startTrace(cdp) {
+    const events = [];
+    let done = null;
+    cdp.on(m => {
+        if (m.method === 'Tracing.dataCollected') events.push(...m.params.value);
+        if (m.method === 'Tracing.tracingComplete' && done) done();
+    });
+    await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: [
+        // Enough for frames, main-thread tasks and the GPU thread; 'blink' and
+        // 'v8.execute' as well made a 20 s trace about 250 MB.
+        'devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+        'cc', 'gpu', 'viz', 'toplevel', 'disabled-by-default-gpu.service']}});
+    return async file => {
+        const finished = new Promise(r => { done = r; });
+        await cdp.send('Tracing.end');
+        await finished;
+        fs.writeFileSync(file, JSON.stringify({traceEvents: events}));
+    };
+}
+
+// --- One playthrough ---
+async function play(cdp, run, stamp) {
+    await coolDown(cdp);
+    const heatBefore = thermal();
+    if (reload) {
+        await cdp.send('Page.reload', {ignoreCache: true});
+        await sleep(9000);
+    }
+    const before = await cdp.eval(LAYOUT);
+    if (!before.startsWith('touch-layout')) throw new Error('The phone is not in the handheld layout (tap its screen once): ' + before);
+    const geo = await cdp.eval(GEOMETRY);
+    await cdp.eval(RECORDER);
+    await cdp.eval(`Game.Perf.setupScene('day'), 0`);
+    if (off.length) await cdp.eval(`Game.Perf.set(${JSON.stringify(Object.fromEntries(off.map(f => [f, true])))}), 0`);
+    await sleep(1500);
+    const stats = {notices: 0, legs: []};
+
+    const stopTrace = trace ? await startTrace(cdp) : null;
+    let turn = 0;
+    for (let n = 0; n < OVERWORLD_LEGS; n++) {
+        let dir = null, leg = null;
+        for (let i = 0; i < OVERWORLD_DIRECTIONS.length && !leg; i++) {
+            dir = OVERWORLD_DIRECTIONS[(turn + i) % OVERWORLD_DIRECTIONS.length];
+            leg = await cdp.eval(PLAN_LEG(dir, LEG_STEPS));
+            if (leg) turn += i + 1;
+        }
+        if (!leg) { stats.legs.push('stuck'); break; }
+        await sleep(400);    // the jump to the leg's start, unrecorded
+        await cdp.eval('window.__phonePlay.on = true');
+        stats.legs.push(dir[0] + leg.steps + (await walkLeg(cdp, geo, dir, leg, stats) === 'done' ? '' : '!'));
+        await cdp.eval('window.__phonePlay.on = false');
+    }
+    if (stopTrace) {
+        const file = path.join(outDir, `${label}-${stamp}-run${run}-walk.trace.json`);
+        await stopTrace(file);
+        stats.trace = file;
+    }
+    // Into the dungeon by its own stairs (the fade), wherever the walk ended.
+    await cdp.eval('window.__phonePlay.on = true');
+    await cdp.eval('Game.Stairs.take(() => Game.Dungeons.enter()), 0');
+    await sleep(2500);
+    // No battles in the numbers: the floor's monsters go before the walk.
+    await cdp.eval(`Game.ECS.getEntitiesWith(['ai']).forEach(e => Game.ECS.destroyEntity(e)), 0`);
+    for (const [dir, ms] of DUNGEON_ROUTE) await hold(cdp, geo, dir, ms, stats);
+    await cdp.eval('window.__phonePlay.on = false');
+
+    const after = await cdp.eval(LAYOUT);
+    stats.thermal = {before: heatBefore, after: thermal()};
+    const summary = await cdp.eval(SUMMARY);
+    return Object.assign({run, layoutBefore: before, layoutAfter: after, layoutHeld: before === after}, stats, summary);
+}
+
+(async () => {
+    forward();
+    const tab = await findGameTab();
+    const cdp = await connect(tab);
+    await cdp.send('Page.bringToFront');
+    await sleep(1000);
+    fs.mkdirSync(outDir, {recursive: true});
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const env = await cdp.eval(`({userAgent: navigator.userAgent, dpr: devicePixelRatio, viewport: innerWidth + 'x' + innerHeight})`);
+    console.log(`${tab.url} | ${env.viewport} @${env.dpr}x`);
+    const results = [];
+    for (let run = 1; run <= runs; run++) {
+        const r = await play(cdp, run, stamp);
+        results.push(r);
+        console.log(`\nRun ${run}: layout ${r.layoutHeld ? 'held' : 'CHANGED, discard this run'} (${r.layoutAfter}); ` +
+            `${r.slides} slides, ${r.forests} times into a forest or shore (deepest ${r.maxDepth}), ${r.battles} battles, ${r.notices} notices` +
+            `\n  skin ${r.thermal.before.skin} -> ${r.thermal.after.skin} C (thermal status ${r.thermal.before.status} -> ${r.thermal.after.status})` +
+            `\n  legs (direction, steps; ! = cut short): ${r.legs.join(' ')}` + (off.length ? `\n  off: ${off.join(', ')}` : '') +
+            (r.trace ? `\n  trace: ${r.trace}` : ''));
+        console.table(r.byScreen);
+    }
+    const file = path.join(outDir, `${label}-${stamp}.json`);
+    fs.writeFileSync(file, JSON.stringify({env, url: tab.url, off, results}, null, 1));
+    console.log('\nWritten:', file);
+    cdp.close();
+    // Back to the title screen, so the phone isn't left in the seeded test game.
+    if (reload) {
+        const again = await connect(tab);
+        await again.send('Page.reload', {ignoreCache: true});
+        again.close();
+    }
+})().catch(e => { console.error(e.message || e); process.exit(1); });

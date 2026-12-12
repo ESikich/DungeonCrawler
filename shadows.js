@@ -186,7 +186,6 @@ Game.Shadows = (function() {
     // cache drops it, unless the shadows on screen are still drawn from it.
     const canvasPool = [];
     const CANVAS_POOL_MAX = 24;
-    let scratch = null;   // one working canvas, for the raw shadow before it is softened
 
     function takeCanvas(width, height) {
         const canvas = canvasPool.pop() || document.createElement('canvas');
@@ -199,6 +198,99 @@ Game.Shadows = (function() {
         if (!canvas || canvasPool.length >= CANVAS_POOL_MAX) return;
         if (rest && rest.canvases.has(canvas)) return;   // still drawn on screen
         canvasPool.push(canvas);
+    }
+
+    // A tree's shadow is built in parts (blur bands, see rasterBlurBands) on
+    // working canvases kept in memory, not on the GPU, and blurred here in
+    // script, not with a canvas filter. On a phone, building them on the GPU
+    // (a fresh texture for every resized canvas, an upload for every part, a
+    // filter pass for every blur) kept the GPU busy long enough to drop
+    // frames whenever the sun moved, which outdoors is every step. Only the
+    // finished shadow goes to the GPU (toGpu), once: it's drawn every frame.
+    const workPool = [];
+    function takeWork(width, height) {
+        let canvas = workPool.pop();
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvas.getContext('2d', {willReadFrequently: true});   // keeps it off the GPU
+        }
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+    function giveBackWork(canvas) {
+        if (workPool.length < CANVAS_POOL_MAX) workPool.push(canvas);
+    }
+    /** Shadow part `part` ({canvas, left, top, width, height}) copied onto a GPU canvas; its working canvas goes back. */
+    function toGpu(part) {
+        if (!part) return part;
+        const canvas = takeCanvas(part.canvas.width, part.canvas.height);
+        canvas.getContext('2d').drawImage(part.canvas, 0, 0);
+        giveBackWork(part.canvas);
+        return {canvas, left: part.left, top: part.top, width: part.width, height: part.height};
+    }
+
+    // Gaussian blur of a w x h buffer in place, standard deviation sigma
+    // (cells), edges treated as empty. On the phone it matched the canvas
+    // filter blur(sigma) it replaced to within 3/255. Narrow blurs: separable,
+    // a kernel out to 3 sigma. Wider ones, where that kernel gets costly: three
+    // box blurs, which come out close to a Gaussian at a cost that doesn't
+    // grow with sigma (box widths whose variances add up to sigma squared).
+    const BOX_BLUR_FROM = 3;
+    let blurTemp = new Float32Array(0);
+    function gaussianBlur(buf, w, h, sigma) {
+        if (blurTemp.length < w * h) blurTemp = new Float32Array(w * h);
+        const tmp = blurTemp;
+        if (sigma >= BOX_BLUR_FROM) {
+            let narrow = Math.floor(Math.sqrt(4 * sigma * sigma + 1));
+            if (narrow % 2 === 0) narrow--;
+            const wide = narrow + 2;
+            const narrowPasses = Math.round((12 * sigma * sigma - 3 * narrow * narrow - 12 * narrow - 9) / (-4 * narrow - 4));
+            for (let i = 0; i < 3; i++) {
+                const r = ((i < narrowPasses ? narrow : wide) - 1) / 2;
+                boxPass(buf, tmp, w, h, r, 1, w);     // along rows
+                boxPass(tmp, buf, h, w, r, w, 1);     // along columns
+            }
+            return;
+        }
+        const r = Math.ceil(sigma * 3);
+        const kernel = new Float32Array(2 * r + 1);
+        let sum = 0;
+        for (let i = -r; i <= r; i++) sum += kernel[i + r] = Math.exp(-i * i / (2 * sigma * sigma));
+        for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            for (let x = 0; x < w; x++) {
+                let v = 0;
+                const k0 = Math.max(-r, -x), k1 = Math.min(r, w - 1 - x);
+                for (let k = k0; k <= k1; k++) v += buf[row + x + k] * kernel[k + r];
+                tmp[row + x] = v;
+            }
+        }
+        for (let y = 0; y < h; y++) {
+            const k0 = Math.max(-r, -y), k1 = Math.min(r, h - 1 - y);
+            for (let x = 0; x < w; x++) {
+                let v = 0;
+                for (let k = k0; k <= k1; k++) v += tmp[(y + k) * w + x] * kernel[k + r];
+                buf[y * w + x] = v;
+            }
+        }
+    }
+    // One box blur pass of radius r over `n` lines of `len` cells, cells
+    // `step` apart and lines `stride` apart; outside the buffer is empty.
+    function boxPass(src, dst, len, n, r, step, stride) {
+        const inv = 1 / (2 * r + 1);
+        for (let line = 0; line < n; line++) {
+            const base = line * stride;
+            let acc = 0;
+            for (let k = 0; k <= Math.min(r, len - 1); k++) acc += src[base + k * step];
+            for (let i = 0; i < len; i++) {
+                dst[base + i * step] = acc * inv;
+                const add = i + r + 1, sub = i - r;
+                if (add < len) acc += src[base + add * step];
+                if (sub >= 0) acc -= src[base + sub * step];
+            }
+        }
     }
 
     function shadowHash(a, b, c) {
@@ -270,20 +362,16 @@ Game.Shadows = (function() {
                 }
             }
         }
-        const raw = scratch || (scratch = document.createElement('canvas'));
-        raw.width = bw; raw.height = bh;
-        const rc = raw.getContext('2d');
-        const img = rc.createImageData(bw, bh);
-        for (let o = 0; o < depth.length; o++) {
-            // Black, alpha = the light blocked (see shadowSprite).
-            img.data[o * 4 + 3] = Math.round((1 - Math.exp(-depth[o]) * (1 - wood[o])) * 255);
-        }
-        rc.putImageData(img, 0, 0);
-        // Soften (penumbra). Around it is transparent: no shadow.
-        const canvas = takeCanvas(bw, bh);
+        // Black, alpha = the light blocked (see shadowSprite), softened
+        // (penumbra). Around it is transparent: no shadow.
+        const alpha = new Float32Array(bw * bh);
+        for (let o = 0; o < depth.length; o++) alpha[o] = Math.round((1 - Math.exp(-depth[o]) * (1 - wood[o])) * 255);
+        if (soft * q > 0.3) gaussianBlur(alpha, bw, bh, soft * q);
+        const canvas = takeWork(bw, bh);
         const cc = canvas.getContext('2d');
-        if (soft * q > 0.3) cc.filter = `blur(${(soft * q).toFixed(2)}px)`;
-        cc.drawImage(raw, 0, 0);
+        const img = cc.createImageData(bw, bh);
+        for (let o = 0; o < alpha.length; o++) img.data[o * 4 + 3] = Math.round(alpha[o]);
+        cc.putImageData(img, 0, 0);
         return {canvas, left, top, width: bw / q, height: bh / q};
     }
 
@@ -306,21 +394,21 @@ Game.Shadows = (function() {
             const part = rasterTreeShadow(list, dir, streak, SHADOW_SOFT_BASE * Math.pow(2, level / 2), size);
             if (part) parts.push(part);
         }
-        if (parts.length === 1) return parts[0];
+        if (parts.length === 1) return toGpu(parts[0]);
         let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, q = Infinity;
         for (const part of parts) {
             left = Math.min(left, part.left); top = Math.min(top, part.top);
             right = Math.max(right, part.left + part.width); bottom = Math.max(bottom, part.top + part.height);
             q = Math.min(q, part.canvas.width / part.width);
         }
-        const canvas = takeCanvas(Math.max(1, Math.ceil((right - left) * q)), Math.max(1, Math.ceil((bottom - top) * q)));
+        const canvas = takeWork(Math.max(1, Math.ceil((right - left) * q)), Math.max(1, Math.ceil((bottom - top) * q)));
         const c = canvas.getContext('2d');
         c.imageSmoothingEnabled = true;
         for (const part of parts) {
             c.drawImage(part.canvas, (part.left - left) * q, (part.top - top) * q, part.width * q, part.height * q);
         }
-        for (const part of parts) giveBack(part.canvas);   // merged: the bands are done with
-        return {canvas, left, top, width: canvas.width / q, height: canvas.height / q};
+        for (const part of parts) giveBackWork(part.canvas);   // merged: the bands are done with
+        return toGpu({canvas, left, top, width: canvas.width / q, height: canvas.height / q});
     }
 
     /** {lower, upper} shadow sprites (trunk, swaying crown) of tree shape `name` under `light`, in px from the trunk base. */
