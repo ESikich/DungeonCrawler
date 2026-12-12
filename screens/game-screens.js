@@ -172,6 +172,9 @@
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideBed(Game.world.playerEid)) {
                 if (!e.repeat) Game.Camp.useBed(Game.world.playerEid);
             }
+            else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideSeat(Game.world.playerEid)) {
+                if (!e.repeat) Screens.open('wait');
+            }
             else if (Keys.is(key, 'f')) { if (Game.Fishing.usePole()) Game.Turn.process(); }
             else if (Keys.is(key, 'l') && Game.Areas.where() === 'shore') Screens.open('log');
             else if (Keys.is(key, 'r')) controller.resetGame();
@@ -298,6 +301,56 @@
         render(context) {
             bind(context);
             renderNoticeOverlay(this);
+        }
+    });
+
+    // --- Sitting a while by a chair, the table or the couch (Game.Cottage.besideSeat) ---
+
+    // Awake the whole time: the clock runs WAIT_MINUTES ahead over a moment
+    // of real time, and hunger, tiredness and body heat count it as rest,
+    // just as standing about would.
+    const WAIT_MINUTES = 15;
+    const WAIT_MS = 1500;
+
+    Screens.define('wait', {
+        showsBelow: true,
+
+        create() {
+            this.from = Game.Clock.totalMinutes();
+            this.startMs = Date.now();
+            addMessage('You sit down for a rest.');
+        },
+
+        update(dt, now) {
+            const t = Math.min(1, Math.max(0, (now - this.startMs) / WAIT_MS));
+            const target = this.from + Math.round(WAIT_MINUTES * t * t * (3 - 2 * t));
+            const ahead = target - Game.Clock.totalMinutes();
+            if (ahead > 0) Game.Clock.advance(ahead);
+            const playerEid = Game.world.playerEid;
+            Game.BodyHeat.afterTime('rest');
+            const collapsed = Game.Tiredness.afterTime('rest', playerEid);
+            Game.Hunger.afterTime('rest');
+            Game.Campfire.update();
+            // Too tired to stay up: asleep in the chair (the sleep screen takes over).
+            if (collapsed || Game.Clock.isSleeping()) {
+                Screens.close(this);
+                return;
+            }
+            if (t >= 1) {
+                addMessage('A quarter of an hour passes.');
+                Screens.close(this);
+            }
+        },
+
+        // Nothing else until it's over.
+        input(key, e) {
+            e.preventDefault();
+        },
+
+        render(context) {
+            bind(context);
+            const t = Math.min(1, Math.max(0, (Date.now() - this.startMs) / WAIT_MS));
+            renderRestBand(t, 'Resting', Game.Clock.text());
         }
     });
 
@@ -531,7 +584,9 @@
     function renderCampHint(playerEid) {
         const bed = Game.Cottage.besideBed(playerEid);
         const hearth = Game.Cottage.besideHearth(playerEid);
+        const seat = !bed && Game.Cottage.besideSeat(playerEid);
         const text = bed ? Game.controlHint('Enter: sleep in bed','A: sleep in bed')
+            : seat ? Game.controlHint('Enter: sit and wait 15 min','A: sit and wait 15 min')
             : hearth ? (Game.Cottage.climate().lit ? 'Use raw fillets to cook here' : 'Use a tinderbox to light the hearth')
                 : Game.Camp.campHint(playerEid);
         if (!text) return;
@@ -539,7 +594,7 @@
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const icon = hearth && !bed ? null : Game.Draw.sprite('bedroll');
+        const icon = (hearth || seat) && !bed ? null : Game.Draw.sprite('bedroll');
         const hasIcon = icon && icon.complete && icon.naturalWidth > 0;
         const w = ctx.measureText(text).width + (hasIcon ? 44 : 20);
         const h = 30;
@@ -730,6 +785,14 @@
     // turning to dawn) under a dark band with the clock racing ahead.
     function renderSleepOverlay(sleep) {
         const t = Math.min(1, Math.max(0, (Date.now() - sleep.startMs) / sleep.durationMs));
+        const label = {shelter: 'Waiting out the storm', nap: 'Napping', collapse: 'Out cold'}[sleep.kind] || 'Sleeping';
+        const healed = sleep.healed > 0 ? `   +${sleep.healed} HP` : '';
+        renderRestBand(t, label, Game.Clock.text() + healed);
+    }
+
+    // A dark band across the middle, `t` (0-1) of the way through: `label`
+    // with ticking dots, and `detail` (the clock) under it.
+    function renderRestBand(t, label, detail) {
         const fade = Math.min(1, t * 6, (1 - t) * 6);   // dim in, then out at the end
         ctx.fillStyle = `rgba(0,0,0,${0.35 * fade})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -742,12 +805,10 @@
         const dots = '.'.repeat(1 + Math.floor(Date.now() / 400) % 3);
         ctx.font = Game.font(28);
         ctx.fillStyle = `rgba(200,210,255,${fade})`;
-        const label = {shelter: 'Waiting out the storm', nap: 'Napping', collapse: 'Out cold'}[sleep.kind] || 'Sleeping';
         ctx.fillText(label + dots.padEnd(3, ' '), canvas.width / 2, y - 12);
         ctx.font = Game.font(20);
         ctx.fillStyle = `rgba(255,230,170,${fade})`;
-        const healed = sleep.healed > 0 ? `   +${sleep.healed} HP` : '';
-        ctx.fillText(Game.Clock.text() + healed, canvas.width / 2, y + 18);
+        ctx.fillText(detail, canvas.width / 2, y + 18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
     }

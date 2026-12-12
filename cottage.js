@@ -93,16 +93,29 @@ Game.Cottage = (() => {
         return {x:x+0.25,y:y+0.5};   // its middle, as hearthWarmth measures from
     }
 
-    function besideBed(playerEid) {
+    // Tiles each piece takes up (as generateCottage lays them out), from its
+    // left column and its rounded top row.
+    const footprints = {bed:[1,2],chair:[1,1],table:[2,1],couch:[2,1]};
+
+    /** Whether the player stands right beside (not diagonally) one of the furniture `kinds`. */
+    function besideFurniture(playerEid, kinds) {
         if (Game.Areas.where() !== 'cottage') return false;
         const pos = Game.ECS.getComponent(playerEid,'position');
         if (!pos) return false;
         return homeRecord().layout.furniture.some(([kind,x,y]) => {
-            if (kind !== 'bed') return false;
-            const dx = Math.abs(pos.x-Math.floor(x)), top = Math.round(y);
-            return dx+Math.max(top-pos.y,0,pos.y-top-1) === 1;
+            if (!kinds.includes(kind) || !footprints[kind]) return false;
+            const [w,h] = footprints[kind], left = Math.floor(x), top = Math.round(y);
+            const dx = Math.max(left-pos.x,0,pos.x-(left+w-1));
+            const dy = Math.max(top-pos.y,0,pos.y-(top+h-1));
+            return dx+dy === 1;
         });
     }
+
+    const besideBed = playerEid => besideFurniture(playerEid,['bed']);
+
+    // Somewhere to sit a while: a chair, the table or the couch.
+    const SEATS = ['chair','table','couch'];
+    const besideSeat = playerEid => besideFurniture(playerEid,SEATS);
 
     function besideHearth(playerEid) {
         if (Game.Areas.where() !== 'cottage' || !homeRecord().hearth) return false;
@@ -274,5 +287,5 @@ Game.Cottage = (() => {
             delete home.fishingGearDue;
         }
     }
-    return {key,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideHearth,besideLitHearth,lightHearth};
+    return {key,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

@@ -80,6 +80,7 @@ const {
     testFishingRules,
     testHandheldFishingButtons,
     testTiredness,
+    testSitAndWait,
     testAngler,
     testHunger,
     testFirstDungeonTinderbox,
@@ -183,6 +184,7 @@ testNewItemEffects();
 testEffectsAddUpAndWearOff();
 testBedroll();
 testTiredness();
+testSitAndWait();
 testStartBedrollReachable();
 testFishingPoleDelivery();
 testShoreChunks();

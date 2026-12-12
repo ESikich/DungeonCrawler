@@ -242,4 +242,63 @@ function testTiredness() {
     assert(near(result.afterNap, 35) && /nap/.test(result.napWakeSays), `a nap should take off 15: ${show}`);
 }
 
-module.exports = {testTiredness};
+// Beside a chair, the table or the couch in the cottage, Enter sits a
+// quarter of an hour, awake: the clock moves on and tiredness builds as rest.
+function testSitAndWait() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const eid = Game.world.playerEid;
+        const pos = Game.ECS.getComponent(eid,'position');
+        const door = cottageDoor();
+        Game.Cottage.enter(door.x,door.y);
+        const home = Game.Places.live();
+        const out = {seats: {}};
+        const key = k => Game.Screens.input(k, {key: k, preventDefault() {}});
+        for (const kind of ['chair','table','couch']) {
+            const piece = home.layout.furniture.find(([name]) => name === kind);
+            if (!piece) continue;
+            const left = Math.floor(piece[1]), top = Math.round(piece[2]);
+            let found = false;
+            for (const [dx,dy] of [[-1,0],[2,0],[1,0],[0,-1],[0,1],[1,-1],[1,1]]) {
+                Object.assign(pos,{x:left+dx,y:top+dy});
+                if (home.grid[pos.y]?.[pos.x]?.walkable && Game.Cottage.besideSeat(eid) && !Game.Cottage.besideBed(eid)) { found = true; break; }
+            }
+            out.seats[kind] = found;
+        }
+        // Somewhere not by a seat (a corner off the furniture) isn't one.
+        Object.assign(pos,{x:home.entryX,y:home.grid.length-2});
+        out.byDoor = Game.Cottage.besideSeat(eid);
+        // Sit by the first seat found and wait it out.
+        const kind = Object.keys(out.seats).find(k => out.seats[k]);
+        const piece = home.layout.furniture.find(([name]) => name === kind);
+        const left = Math.floor(piece[1]), top = Math.round(piece[2]);
+        for (const [dx,dy] of [[-1,0],[2,0],[1,0],[0,-1],[0,1],[1,-1],[1,1]]) {
+            Object.assign(pos,{x:left+dx,y:top+dy});
+            if (home.grid[pos.y]?.[pos.x]?.walkable && Game.Cottage.besideSeat(eid) && !Game.Cottage.besideBed(eid)) break;
+        }
+        Game.state.timeMinutes = 10 * 60;
+        Game.Tiredness.setLevel(20, true);
+        Game.Tiredness.update('rest');
+        const before = Game.Clock.totalMinutes();
+        key('Enter');
+        out.opened = Game.Screens.name();
+        const screen = Game.Screens.top();
+        Game.Screens.update(0.1, screen.startMs + 600);
+        out.midway = Game.Clock.totalMinutes() - before;
+        Game.Screens.update(0.1, screen.startMs + 5000);
+        out.after = Game.Screens.name();
+        out.waited = Game.Clock.totalMinutes() - before;
+        out.tiredness = Game.Tiredness.level();
+        out.said = Game.world.messages.map(m => m.text || m).join(' | ');
+        return out;
+    })()`);
+    const show = JSON.stringify(result);
+    assert(Object.keys(result.seats).length > 0 && Object.values(result.seats).every(Boolean), `each seat should offer a wait beside it: ${show}`);
+    assert(!result.byDoor, `the doorway isn't beside a seat: ${show}`);
+    assert(result.opened === 'wait' && result.midway > 0 && result.midway < 15, `Enter should start the wait, the clock running: ${show}`);
+    assert(result.after === 'game' && result.waited === 15, `the wait should take exactly 15 minutes: ${show}`);
+    assert(Math.abs(result.tiredness - 20.75) < 0.2, `15 minutes awake should add 0.75 tiredness: ${show}`);
+    assert(/quarter of an hour/.test(result.said), `it should say the time passed: ${show}`);
+}
+
+module.exports = {testTiredness, testSitAndWait};
