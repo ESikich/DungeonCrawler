@@ -5,6 +5,7 @@ const browserScripts = [
     'globals.js',
     'profiler.js',
     'sound-loops.js',
+    'sound-mix.js',
     'sound.js',
     'utils.js',
     'slide.js',

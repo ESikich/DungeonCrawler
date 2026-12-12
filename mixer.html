@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sound mixer ? Dungeon Durgon</title>
+  <link rel="stylesheet" href="mixer.css">
+</head>
+<body>
+  <main>
+    <header><div><small>DUNGEON DURGON</small><h1>Sound mixer</h1></div><button id="save">Save mix</button></header>
+    <section aria-label="Output levels" id="outputs"></section>
+    <div class="toolbar"><input id="filter" type="search" placeholder="Find a recording" aria-label="Find a recording"><button id="stop">Stop previews</button></div>
+    <p id="status" role="status">100% uses the original game balance.</p>
+    <div id="library"></div>
+  </main>
+  <script>const Game = {};</script>
+  <script src="sound-mix.js"></script>
+  <script src="sound-loops.js"></script>
+  <script src="mixer.js"></script>
+</body>
+</html>

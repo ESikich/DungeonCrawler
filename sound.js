@@ -111,7 +111,8 @@ Game.Sound = (function() {
     }
 
     // A slider's share of the way up sounds about that loud when the gain is its square.
-    const busGain = channel => settings[channel] * settings[channel];
+    const busGain = channel => settings[channel] * settings[channel] * Game.SoundMix.master * Game.SoundMix.channels[channel];
+    const soundGain = url => Game.SoundMix.sounds[url] ?? 1;
 
     function start() {
         if (audio || !AudioContextClass) return;
@@ -200,7 +201,7 @@ Game.Sound = (function() {
     function applyLoop(loop) {
         if (!loop.nodes) return;
         const t = audio.currentTime, tc = Math.max(0.01, loop.ease / 3);   // ~95% of the way in `ease` seconds
-        loop.nodes.gain.gain.setTargetAtTime(loop.gain, t, tc);
+        loop.nodes.gain.gain.setTargetAtTime(loop.gain * soundGain(loop.url), t, tc);
         loop.nodes.filter.frequency.setTargetAtTime(loop.cutoff, t, tc);
         if (loop.nodes.panner) loop.nodes.panner.pan.setTargetAtTime(loop.pan, t, tc);
     }
@@ -253,7 +254,9 @@ Game.Sound = (function() {
             if (first) t.gain.gain.setTargetAtTime(1, when, Math.max(0.01, t.fadeIn / 3));
             const source = audio.createBufferSource();
             source.buffer = buffer;
-            source.connect(t.gain);
+            const trim = audio.createGain();
+            trim.gain.value = soundGain(url);
+            source.connect(trim).connect(t.gain);
             source.onended = () => {
                 if (track !== t || t.source !== source) return;
                 if (!t.finishing) { playNext(t, audio.currentTime + t.gap, false); return; }
@@ -396,6 +399,7 @@ Game.Sound = (function() {
 
         /** Play `url` once on `channel` at `gain`, `rate` times as fast. */
         play(url, channel = 'sfx', gain = 1, {rate = 1, delay = 0} = {}) {
+            gain *= soundGain(url);
             let nodes = null, stopAt = null;   // stopAt: {fade, at} (audio time) once asked to stop
             const fadeOut = () => {
                 const {fade, at} = stopAt;

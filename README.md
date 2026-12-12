@@ -12,6 +12,12 @@ npm start
 
 Then open `http://localhost:8080`. Running through localhost lets image tiles and the WebGL CRT curve work together.
 
+## Sound mixer
+
+Run `npm start` and open [the development mixer](http://localhost:8080/mixer.html). Play several recordings together, then adjust the master, channel, or recording gain. At 100% the game uses its original balance. Previews play the dry recordings. In the game these trims also scale the existing scene levels, fades, and player volumes.
+
+Choose **Save mix** and select the existing project file `sound-mix.js`. Browsers without a file picker download a replacement file. Reload the game to audition the saved mix in context, then review and commit `sound-mix.js` with Git.
+
 ## Controls
 
 - `WASD` or arrow keys: move
