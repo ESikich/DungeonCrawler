@@ -204,8 +204,11 @@ function testHearthSound() {
         const SS = Game.Soundscape;
         Game.Controller.initGame();
         const move = (dx, dy) => Game.Controller.handleMove(dx, dy);
+        const music = () => (SS.musicWanted(0) || {}).key || null;
+        const musicOutside = music();
         move(1, 0); move(0, -1); move(1, 0); move(0, -1);
         const inside = Game.Areas.where() === 'cottage';
+        const musicInside = music();
         const room = Game.Cottage.climate();
         const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
         // A campfire outside, at the same numbers as the hero's place in here: not heard.
@@ -216,9 +219,11 @@ function testHearthSound() {
         const out = SS.campfire().gain;
         Game.ECS.destroyEntity(eid);
         Game.Controller.initGame();
-        return {inside, lit, out};
+        return {inside, lit, out, musicOutside, musicInside, day: !Game.Clock.isNight()};
     })()`);
     assert(result.inside, 'the test should be in the cottage');
+    assert(!result.day || (result.musicOutside && result.musicInside === result.musicOutside),
+        'the music outside should play on in the cottage: ' + JSON.stringify(result));
     assert(result.lit.gain > 0, 'a lit hearth should crackle: ' + JSON.stringify(result));
     assert(result.lit.gain <= run('Game.Soundscape.CAMPFIRE.gain * Game.Soundscape.HEARTH') + 1e-9, 'the hearth should be quieter than a campfire: ' + JSON.stringify(result));
     assert(result.out === 0, 'a cold hearth is silent, and fires outside are not heard: ' + JSON.stringify(result));

@@ -23,6 +23,9 @@
         canvas = context.canvas;
     }
 
+    // The controls line (see Game.HUD) under a job that takes a while: only stopping it.
+    const stopKeys = handheld => [handheld ? 'B STOP' : 'ESC STOP'];
+
     // --- Aiming a cast (target: the tile aimed at) ---
 
     /** How far the rig tied on now can be cast (tiles). */
@@ -48,6 +51,14 @@
             else if (key === 'Escape') this.cancel();
             else if (Keys.is(key, 't') && Game.Tackle.owned()) Screens.open('tackle');
             else if (Keys.is(key, 'l')) Screens.open('log');
+        },
+
+        // For the controls line along the bottom (see Game.HUD).
+        controls(handheld) {
+            const tackle = Game.Tackle.owned();
+            return handheld
+                ? ['STICK AIM', 'A CAST', 'B PUT AWAY'].concat(tackle ? ['SELECT TACKLE'] : [])
+                : ['ARROWS AIM', 'ENTER CAST', 'ESC PUT AWAY'].concat(tackle ? ['T TACKLE'] : [], ['L LOG']);
         },
 
         /** Move the aim a tile, within range of the player (for what's tied on). */
@@ -219,6 +230,17 @@
             this.closeIfDone();
         },
 
+        // For the controls line along the bottom (see Game.HUD): while
+        // waiting, setting the hook (ready for the bite) and reeling in; at
+        // the bite, setting the hook; nothing to press while reeling.
+        controls(handheld) {
+            const phase = this.run.phase;
+            const hook = handheld ? 'A SET HOOK' : 'SPACE SET HOOK';
+            if (phase === 'wait') return [hook, handheld ? 'B REEL IN' : 'ESC REEL IN'];
+            if (phase === 'bite') return [hook];
+            return [];
+        },
+
         // A click sets the hook, as Space does.
         click(e) {
             e.preventDefault();
@@ -380,6 +402,8 @@
             if (key === 'Escape') this.stop();
         },
 
+        controls: stopKeys,
+
         /** Stop partway: back to the stringer, to finish or let the rest go. */
         stop() {
             Screens.swap('stringer');
@@ -433,6 +457,8 @@
                 Screens.close(this);
             }
         },
+
+        controls: stopKeys,
 
         render(context) {
             bind(context);
@@ -592,6 +618,70 @@
 
     // --- Drawing ---
 
+    // The fishing panels are this wide at most, so one fits beside the line:
+    // in a corner clear of the player and the aim, even with the line
+    // straight up or down the middle of the handheld's zoomed-in view.
+    const NARROW_PANEL = 330;
+    // And this far in from the screen's edges (px): the CRT shader's warp
+    // pushes the corners out by up to 11 px at the sides and 17 at the top
+    // and bottom (see curve in crt-shader.js), so nearer the edge it's cut off.
+    const PANEL_MARGIN = 26;
+
+    // Tile (x, y) on the screen: {x0, y0, x1, y1} (px).
+    function tileOnScreen(x, y) {
+        const T = Game.config.TILE_SIZE, o = Game.Draw.gridOrigin(Game.world.grid);
+        const a = Game.Camera.toScreen(o.x + x * T, o.y + y * T);
+        const b = Game.Camera.toScreen(o.x + (x + 1) * T, o.y + (y + 1) * T);
+        return {x0: a.x, y0: a.y, x1: b.x, y1: b.y};
+    }
+
+    /**
+     * Where to put a fishing panel w by h, PANEL_MARGIN in from the screen's
+     * edges, so it covers neither the tile aimed at (`target`) nor the
+     * player, or failing both, not the aim: {x, y}. In a corner: along the
+     * bottom if it can, else the top, the side away from the line first.
+     */
+    function placePanel(w, h, target) {
+        const margin = PANEL_MARGIN;
+        const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
+        const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const aim = tileOnScreen(target.x, target.y), me = p ? tileOnScreen(p.x, p.y) : null;
+        const lineX = me ? (aim.x0 + aim.x1 + me.x0 + me.x1) / 4 : (aim.x0 + aim.x1) / 2;
+        const left = margin, right = W - w - margin;
+        const xs = lineX > W / 2 ? [left, right] : [right, left];
+        const over = (r, x, y) => r && r.x1 > x && r.x0 < x + w && r.y1 > y && r.y0 < y + h;
+        let best = null;
+        for (const y of [H - h - margin, margin]) {
+            for (const x of xs) {
+                const cost = (over(aim, x, y) ? 2 : 0) + (over(me, x, y) ? 1 : 0);
+                if (!best || cost < best.cost) best = {x, y, cost};
+            }
+        }
+        return best;
+    }
+
+    // `lines` ([text, colour]) broken where they're wider than `maxW` (px,
+    // in the font set): between the parts set apart by three spaces, or else
+    // between words. A line's colour carries on to its continuations.
+    function wrapLines(lines, maxW) {
+        const out = [];
+        const fits = s => ctx.measureText(s).width <= maxW;
+        for (const [text, colour] of lines) {
+            const parts = text.split('   ').flatMap(part => fits(part) ? [part] : part.split(' ').reduce((acc, word) => {
+                if (acc.length && fits(acc[acc.length - 1] + ' ' + word)) acc[acc.length - 1] += ' ' + word;
+                else acc.push(word);
+                return acc;
+            }, []));
+            let line = '';
+            for (const part of parts) {
+                if (line && !fits(line + '   ' + part)) { out.push([line, colour]); line = part; }
+                else line = line ? line + '   ' + part : part;
+            }
+            out.push([line, colour]);
+        }
+        return out;
+    }
+
     // Aiming a fishing cast: the water in reach, the line out to the
     // aimed tile, and what's there.
     function renderCastOverlay(cast, playerEid) {
@@ -627,26 +717,28 @@
         Game.Camera.end(ctx);
         ctx.save();
 
-        const lines = [Game.Fishing.describeSpot(h), Game.controlHint('Arrows: aim   Enter: cast   Esc: put away', 'Stick: aim   A: cast   B: put away')];
+        // (The keys are on the controls line along the bottom: see controls above.)
+        let lines = [[Game.Fishing.describeSpot(h), '#def']];
         const rig = Game.Tackle.current();
         if (rig) {
             const s = Game.Tackle.state();
             const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
                 : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
-            lines.splice(1, 0, 'Rig: ' + rig.name + count + Game.controlHint('   T: tackle box', '   Select: tackle box'));
+            lines.push(['Rig: ' + rig.name + count, '#ffe6aa']);
         }
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 20;
+        lines = wrapLines(lines, NARROW_PANEL - 20);
+        const w = Math.max(...lines.map(([l]) => ctx.measureText(l).width)) + 20;
         const boxH = 10 + lines.length * 20;
-        const bx = 10, by = Game.config.SCREEN_PIXEL_HEIGHT - boxH - 10;
+        const {x: bx, y: by} = placePanel(w, boxH, cast);
         ctx.fillStyle = 'rgba(10,25,45,0.88)';
         ctx.fillRect(bx, by, w, boxH);
         ctx.strokeStyle = '#7bf';
         ctx.strokeRect(bx, by, w, boxH);
-        lines.forEach((line, i) => {
-            ctx.fillStyle = i === 0 ? '#def' : /^Rig:/.test(line) ? '#ffe6aa' : '#9ab';
+        lines.forEach(([line, colour], i) => {
+            ctx.fillStyle = colour;
             ctx.fillText(line, bx + 10, by + 15 + i * 20);
         });
         ctx.restore();
@@ -851,7 +943,7 @@
         if (f.plan.retrieve) {
             renderRetrieve(f, origin, T, px, py, now);
             Game.Camera.end(ctx);
-            renderFishingPanel(f, now);
+            renderFishingPanel(f, now, cast);
             return;
         }
         // The line and the bobber: it bobs while waiting, dips on a bite, and comes in while reeling.
@@ -882,7 +974,7 @@
         ctx.arc(bx, by + bob - 2, 4, 0, Math.PI);
         ctx.fill();
         Game.Camera.end(ctx);
-        renderFishingPanel(f, now);
+        renderFishingPanel(f, now, cast);
     }
 
     // Lure colours, by what's tied on.
@@ -962,10 +1054,12 @@
     }
 
     // The panel along the bottom of the view: waiting, the hook set, or reeling in.
-    function renderFishingPanel(f, now) {
+    // (cast: the tile cast to, which the panel keeps clear of; see placePanel.)
+    function renderFishingPanel(f, now, cast) {
         ctx.save();
-        const W = 520, H = 92;
-        const x0 = Math.round((canvas.width - W) / 2), y0 = Game.config.SCREEN_PIXEL_HEIGHT - H - 12;
+        const W = NARROW_PANEL, H = 92;
+        const {x: x0, y: y0} = placePanel(W, H, cast);
+        const mid = x0 + W / 2, textW = W - 20;
         ctx.fillStyle = 'rgba(10,25,45,0.9)';
         ctx.fillRect(x0, y0, W, H);
         ctx.strokeStyle = f.phase === 'bite' ? '#ffe066' : '#7bf';
@@ -976,9 +1070,9 @@
         const barX = x0 + 24, barW = W - 48, barY = y0 + 40, barH = 16;
         const dots = '.'.repeat(1 + Math.floor(now / 400) % 3).padEnd(3, ' ');
         if (f.phase === 'wait') {
-            ctx.font = Game.font(20);
+            ctx.font = Game.font(18);
             ctx.fillStyle = '#cde';
-            ctx.fillText('Waiting for a bite' + dots, canvas.width / 2, y0 + 20);
+            ctx.fillText('Waiting for a bite' + dots, mid, y0 + 20, textW);
             const share = Math.min(1, (f.waited + f.carry) / Game.Fishing.MAX_WAIT);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(barX, barY + 4, barW, 8);
@@ -986,12 +1080,12 @@
             ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(Game.Clock.text() + '   ' + f.waited + Game.controlHint(' min   [Esc] Reel in', ' min   [B] Reel in'), canvas.width / 2, y0 + 72);
+            ctx.fillText(Game.Clock.text() + '   ' + f.waited + ' min', mid, y0 + 72, textW);
         } else if (f.phase === 'bite') {
             const h = f.hook;
-            ctx.font = Game.font(20);
+            ctx.font = Game.font(18);
             ctx.fillStyle = '#ffe066';
-            ctx.fillText(h.heavy ? 'A heavy bite! Set the hook!' : 'A bite! Set the hook!', canvas.width / 2, y0 + 20);
+            ctx.fillText(h.heavy ? 'A heavy bite! Set the hook!' : 'A bite! Set the hook!', mid, y0 + 20, textW);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(barX, barY, barW, barH);
             ctx.fillStyle = 'rgba(90,200,120,0.85)';
@@ -1007,11 +1101,11 @@
             ctx.fillRect(barX, barY + barH + 7, Math.round(barW * Math.max(0, h.left / h.window)), 3);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(Game.controlHint('[Space] or click to strike in the green', '[A] Strike in the green'), canvas.width / 2, y0 + 76);
+            ctx.fillText('Set the hook in the green', mid, y0 + 76, textW);
         } else {
-            ctx.font = Game.font(20);
+            ctx.font = Game.font(18);
             ctx.fillStyle = '#cde';
-            ctx.fillText('Fish on! Reeling it in' + dots, canvas.width / 2, y0 + 20);
+            ctx.fillText('Fish on! Reeling it in' + dots, mid, y0 + 20, textW);
             const share = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(barX, barY + 4, barW, 8);
@@ -1019,7 +1113,7 @@
             ctx.fillRect(barX, barY + 4, Math.round(barW * share), 8);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(Game.Clock.text(), canvas.width / 2, y0 + 72);
+            ctx.fillText(Game.Clock.text(), mid, y0 + 72, textW);
         }
         ctx.restore();
     }
@@ -1174,7 +1268,7 @@
             title: {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name,
             share: (g.done + g.carry) / g.minutes,
             detail: g.done + ' of ' + g.minutes + ' min',
-            hint: Game.controlHint('[Esc] Stop (keep what you have)', '[B] Stop (keep what you have)'),
+            hint: 'Stop any time: you keep what you have',
             color: 'rgba(200,170,90,0.9)'
         });
     }
@@ -1190,7 +1284,6 @@
             title: 'Cleaning the ' + now.species.name.toLowerCase() + which,
             share: (now.done + (cleaning ? cleaning.carry : 0)) / now.needed,
             detail: now.done + ' of ' + now.needed + ' min',
-            hint: Game.controlHint('[Esc] Stop', '[B] Stop'),
             color: 'rgba(90,200,120,0.85)'
         });
     }

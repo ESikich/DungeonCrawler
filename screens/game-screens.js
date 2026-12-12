@@ -129,6 +129,18 @@
             }
         },
 
+        // The controls line along the bottom (see Game.Screens.controls):
+        // fishing only where the pole would work (beside water, or at the
+        // shore within reach of it); the catch log only at the shore (from
+        // the menu on the handheld).
+        controls(handheld) {
+            const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
+            if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
+            if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
+            keys.push(handheld ? 'START MENU' : 'ESC MENU');
+            return keys;
+        },
+
         input(key, e) {
             const controller = Game.Controller;
             if (Keys.isSpace(e)) {
@@ -332,6 +344,11 @@
             else if (key === 'Escape') Screens.close(this);
         },
 
+        // For the controls line along the bottom (see Game.HUD).
+        controls(handheld) {
+            return handheld ? ['STICK PICK', 'A BUILD', 'B CANCEL'] : ['ARROWS PICK', 'ENTER BUILD', 'ESC CANCEL'];
+        },
+
         /** Move to the next square around the player that way (over the player, to the far side). */
         move(dx, dy) {
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
@@ -375,7 +392,7 @@
         ctx.strokeRect(origin.x + spot.x * T + 1, origin.y + spot.y * T + 1, T - 2, T - 2);
         Game.Camera.end(ctx);
         ctx.save();
-        const lines = [why || 'Build the fire here?', Game.controlHint('Arrows: pick a spot   Enter: build   Esc: cancel', 'Stick: pick a spot   A: build   B: cancel')];
+        const lines = [why || 'Build the fire here?'];   // (the keys: on the controls line)
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -416,6 +433,11 @@
             }
         },
 
+        // The controls line along the bottom (see Game.HUD): only stopping.
+        controls(handheld) {
+            return [handheld ? 'B STOP' : 'ESC STOP'];
+        },
+
         render(context) {
             bind(context);
             const d = Game.Campfire.describe(this.work);
@@ -426,7 +448,7 @@
             Game.Draw.progressBand(ctx, {
                 y: playerY > H / 2 ? H * 0.25 : H * 0.75,
                 title: d.title, share: d.share, detail: d.done + ' of ' + d.minutes + ' min',
-                hint: Game.controlHint('[Esc] Stop', '[B] Stop'), color: this.work.kind === 'cook' ? 'rgba(230,140,60,0.9)' : 'rgba(240,110,40,0.9)'
+                color: this.work.kind === 'cook' ? 'rgba(230,140,60,0.9)' : 'rgba(240,110,40,0.9)'
             });
         }
     });

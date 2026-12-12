@@ -42,6 +42,11 @@
  *    stopMusic({fade, afterCurrent})
  *                               fade the music out over `fade` seconds, or
  *                               let the song playing now finish
+ *    muffleMusic(gain, cutoff)  hear the music quieter and through a
+ *                               low-pass (e.g. indoors), at once
+ *    cutShort(key, {fade})      a `key` song being let finish fades out
+ *                               now after all (e.g. fishing music, once
+ *                               you walk away from the water)
  *
  *  Browsers only let a page make sound after the player has pressed a key
  *  or clicked, so nothing starts until then: until that first press the
@@ -72,6 +77,7 @@ Game.Sound = (function() {
     const preloads = new Set(); // urls to fetch as soon as sound can start
     let musicWanted = null;    // what should be playing, even before sound can start (see Music, below)
     let track = null;          // what is playing
+    const muffle = {gain: 1, cutoff: OPEN, nodes: null};   // the music as heard (e.g. through the cottage walls)
 
     // A slider's share of the way up sounds about that loud when the gain is its square.
     const busGain = channel => settings[channel] * settings[channel];
@@ -84,6 +90,14 @@ Game.Sound = (function() {
             buses[channel].gain.value = busGain(channel);
             buses[channel].connect(audio.destination);
         }
+        // All the music goes through one low-pass and level on its way to the music channel.
+        const filter = audio.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = muffle.cutoff;
+        const level = audio.createGain();
+        level.gain.value = muffle.gain;
+        filter.connect(level).connect(buses.music);
+        muffle.nodes = {filter, level};
         for (const name of Object.keys(loops)) startLoop(loops[name]);
         if (musicWanted) startTrack(musicWanted);
         for (const url of preloads) load(url);
@@ -184,7 +198,7 @@ Game.Sound = (function() {
         const t = {key, urls, gap, fadeIn, gain: audio.createGain(), source: null, start: 0, end: 0,
             last: null, upcoming: null, bag: [], finishing: false};
         t.gain.gain.value = 0;
-        t.gain.connect(buses.music);
+        t.gain.connect(muffle.nodes.filter);
         track = t;
         playNext(t, audio.currentTime + delay, true);
     }
@@ -260,8 +274,9 @@ Game.Sound = (function() {
         level(name, gain, {cutoff = OPEN, pan = 0, ease = 1} = {}) {
             const loop = loops[name];
             if (!loop) return;
-            // Each frame asks again: only pass on a real change.
-            if (Math.abs(loop.gain - gain) < 0.002 && Math.abs(loop.cutoff - cutoff) < 1 && Math.abs(loop.pan - pan) < 0.005 && loop.ease === ease) return;
+            // Each frame asks again: only pass on a real change (not the ease
+            // alone, which would restart a quick change slowly partway there).
+            if (Math.abs(loop.gain - gain) < 0.002 && Math.abs(loop.cutoff - cutoff) < 1 && Math.abs(loop.pan - pan) < 0.005) return;
             Object.assign(loop, {gain, cutoff, pan, ease});
             applyLoop(loop);
         },
@@ -294,6 +309,30 @@ Game.Sound = (function() {
             if (afterCurrent && sounding(track)) { track.finishing = true; return; }
             fadeOutTrack(track, fade);
             track = null;
+        },
+
+        /**
+         * A `key` song let finish (afterCurrent, above) fades out now instead,
+         * and whatever's wanted starts (its delay counting from now).
+         */
+        cutShort(key, {fade} = {}) {
+            if (!audio || !track || track.key !== key || !track.finishing) return;
+            fadeOutTrack(track, fade);
+            track = null;
+            if (musicWanted) startTrack(musicWanted);
+        },
+
+        /**
+         * Hear the music at `gain` (0-1) through a low-pass at `cutoff` Hz
+         * (e.g. from inside the cottage), at once; muffleMusic(1) for as it is.
+         */
+        muffleMusic(gain, cutoff = OPEN) {
+            if (muffle.gain === gain && muffle.cutoff === cutoff) return;
+            Object.assign(muffle, {gain, cutoff});
+            if (!muffle.nodes) return;
+            const t = audio.currentTime;
+            muffle.nodes.level.gain.setTargetAtTime(gain, t, 0.01);
+            muffle.nodes.filter.frequency.setTargetAtTime(cutoff, t, 0.01);
         },
 
         /** The key of the music that should be playing, or null. */

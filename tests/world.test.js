@@ -1088,10 +1088,37 @@ function testHandheldCamera() {
             Game.world.grid = Array.from({length: 6}, () => Array.from({length: 6}, () => Game.Tile.grass()));
             const small = at(1, 1);
             Game.world.grid = grid;
+            // Aiming a cast 8 tiles below: the view eases down to keep the aim
+            // in sight, clear of the panel at the bottom; and back once it's put away.
+            const realNow = Date.now, t0 = realNow();
+            let clockMs = 0;
+            Date.now = () => t0 + clockMs;
+            const settled = () => { clockMs += 1000; return C.view(); };
+            at(12, 4); settled();
+            const cast = Game.Screens.open('cast', {target: {x: 12, y: 12}});
+            clockMs += 30;
+            const easing = C.view();
+            const aiming = settled(), focusedAiming = C.focused();
+            // The controls line follows the screen: aiming, waiting, a bite.
+            const keys = {aiming: Game.Screens.controls(true), aimingKeyboard: Game.Screens.controls(false)};
+            const fishing = Game.Screens.open('fishing', {run: {phase: 'wait'}, target: cast.target});
+            keys.waiting = Game.Screens.controls(true);
+            fishing.run.phase = 'bite';
+            keys.bite = Game.Screens.controls(false);
+            fishing.run.phase = 'reel';
+            keys.reeling = Game.Screens.controls(true);
+            Game.Screens.close(fishing);
+            Game.Screens.close(cast);
+            keys.walking = Game.Screens.controls(true);
+            const putAway = settled();
+            Game.Screens.open('notice', {pages: [{title: 'x', lines: []}]});
+            keys.notice = Game.Screens.controls(true);
+            Game.Screens.close('notice');
+            Date.now = realNow;
             p.x = saved.x; p.y = saved.y; Game.Walk.reset();
             Game.handheld = before;
             const origin = (g) => Game.Util.gridOrigin(g);
-            return {keyboard, middle, corner, far, small, cols: C.COLS, rows: C.ROWS, W: W * T, H: H * T,
+            return {keyboard, middle, corner, far, small, easing, aiming, focusedAiming, putAway, keys, cols: C.COLS, rows: C.ROWS, W: W * T, H: H * T,
                 smallOrigin: origin({length: 6, 0: {length: 6}})};
         })();
     `);
@@ -1105,6 +1132,20 @@ function testHandheldCamera() {
     assert(r.corner.left === 0 && r.corner.top === 0, 'in a corner the view should stop at the edges: ' + JSON.stringify(r.corner));
     assert(Math.abs(r.far.left - (r.W - r.cols * 32)) <= 1 && Math.abs(r.far.top - (r.H - r.rows * 32)) <= 1, 'in the far corner too: ' + JSON.stringify(r.far));
     assert(r.small && r.small.left < r.smallOrigin.x && r.small.top < r.smallOrigin.y, 'a grid smaller than the view should show whole: ' + JSON.stringify(r));
+    const playerTop = (4 + 1 - r.rows / 2) * 32;   // the view's top with the player at row 4
+    const aimBottom = 13 * 32, panel = 110 / r.aiming.scale;
+    assert(r.focusedAiming && r.aiming.top + r.rows * 32 - panel >= aimBottom - 1,
+        'aiming, the view should keep the aim in sight above the panel: ' + JSON.stringify(r.aiming));
+    assert(r.easing.top > Math.max(0, playerTop) && r.easing.top < r.aiming.top, 'it should ease over, not jump: ' + JSON.stringify(r.easing));
+    assert(r.putAway.top === Math.max(0, playerTop), 'with the pole put away it should go back to the player: ' + JSON.stringify(r.putAway));
+    const k = r.keys, has = (list, key) => list.includes(key);
+    assert(has(k.aiming, 'STICK AIM') && has(k.aiming, 'A CAST') && has(k.aiming, 'B PUT AWAY') && !has(k.aiming, 'STICK MOVE')
+        && has(k.aimingKeyboard, 'ENTER CAST') && has(k.aimingKeyboard, 'ESC PUT AWAY'),
+        'aiming, the controls line should give the aiming keys: ' + JSON.stringify(k));
+    assert(k.waiting.join() === 'A SET HOOK,B REEL IN' && k.bite.join() === 'SPACE SET HOOK' && k.reeling.length === 0,
+        'cast out, the controls line should follow the bite: ' + JSON.stringify(k));
+    assert(has(k.walking, 'STICK MOVE') && has(k.walking, 'START MENU') && k.notice.length === 0,
+        'walking it should give the walking keys, and nothing under a popup with its own: ' + JSON.stringify(k));
 }
 
 function testStarterCottage() {

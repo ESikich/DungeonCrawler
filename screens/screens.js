@@ -26,6 +26,10 @@
  *                     top: return true to take it; otherwise it comes to input()
  *                     as a key (see Game.MobileControls)
  *    render(ctx, top) draw (top: whether it's the top screen)
+ *    controls(handheld)  the keys for the controls line along the bottom
+ *                     (e.g. ['A CAST', 'B PUT AWAY']), while on top; a screen
+ *                     without it (a panel with its keys in it) leaves the line
+ *                     empty rather than wrong (drawn by Game.HUD)
  *    opaque           a full scene: nothing under it is drawn
  *    showsBelow       draw the screen under it too
  */
@@ -149,6 +153,12 @@ Game.Screens = (function() {
         click(e) {
             const top = this.top();
             if (top && top.click) top.click(e);
+        },
+
+        /** The keys for the controls line along the bottom: the top screen's (see controls above), or none. */
+        controls(handheld) {
+            const top = this.top();
+            return (top && top.controls && top.controls(handheld)) || [];
         },
 
         render(ctx) {

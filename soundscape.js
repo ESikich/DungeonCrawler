@@ -86,7 +86,9 @@
  *  once, the FISHING_MUSIC tracks shuffled, one after another. When that's
  *  done, the song playing finishes (no fade), and then the music of the
  *  place and weather comes back (after its own delay, from the song's end);
- *  start fishing again before it's over and the song just carries on.
+ *  start fishing again before it's over and the song just carries on. Walk
+ *  off to somewhere else (the forest, the overworld, ...) and it fades out
+ *  then instead: it belongs to the water you fished.
  *  Fishing music comes first, before Nils's theme and the rain's.
  *
  *  Dungeon music: underground, on any floor, after DUNGEON_DELAY seconds
@@ -94,7 +96,10 @@
  *  after the gap; climb out and it fades. It takes the place of the rain's
  *  (which isn't heard down there anyway); fishing and Nils's theme come first.
  *
- *  Daytime music: outdoors while the sun is up, when nothing else wants to
+ *  In the cottage the music of outdoors plays on, heard through the walls
+ *  (COTTAGE_GAIN, COTTAGE_CUTOFF, as the weather is), with no music of its own.
+ *
+ *  Daytime music: outdoors (or in the cottage) while the sun is up, when nothing else wants to
  *  play (the rain's music comes first), after MUSIC_DELAY like the rain's,
  *  round again after DAY_MUSIC_GAP: a longer quiet than the rain's, as it's
  *  heard all day. At sunset it fades out.
@@ -128,7 +133,7 @@ Game.Soundscape = (function() {
     const HANDOVERS = [0.25, 0.7];
     const BAND = 0.1;
     const ONSET = 0.12;   // the first rain fades in from silence up to this intensity
-    const EASE = 1.5;     // seconds a change in level takes
+    let lastPlace = null; // Game.Areas.where() last frame
 
     const STORM = {name: 'thunderstorm', url: 'assets/sound/weather/thunderstorm.ogg', gain: 1};   // as loud as the rain, between claps
     const STORM_BAND = [0.1, 0.3];   // storminess where the storm loop takes over from the rain
@@ -191,6 +196,7 @@ Game.Soundscape = (function() {
     const FISHING_MUSIC = [1, 2, 3, 4, 5, 6, 7].map(n => `assets/sound/music/fishing/fishing${n}.ogg`);
     // The screens that are fishing: aiming a cast, the cast out, the catch, cleaning fish.
     const FISHING_SCREENS = ['cast', 'fishing', 'catch', 'cleaning'];
+    let fishedOn = null;       // the grid (the shore or the forest screen) last fished on
 
     const DUNGEON_MUSIC = 'assets/sound/music/dungeon.ogg';
     const DUNGEON_DELAY = 2;   // seconds underground before it starts
@@ -382,7 +388,7 @@ Game.Soundscape = (function() {
             if (!rainMusic && rain >= MUSIC_START) rainMusic = true;
             else if (rainMusic && rain <= MUSIC_STOP) rainMusic = false;
             if (rainMusic) return {key: RAIN_MUSIC, delay: MUSIC_DELAY, gap: MUSIC_GAP};
-            if (Game.Screens.has('game') && Game.Areas.outdoors() && !Game.Clock.isNight()) {
+            if (Game.Screens.has('game') && hearsOutdoors() && !Game.Clock.isNight()) {
                 return {key: DAY_MUSIC, delay: MUSIC_DELAY, gap: DAY_MUSIC_GAP};
             }
             return null;
@@ -401,24 +407,41 @@ Game.Soundscape = (function() {
             const rain = this.rain(), storm = this.storm();
             if (rain > 0) for (const loop of RAIN) Game.Sound.loop(loop.name, loop.url, 'ambient');
             if (storm > 0) Game.Sound.loop(STORM.name, STORM.url, 'ambient');
-            const inside = Game.Areas.where() === 'cottage';
+            const place = Game.Areas.where();
+            const inside = place === 'cottage';
+            // Stepping somewhere else (in or out of the cottage, underground,
+            // ...), the ambience is that place's at once; the eases are for
+            // the weather and the time of day changing.
+            const moved = place !== lastPlace;
+            lastPlace = place;
+            const ease = seconds => moved ? 0 : seconds;
             const level = inside ? COTTAGE_GAIN : 1;
             const cutoff = inside ? COTTAGE_CUTOFF : OPEN;
             const mix = this.mix(rain, storm);
-            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: EASE, cutoff}));
-            Game.Sound.level(STORM.name, mix.storm*level, {ease: EASE, cutoff});
+            // The rain and the storm follow the weather as it is (it comes on
+            // and lets up gradually by itself): no ease of their own.
+            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: 0, cutoff}));
+            Game.Sound.level(STORM.name, mix.storm*level, {ease: 0, cutoff});
             const wildlife = this.wildlife(rain);
             for (const [loop, gain] of [[NIGHT, wildlife.night], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
                 if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
-                Game.Sound.level(loop.name, gain*level, {ease: 3, cutoff});
+                Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff});
             }
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
-            Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: 0.6});
-            const music = this.musicWanted(inside ? 0 : rain), now = Game.Sound.music();
+            Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: ease(0.6)});
+            // In the cottage the music goes on, through the walls as the
+            // weather's heard (until there's music of its own for indoors).
+            Game.Sound.muffleMusic(level, cutoff);
+            const music = this.musicWanted(rain), now = Game.Sound.music();
+            const grid = Game.world && Game.world.grid;
+            if (this.fishing()) fishedOn = grid;
+            const leftTheWater = fishedOn !== grid;
+            if (leftTheWater) Game.Sound.cutShort(FISHING);
             if (music ? music.key !== now : now) {
-                // A fishing song finishes before whatever comes next (but not before a fight).
-                const afterCurrent = now === FISHING && !(music && music.key === BATTLE_MUSIC);
+                // A fishing song finishes before whatever comes next (but not
+                // before a fight, or once you've walked off somewhere else).
+                const afterCurrent = now === FISHING && !leftTheWater && !(music && music.key === BATTLE_MUSIC);
                 if (music) Game.Sound.playMusic(music.key, Object.assign({afterCurrent}, music));
                 else Game.Sound.stopMusic({afterCurrent});
             }

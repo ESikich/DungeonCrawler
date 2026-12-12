@@ -284,10 +284,8 @@ window.addEventListener('load', function () {
     }
   }
 
-  // Made the first time it's needed: on a handheld the game canvas already
-  // fills the small display and is shown directly, instead of uploading a
-  // second full-resolution texture each frame. The layout can change while
-  // the page is open (Game.Layout), so that's asked every frame.
+  // Made the first time it's needed. On the handheld too: measured on a
+  // phone, it holds 60 fps there, rain and snow included.
   let crtShader = null;
   function start() {
     try {
@@ -302,11 +300,6 @@ window.addEventListener('load', function () {
   }
 
   (function renderCRT() {
-    if (Game.handheld()) {
-      shaderCanvas.style.display = 'none';
-      requestAnimationFrame(renderCRT);
-      return;
-    }
     if (!crtShader && !start()) return;
     shaderCanvas.style.display = 'block';
     if (Game.state) crtShader.setOutdoors(Game.Areas.outdoors());

@@ -488,7 +488,8 @@ Game.Renderer = (function() {
     // The minimap (see renderMinimap): its tiles, drawn when they change.
     const MINIMAP_PAD = 8, MINIMAP_MAX = 160;   // px round it, and most px across
     const MINIMAP_MIN = 80, MINIMAP_OVER = 150; // px: the least room beside the view; across, over it
-    const minimap = {canvas: null, grid: null, key: null};
+    const MINIMAP_FADED = 0.2, MINIMAP_FADE_S = 0.25;   // its opacity with the player under it; seconds to fade
+    const minimap = {canvas: null, grid: null, key: null, alpha: 1, at: 0};
 
     function getMapTileColor(tile) {
         if (!tile) return '#050608';
@@ -714,7 +715,8 @@ Game.Renderer = (function() {
         // On the handheld, zoomed in (Game.Camera): the whole of the area in
         // the space beside the view, top right, as far as it's been seen (fog
         // of war: what's in sight now bright, what was seen before dimmer,
-        // the rest dark), with the view's square on it and the player.
+        // the rest dark), with the view's square on it and the player. Over
+        // the view, it fades while the player walks under it; fishing, it's away.
         renderMinimap() {
             const v = Game.Camera.view();
             const grid = Game.world.grid;
@@ -757,7 +759,25 @@ Game.Renderer = (function() {
                     }
                 }
             }
+            // Over the view, it fades while the player is under it or a tile
+            // from it (where they're drawn, mid-step), so they aren't hidden.
+            const T = Game.config.TILE_SIZE, o = gridOrigin(grid);
+            let under = false;
+            if (!beside && !Game.Slide.active()) {
+                const at = Game.Walk.track(eid, pos.x, pos.y, grid);
+                const tile = T * v.scale;
+                const px = v.x + (o.x + at.x * T - v.left) * v.scale, py = v.y + (o.y + at.y * T - v.top) * v.scale;
+                under = px + tile > mx - tile && px < mx + mw + tile && py + tile > my - tile && py < my + mh + tile;
+            }
+            const now = performance.now() / 1000;
+            const step = minimap.at ? Math.min(1, (now - minimap.at) / MINIMAP_FADE_S) : 1;
+            minimap.at = now;
+            // Fishing (the view keeping the aim or the bobber in sight), it fades away altogether.
+            const target = Game.Camera.focused() ? 0 : under ? MINIMAP_FADED : 1;
+            minimap.alpha += Math.sign(target - minimap.alpha) * Math.min(Math.abs(target - minimap.alpha), step);
+            if (minimap.alpha <= 0) return;
             ctx.save();
+            ctx.globalAlpha = minimap.alpha;
             ctx.fillStyle = 'rgba(0,0,0,0.6)';
             ctx.fillRect(mx - 3, my - 3, mw + 6, mh + 6);
             ctx.drawImage(c, mx, my);
@@ -768,7 +788,6 @@ Game.Renderer = (function() {
             ctx.fillStyle = '#ff3b3b';
             ctx.fillRect(mx + pos.x * cell, my + pos.y * cell, cell, cell);
             if (!Game.Slide.active()) {
-                const T = Game.config.TILE_SIZE, o = gridOrigin(grid);
                 const vx = (v.left - o.x) / T, vy = (v.top - o.y) / T;
                 const x0 = Math.max(0, vx), y0 = Math.max(0, vy);
                 const x1 = Math.min(cols, vx + Game.Camera.COLS), y1 = Math.min(rows, vy + Game.Camera.ROWS);

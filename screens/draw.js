@@ -76,7 +76,9 @@
         /**
          * A band across the middle of the screen while something takes a
          * while (the clock visibly running): `title` with dots, a bar filled
-         * to `share` in `color`, the clock and `detail` under it, and `hint`.
+         * to `share` in `color`, the clock and `detail` under it, and `hint`
+         * if given (a note, not keys: those go on the controls line, see
+         * Game.HUD).
          * Centred on `y` (the middle of the screen if not given).
          */
         progressBand(ctx, {title, share, detail, hint, color, y = ctx.canvas.height / 2}) {
@@ -105,7 +107,7 @@
             ctx.fillText(Game.Clock.text() + '   ' + detail, canvas.width / 2, y + 26);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
-            ctx.fillText(hint, canvas.width / 2, y + 48);
+            if (hint) ctx.fillText(hint, canvas.width / 2, y + 48);
             ctx.restore();
         },
 

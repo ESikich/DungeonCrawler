@@ -291,8 +291,6 @@ canvas {
 .controller { display: none; }
 
 :where(.touch-layout) body { padding: 0; overscroll-behavior: none; }
-:where(.touch-layout) #crtShaderCanvas, :where(.touch-layout) #noiseCanvas { display: none; }
-:where(.touch-layout) .game-container, :where(.touch-layout) #gameCanvas { animation: none; filter: none; }
 :where(.touch-layout) body::before { animation: none; }
 :where(.touch-layout) .handheld {
   position: fixed;
