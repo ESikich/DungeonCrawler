@@ -95,7 +95,7 @@
     // time is up, so a quick tap isn't lost.
     let pendingStep = null;
     let lastMoveAt = -Infinity;
-    const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.stepMs(Game.world.playerEid) && !Game.Slide.active();
+    const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.stepMs(Game.world.playerEid) && !Game.Slide.active() && !Game.Stairs.active();
     function makeMove(step) {
         Game.Controller.handleMove(step[0], step[1]);
         // A move off the edge slides the screen over: that holds the next one.
@@ -143,6 +143,12 @@
 
         input(key, e) {
             const controller = Game.Controller;
+            // On the stairs (fading out and in), nothing until the new place is in.
+            if (Game.Stairs.active()) {
+                pendingStep = null;
+                if (Keys.direction(key) || Keys.isSpace(e)) e.preventDefault();
+                return;
+            }
             if (Keys.isSpace(e)) {
                 controller.handleWait();
                 e.preventDefault();
@@ -189,6 +195,13 @@
             t = P.lap('render.hud', t);
             if (Game.VisualEffects) Game.VisualEffects.render(ctx);
             P.end('render.vfx', t);
+            const shade = Game.Stairs.shade();
+            if (shade > 0) {
+                ctx.save();
+                ctx.fillStyle = `rgba(0,0,0,${shade})`;
+                ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+                ctx.restore();
+            }
         }
     });
 

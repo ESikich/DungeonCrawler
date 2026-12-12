@@ -161,9 +161,13 @@
             if (!t) return;
             if (t.kind === 'cottageDoor' && fromY === y+1 && fromX === x) Game.Cottage.enter(x,y);
             if (t.kind === 'cottageExit') Game.Cottage.leave();
-            if (t.kind === 'dungeonEntrance' && this.outdoors()) Game.Dungeons.enter();
-            if (t.kind === 'downStairs') Game.Dungeons.descend();
-            if (t.kind === 'dungeonExit') Game.Dungeons.climb();
+            // Stairs fade out and in (Game.Stairs); a dead end says so at once.
+            if (t.kind === 'dungeonEntrance' && this.outdoors()) Game.Stairs.take(() => Game.Dungeons.enter());
+            if (t.kind === 'downStairs') {
+                if (Game.Dungeons.canDescend()) Game.Stairs.take(() => Game.Dungeons.descend());
+                else Game.Dungeons.descend();
+            }
+            if (t.kind === 'dungeonExit') Game.Stairs.take(() => Game.Dungeons.climb());
         },
 
         /**

@@ -907,6 +907,66 @@ function testHeldKeyStepsOncePerGlide() {
         `a press mid-glide is made once; a key let go stops, and repeats add nothing: ${show}`);
 }
 
+function testStairsFade() {
+    // Taking the stairs (Game.Stairs): headless, the move is made at once;
+    // with frames running, the screen fades to black first, the move is made
+    // there (so the footsteps are heard on the way), and the new place fades
+    // in, the player's moves held all the while.
+    const result = run(`
+        (function() {
+            if (!Game.Areas.outdoors()) Game.Dungeons.exit();
+            Game.Screens.reset('game');
+            const S = Game.Stairs;
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const midY = Math.floor(Game.config.SCREEN_HEIGHT / 2), x = 5;
+
+            // Headless: at once.
+            S.reset(); S.animated = false;
+            Game.world.grid[midY][x] = Game.Tile.dungeonEntrance();
+            p.x = x; p.y = midY;
+            Game.Areas.arriveAt(x, midY, x, midY + 1);
+            const instant = Game.Areas.where() === 'dungeon' && !S.active();
+            Game.Dungeons.exit();
+
+            // With frames: a stand-in clock, moved on by hand.
+            const realNow = Date.now;
+            let now = 1e12;
+            Date.now = () => now;
+            try {
+                S.animated = true;
+                Game.world.grid[midY][x] = Game.Tile.dungeonEntrance();
+                p.x = x; p.y = midY;
+                Game.Areas.arriveAt(x, midY, x, midY + 1);
+                const startsOutside = Game.Areas.where() === 'overworld' && S.active() && S.shade() === 0;
+                const turns = Game.state.turnCount;
+                Game.Screens.input('d', {key: 'd', code: 'KeyD', preventDefault() {}});
+                const held = Game.state.turnCount === turns;
+                now += S.FADE_OUT / 2; S.update();
+                const fading = Game.Areas.where() === 'overworld' && S.shade() > 0 && S.shade() < 1;
+                now += S.FADE_OUT / 2; S.update();
+                const movedAtBlack = Game.Areas.where() === 'dungeon' && S.shade() === 1;
+                now += S.HOLD + S.FADE_IN / 2; S.update();
+                const fadingIn = S.active() && S.shade() > 0 && S.shade() < 1;
+                now += S.FADE_IN / 2; S.update();
+                const over = !S.active() && S.shade() === 0;
+                Game.Dungeons.exit();
+                return {instant, startsOutside, held, fading, movedAtBlack, fadingIn, over};
+            } finally {
+                Date.now = realNow;
+                S.reset();
+                S.animated = false;
+            }
+        })();
+    `);
+    assert(result.instant, 'headless, the stairs should move the player at once: ' + JSON.stringify(result));
+    assert(result.startsOutside, 'with frames, the player should still be outside as the fade starts: ' + JSON.stringify(result));
+    assert(result.held, 'moves should be held on the stairs');
+    assert(result.fading, 'the screen should fade toward black before the move: ' + JSON.stringify(result));
+    assert(result.movedAtBlack, 'the move should be made at black: ' + JSON.stringify(result));
+    assert(result.fadingIn, 'the new place should fade in: ' + JSON.stringify(result));
+    assert(result.over, 'the trip should end by itself: ' + JSON.stringify(result));
+}
+
 function testScreenSlideHoldsMoves() {
     // Walking off the edge slides the screen over (Game.Slide, not the run's
     // state): the game screen holds moves until it's over, and it ends by itself.
@@ -1176,6 +1236,7 @@ function testStarterCottage() {
 module.exports = {
     testStarterCottage,
     testScreenSlideHoldsMoves,
+    testStairsFade,
     testHeldKeyStepsOncePerGlide,
     testGeneratedDungeon,
     testOverworldSeedChangesBetweenGames,

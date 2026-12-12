@@ -63,6 +63,22 @@
  *  position changing by one tile (as Game.Walk sees a step to animate),
  *  not from the rules; a jump (stairs, a new screen) isn't a step.
  *
+ *  Stairs (stairs()): footsteps on stone stairs whenever the player takes
+ *  them, into the dungeon, between its floors, and back out.
+ *
+ *  Underground, the sound effects (steps, stairs, anything on the sfx
+ *  channel) echo as in a stone room: Game.Sound.reverb at DUNGEON_REVERB,
+ *  none anywhere else; it comes in (or dies away) over REVERB_EASE as
+ *  the stairs fade to the new place, under the footsteps there.
+ *
+ *  Fishing sounds: the rod swishing out on a cast (cast()); a fish
+ *  breaking the surface when the hook is set or a tip-up's fish is fought
+ *  (splash('hook')), with the reel clicking as it's reeled in (reel(),
+ *  stopped as it's landed), and thrashing as it's landed and the catch
+ *  comes up (splash('land')); the reel for a moment when the line's
+ *  reeled in empty. One of several takes each time, never the same twice
+ *  running. Fetched once aiming a cast starts, so the first is on time.
+ *
  *  Rain music, on the music channel, while it rains: it starts once the rain
  *  is past MUSIC_START and fades out when the rain has all but stopped
  *  (MUSIC_STOP; the gap between keeps a rain hovering at the edge from
@@ -102,7 +118,8 @@
  *  Daytime music: outdoors (or in the cottage) while the sun is up, when nothing else wants to
  *  play (the rain's music comes first), after MUSIC_DELAY like the rain's,
  *  round again after DAY_MUSIC_GAP: a longer quiet than the rain's, as it's
- *  heard all day. At sunset it fades out.
+ *  heard all day. At sunset it fades out, and the nighttime music
+ *  (NIGHT_MUSIC) takes its place the same way until sunrise.
  *
  *  Battle music: from the moment a battle opens until its screen closes,
  *  before anything else (a fishing song playing is cut off, not let
@@ -182,6 +199,45 @@ Game.Soundscape = (function() {
     const DOOR_PITCH_VARY = 0.04;
     let lastDoor = -1;
 
+    // Footsteps down (or up) a flight of stone stairs: into the dungeon, between its floors, out of it.
+    const STAIRS = [1, 2].map(n => `assets/sound/steps/stairs${n}.ogg`);
+    const STAIRS_GAIN = 0.3;     // a little louder than a step
+    const STAIRS_PITCH_VARY = 0.05;
+
+    // Underground the sound effects echo off the stone (Game.Sound.reverb): this much of them.
+    const DUNGEON_REVERB = 0.8;
+    const REVERB_EASE = 0.4;     // seconds it takes to come in or die away
+
+    // A fish splashing: a short splash when the hook's set, a longer thrashing
+    // when it's landed (the catch comes up). Never the same take twice running.
+    const SPLASHES = {
+        hook: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `assets/sound/fishing/hook${n}.ogg`),
+        land: [1, 2, 3, 4, 5, 6].map(n => `assets/sound/fishing/land${n}.ogg`)
+    };
+    const SPLASH_GAIN = 0.4;     // as loud as a door
+    const SPLASH_PITCH_VARY = 0.05;
+    // The rod swished out on a cast, and the reel's clicking as a hooked fish
+    // is reeled in (stopped when it's landed) or the line's reeled in empty.
+    const CASTS = [1, 2, 3, 4].map(n => `assets/sound/fishing/cast${n}.ogg`);
+    const CAST_GAIN = 0.45;      // the swishes are quieter than their peak (see the build)
+    const CAST_PITCH_VARY = 0.06;
+    const REELS = [1, 2].map(n => `assets/sound/fishing/reel${n}.ogg`);
+    const REEL_GAIN = 0.25;      // as soft as a step: it runs on under the splashes
+    const REEL_PITCH_VARY = 0.04;
+    const REEL_EMPTY = 1.2;      // seconds of reeling for an empty line, then it fades
+    const FISHING_SOUNDS = [...SPLASHES.hook, ...SPLASHES.land, ...CASTS, ...REELS];
+    const lastTake = new Map();  // a list of takes -> the index last played from it
+
+    /** Play one of `takes`, any but the last played from them; returns {url, sound} (sound: Game.Sound.play's handle). */
+    function playTake(takes, gain, pitchVary) {
+        const last = lastTake.has(takes) ? lastTake.get(takes) : -1;
+        let i = Math.floor(Math.random() * (takes.length - 1));
+        if (i >= last && last >= 0) i++;
+        lastTake.set(takes, i);
+        const sound = Game.Sound.play(takes[i], 'sfx', gain, {rate: 1 + pitchVary * (Math.random() * 2 - 1)});
+        return {url: takes[i], sound};
+    }
+
     const RAIN_MUSIC = 'assets/sound/music/rain.mp3';
     const MUSIC_START = 0.1, MUSIC_STOP = 0.02;   // rain intensity
     const MUSIC_DELAY = 3;     // seconds before weather or time-of-day music starts
@@ -206,6 +262,8 @@ Game.Soundscape = (function() {
 
     const DAY_MUSIC = 'assets/sound/music/daytime.ogg';
     const DAY_MUSIC_GAP = 60;  // seconds of quiet between plays
+    const NIGHT_MUSIC = 'assets/sound/music/night.ogg';
+    const NIGHT_MUSIC_GAP = 60;
 
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') nilsTalked = true; });
     Game.Events.on('game.resetStart', () => { nilsTalked = false; rainMusic = false; });
@@ -213,7 +271,7 @@ Game.Soundscape = (function() {
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, BATTLE_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, STAIRS, DUNGEON_REVERB, SPLASHES, CASTS, REELS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, NIGHT_MUSIC, BATTLE_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -294,6 +352,32 @@ Game.Soundscape = (function() {
             return DOORS[i];
         },
 
+        /** Play footsteps on the stairs, any but the last take; returns its url. */
+        stairs() {
+            return playTake(STAIRS, STAIRS_GAIN, STAIRS_PITCH_VARY).url;
+        },
+
+        /** Play a fish splashing, `kind` 'hook' or 'land' (see SPLASHES), any but the last of that kind; returns its url. */
+        splash(kind) {
+            return playTake(SPLASHES[kind], SPLASH_GAIN, SPLASH_PITCH_VARY).url;
+        },
+
+        /** Play the rod swishing out on a cast; returns its url. */
+        cast() {
+            return playTake(CASTS, CAST_GAIN, CAST_PITCH_VARY).url;
+        },
+
+        /**
+         * Play the reel clicking; returns {url, sound}: stop the sound
+         * (sound.stop()) when the fish is landed. With `empty` (the line
+         * reeled in with nothing on), it fades by itself after REEL_EMPTY.
+         */
+        reel({empty = false} = {}) {
+            const take = playTake(REELS, REEL_GAIN, REEL_PITCH_VARY);
+            if (empty) take.sound.stop(0.3, REEL_EMPTY);
+            return take;
+        },
+
         /** The sound of a step on `surface`. */
         stepSound(surface) {
             return STEP_SOUNDS[surface] || STEP_SOUNDS.default;
@@ -359,7 +443,7 @@ Game.Soundscape = (function() {
         /**
          * The music that should be playing at rain intensity `rain`:
          * {key, url or urls, delay, gap}, or null for none. Fishing comes
-         * first, then Nils's theme, then the dungeon's, then the rain's, then the day's.
+         * first, then Nils's theme, then the dungeon's, then the rain's, then the day's (or the night's).
          */
         /** Whether the player is fishing or cleaning fish (one of FISHING_SCREENS is open). */
         fishing() {
@@ -388,8 +472,10 @@ Game.Soundscape = (function() {
             if (!rainMusic && rain >= MUSIC_START) rainMusic = true;
             else if (rainMusic && rain <= MUSIC_STOP) rainMusic = false;
             if (rainMusic) return {key: RAIN_MUSIC, delay: MUSIC_DELAY, gap: MUSIC_GAP};
-            if (Game.Screens.has('game') && hearsOutdoors() && !Game.Clock.isNight()) {
-                return {key: DAY_MUSIC, delay: MUSIC_DELAY, gap: DAY_MUSIC_GAP};
+            if (Game.Screens.has('game') && hearsOutdoors()) {
+                return Game.Clock.isNight()
+                    ? {key: NIGHT_MUSIC, delay: MUSIC_DELAY, gap: NIGHT_MUSIC_GAP}
+                    : {key: DAY_MUSIC, delay: MUSIC_DELAY, gap: DAY_MUSIC_GAP};
             }
             return null;
         },
@@ -398,6 +484,8 @@ Game.Soundscape = (function() {
             if (Game.world && Game.world.playerEid) {
                 Game.Sound.preload(FOOTSTEP);
                 for (const url of DOORS) Game.Sound.preload(url);
+                for (const url of STAIRS) Game.Sound.preload(url);
+                if (this.fishing()) for (const url of FISHING_SOUNDS) Game.Sound.preload(url);
             }
             const surface = this.stepTaken();
             if (surface) {
@@ -415,6 +503,8 @@ Game.Soundscape = (function() {
             const moved = place !== lastPlace;
             lastPlace = place;
             const ease = seconds => moved ? 0 : seconds;
+            // (Eased even on the stairs: the steps there go on across the move, see Game.Stairs.)
+            Game.Sound.reverb(place === 'dungeon' ? DUNGEON_REVERB : 0, {ease: REVERB_EASE});
             const level = inside ? COTTAGE_GAIN : 1;
             const cutoff = inside ? COTTAGE_CUTOFF : OPEN;
             const mix = this.mix(rain, storm);

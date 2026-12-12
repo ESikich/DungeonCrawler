@@ -107,7 +107,7 @@ function testRainSoundscape() {
         const musicRain = musicAt(0.5);
         const musicLull = musicAt(0.05);
         const musicStopped = musicAt(0);
-        // Daytime music: by day when it's dry; none at night.
+        // Daytime music by day when it's dry; the night's music at night.
         const savedTime = Game.state.timeMinutes;
         Game.state.timeMinutes = 0;
         const musicNight = musicAt(0);
@@ -134,7 +134,7 @@ function testRainSoundscape() {
             stormy, calm, stormUnderground,
             stormMix: [0, 0.15, 0.2, 0.25, 1].map(s => SS.mix(0.5, s)),
             musicDry, musicRain, musicLull, musicStopped, musicNight, musicUnderground, rainMusic: SS.RAIN_MUSIC, dungeonMusic: SS.DUNGEON_MUSIC,
-            dayMusic: SS.DAY_MUSIC, isDay: !Game.Clock.isNight(),
+            dayMusic: SS.DAY_MUSIC, nightMusic: SS.NIGHT_MUSIC, isDay: !Game.Clock.isNight(),
             light: mix(0.15), middle: mix(0.45), heavy: mix(0.9), handover: mix(SS.HANDOVERS[0]), onset: power(0.01)};
     })()`);
     assert(result.dry === 0, 'no rain sound when dry');
@@ -150,7 +150,7 @@ function testRainSoundscape() {
     assert(result.musicRain === result.rainMusic, 'rain music should start in a rain, in place of the day\'s: ' + JSON.stringify(result));
     assert(result.musicLull === result.rainMusic, 'a lull in the rain should not stop the music');
     assert(result.musicStopped === result.dayMusic, 'once dry, the daytime music should come back');
-    assert(result.musicNight === null, 'no daytime music at night: ' + JSON.stringify(result));
+    assert(result.musicNight === result.nightMusic, 'at night the nighttime music should play in place of the day\'s: ' + JSON.stringify(result));
     assert(result.musicUnderground === result.dungeonMusic, 'underground, the dungeon music should take over from the rain\'s: ' + JSON.stringify(result));
     assert(result.stormy > 0 && result.calm === 0 && result.stormUnderground === 0, 'a storm should be heard outdoors only: ' + JSON.stringify(result));
     const [none, , middle, , full] = result.stormMix;
@@ -281,6 +281,27 @@ function testDoorSounds() {
     assert(missing.length === 0, 'missing door sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
     assert(result.played.every((url, i) => result.doors.includes(url) && (i === 0 || url !== result.played[i - 1])), 'a door sound should never play twice running');
     assert(new Set(result.played).size === 8, 'every door sound should get played');
+}
+
+function testSplashSounds() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape;
+        const lists = {hook: SS.SPLASHES.hook, land: SS.SPLASHES.land, cast: SS.CASTS, reel: SS.REELS, stairs: SS.STAIRS};
+        const playOne = {hook: () => SS.splash('hook'), land: () => SS.splash('land'), cast: () => SS.cast(), reel: () => SS.reel().url, stairs: () => SS.stairs()};
+        const played = {};
+        for (const kind in lists) { played[kind] = []; for (let i = 0; i < 200; i++) played[kind].push(playOne[kind]()); }
+        const reel = SS.reel({empty: true});
+        reel.sound.stop();   // (no audio in the tests: does nothing, but mustn't throw)
+        return {lists, played, stoppable: typeof reel.sound.stop === 'function'};
+    })()`);
+    for (const kind of Object.keys(result.lists)) {
+        const takes = result.lists[kind], played = result.played[kind];
+        const missing = takes.filter(url => !fs.existsSync(path.join(rootDir, url)));
+        assert(missing.length === 0, 'missing sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
+        assert(played.every((url, i) => takes.includes(url) && (i === 0 || url !== played[i - 1])), `a ${kind} sound should never play twice running`);
+        assert(new Set(played).size === takes.length, `every ${kind} sound should get played`);
+    }
+    assert(result.stoppable, 'the reel should hand back a sound that can be stopped when the fish is landed');
 }
 
 function testNilsTheme() {
@@ -476,4 +497,4 @@ function testWildlifeSounds() {
     }
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testNilsTheme, testFishingMusic, testBattleMusic};
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testSplashSounds, testNilsTheme, testFishingMusic, testBattleMusic};

@@ -95,7 +95,7 @@
         confirm() {
             const c = this.target;
             const run = Game.Fishing.startCast(c.x, c.y);
-            if (run.ok) Screens.open('fishing', {run, target: c});
+            if (run.ok && Screens.open('fishing', {run, target: c})) Game.Soundscape.cast();
             else if (run.reason === 'land') addMessage('Cast into the water!');
             else if (run.reason === 'thunder') this.cancel();
         },
@@ -120,7 +120,10 @@
     // --- A cast out (run: the cast in progress, from Game.Fishing.startCast) ---
 
     // A fish on a tip-up (Game.TipUps): fought as on a cast, straight from the hook set.
-    Game.Events.on('tipUp.fight', e => Screens.open('fishing', {run: e.run, target: e.target, tipUp: true}));
+    Game.Events.on('tipUp.fight', e => {
+        const screen = Screens.open('fishing', {run: e.run, target: e.target, tipUp: true});
+        if (screen) screen.hooked();
+    });
 
     // --- A tip-up with no fish on (eid): bait it again, pull it up, or leave it ---
 
@@ -225,8 +228,8 @@
         // Strike at a bite, or reel in before one.
         input(key, e) {
             e.preventDefault();
-            if (Keys.isConfirm(key, e)) Game.Fishing.setHook(this.run);
-            else if (key === 'Escape') Game.Fishing.reelIn(this.run);
+            if (Keys.isConfirm(key, e)) this.strike();
+            else if (key === 'Escape' && Game.Fishing.reelIn(this.run)) Game.Soundscape.reel({empty: true});
             this.closeIfDone();
         },
 
@@ -244,15 +247,27 @@
         // A click sets the hook, as Space does.
         click(e) {
             e.preventDefault();
-            Game.Fishing.setHook(this.run);
+            this.strike();
             this.closeIfDone();
+        },
+
+        /** Set the hook. */
+        strike() {
+            if (Game.Fishing.setHook(this.run) === 'hooked') this.hooked();
+        },
+
+        /** The fish is on: a splash, and the reel clicking until it's landed (see closeIfDone). */
+        hooked() {
+            Game.Soundscape.splash('hook');
+            this.reel = Game.Soundscape.reel().sound;
         },
 
         /** When the cast is over: back to aiming, or on to the fish landed. */
         closeIfDone() {
             if (this.run.phase !== 'done' || !Screens.close(this)) return;
+            if (this.reel) this.reel.stop(0.2);
             const landed = this.run.result && this.run.result.catch;
-            if (landed) Screens.open('catch', {catch: landed, tipUp: this.tipUp});
+            if (landed && Screens.open('catch', {catch: landed, tipUp: this.tipUp})) Game.Soundscape.splash('land');
         },
 
         render(context) {

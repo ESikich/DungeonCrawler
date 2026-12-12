@@ -34,6 +34,7 @@ const {
     testAdditionalDungeonEntrancePersistence,
     testOverworldSectionTravelAndPersistence,
     testScreenSlideHoldsMoves,
+    testStairsFade,
     testHeldKeyStepsOncePerGlide,
     testMoonPhases,
     testDayNightClock,
@@ -92,6 +93,7 @@ const {
     testWildlifeSounds,
     testFootsteps,
     testDoorSounds,
+    testSplashSounds,
     testNilsTheme,
     testFishingMusic,
     testBattleMusic,
@@ -146,6 +148,7 @@ testOldDungeonDepthDoesNotIncreaseAfterLevelUp();
 testAdditionalDungeonEntrancePersistence();
 testOverworldSectionTravelAndPersistence();
 testScreenSlideHoldsMoves();
+testStairsFade();
 testHeldKeyStepsOncePerGlide();
 testOverworldWaterAndBridgeShapes();
 testDayNightClock();
@@ -204,6 +207,7 @@ testHearthSound();
 testWildlifeSounds();
 testFootsteps();
 testDoorSounds();
+testSplashSounds();
 testNilsTheme();
 testFishingMusic();
 testBattleMusic();

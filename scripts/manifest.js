@@ -8,6 +8,7 @@ const browserScripts = [
     'sound.js',
     'utils.js',
     'slide.js',
+    'stairs.js',
     'walk.js',
     'messages.js',
     'tiles.js',

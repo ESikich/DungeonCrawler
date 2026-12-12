@@ -48,7 +48,12 @@
 // take from just before it starts to just after it dies away, then built
 // like a one-shot: door1.ogg, door2.ogg, ... It must hold exactly `count`
 // takes, so a change in the recording that would merge or split one fails
-// the build instead of shifting every sound along.
+// the build instead of shifting every sound along. A recording with no
+// silence between its takes (splashes over the lapping of the water) is cut
+// at the times its `takes` give instead, [start, end] in seconds, each
+// faded out over its last FADE_OUT seconds so it dies away rather than stops.
+// `highpass` (Hz) filters the rumble of handling the mic out of a
+// recording first, so it doesn't count toward a take's loudness.
 //
 // Music is played through, not looped seamlessly, so it's only brought to
 // MUSIC_LUFS over the whole piece (so one piece is as loud as the next) and
@@ -76,6 +81,7 @@ const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud a
 const SHOT_LUFS = -22;     // a one-shot's loudest moment, as loud as this
 const SILENCE = -60;       // dBFS: quieter than this is the silence between takes
 const CEILING = 0.89;      // the limiter keeps peaks under this (-1 dBFS: room for the encoder)
+const FADE_OUT = 0.3;      // seconds: a take cut out of a sound that goes on fades out over this
 const QUALITY = 5;   // Vorbis quality, 0-10 (5: about 160 kbit/s stereo, clean for rain)
 
 // source file -> loop, with the crossfade and any trims in seconds.
@@ -104,6 +110,8 @@ const MUSIC = [
     {source: 'nilsTheme.flac', out: 'music/nilsTheme.ogg'},
     // Played outdoors by day (see Game.Soundscape.DAY_MUSIC).
     {source: 'daytime.flac', out: 'music/daytime.ogg'},
+    // Played outdoors by night (see Game.Soundscape.NIGHT_MUSIC).
+    {source: 'night.flac', out: 'music/night.ogg'},
     // Played underground, on every dungeon floor (see Game.Soundscape.DUNGEON_MUSIC).
     {source: 'dungeon.flac', out: 'music/dungeon.ogg'},
     // Played through every battle, round and round (see Game.Soundscape.BATTLE_MUSIC).
@@ -121,7 +129,26 @@ const ONE_SHOTS = [
 // recording of several takes -> one sound per take, numbered from 1.
 const SPLITS = [
     // Eight doors opening and closing, about half a second to a second each.
-    {source: 'door.flac', out: n => `doors/door${n}.ogg`, count: 8, gap: 0.3}
+    {source: 'door.flac', out: n => `doors/door${n}.ogg`, count: 8, gap: 0.3},
+    // A minute of a fish splashing at the surface, never quite quiet (the water
+    // laps between). Its short single splashes are the hook set...
+    {source: 'catchFish.flac', out: n => `fishing/hook${n}.ogg`, takes: [
+        [0.66, 2.3], [6.7, 7.6], [8.98, 10.3], [15.04, 16.3], [21.18, 22.8],
+        [27.12, 28.1], [49.68, 50.8], [57.2, 58.4], [61.56, 63.1]]},
+    // ...and its longer thrashing, the fish landed (Game.Soundscape.splash).
+    {source: 'catchFish.flac', out: n => `fishing/land${n}.ogg`, takes: [
+        [3.48, 6.68], [17.56, 21.15], [23.92, 26.7], [30.84, 34.2], [42.4, 46.6], [52.04, 55.5]]},
+    // Four swishes of a rod, the first over the rumble of picking it up; each
+    // whoosh is about a tenth of a second, its tail a few tenths more.
+    {source: 'fishingCast.flac', out: n => `fishing/cast${n}.ogg`, highpass: 120, takes: [
+        [1.22, 1.9], [2.68, 3.35], [4.24, 4.9], [5.82, 6.45]]},
+    // Two runs of a reel's clicking, nearly five seconds and three and a half
+    // (Game.Soundscape.reel); a stray click after the second is left out.
+    {source: 'fishingReel.flac', out: n => `fishing/reel${n}.ogg`, takes: [[0, 4.75], [5.22, 8.9]]},
+    // Two runs of footsteps on stone stairs, each cut down to its first five
+    // steps or so (Game.Soundscape.stairs). It came as an .m4a: lossy already,
+    // so it's kept as it is (a FLAC of it would be ten times the size, no better).
+    {source: 'stairs.m4a', out: n => `steps/stairs${n}.ogg`, takes: [[0.18, 1.55], [4.12, 5.45]]}
 ];
 
 function ffmpeg(args, input) {
@@ -186,6 +213,25 @@ function split({channels, rate, samples}, gap) {
         const from = Math.max(0, start - Math.round(0.005 * rate)), to = Math.min(frames, end + Math.round(0.02 * rate));
         const out = samples.slice(from * channels, to * channels);
         const length = to - from, fadeIn = Math.round(0.002 * rate), fadeOut = Math.round(0.01 * rate);
+        for (let f = 0; f < length; f++) {
+            const g = Math.min(1, (f + 1) / fadeIn, (length - f) / fadeOut);
+            if (g < 1) for (let c = 0; c < channels; c++) out[f * channels + c] = Math.round(out[f * channels + c] * g);
+        }
+        return {channels, rate, samples: out};
+    });
+}
+
+/**
+ * The takes of a recording cut at the given [start, end] times (seconds),
+ * 2 ms faded in and FADE_OUT out.
+ */
+function cutTakes({channels, rate, samples}, takes) {
+    const frames = samples.length / channels;
+    return takes.map(([start, end]) => {
+        const from = Math.round(start * rate), to = Math.min(frames, Math.round(end * rate));
+        if (!(to > from)) throw new Error(`take [${start}, ${end}] is empty`);
+        const out = samples.slice(from * channels, to * channels);
+        const length = to - from, fadeIn = Math.round(0.002 * rate), fadeOut = Math.round(FADE_OUT * rate);
         for (let f = 0; f < length; f++) {
             const g = Math.min(1, (f + 1) / fadeIn, (length - f) / fadeOut);
             if (g < 1) for (let c = 0; c < channels; c++) out[f * channels + c] = Math.round(out[f * channels + c] * g);
@@ -336,8 +382,10 @@ for (const shot of ONE_SHOTS) {
 }
 
 for (const set of SPLITS) {
-    const takes = split(decode(path.join(SOURCE, set.source)), set.gap);
-    if (takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);
+    let sound = decode(path.join(SOURCE, set.source));
+    if (set.highpass) sound = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', `highpass=f=${set.highpass}:poles=2`, '-c:a', 'pcm_s16le', '-f', 'wav', '-'], writeWav(sound)));
+    const takes = set.takes ? cutTakes(sound, set.takes) : split(sound, set.gap);
+    if (!set.takes && takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);
     takes.forEach((take, i) => buildShot(take, `${set.source} #${i + 1}`, set.out(i + 1)));
 }
 

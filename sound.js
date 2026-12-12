@@ -22,7 +22,10 @@
  *                               1 right)
  *    play(url, channel, gain, {rate})
  *                               a sound once, `rate` times as fast (and
- *                               that much higher: 1.05 is a little higher)
+ *                               that much higher: 1.05 is a little higher);
+ *                               returns {stop(fade, after)}: fade it out over
+ *                               `fade` seconds, `after` seconds from now
+ *                               (stopped before it has loaded, it never starts)
  *    preload(url)               fetch a sound now, so its first play() isn't
  *                               late (a footstep has to land with the step)
  *    playMusic(key, {url, urls, delay, gap, fadeIn, afterCurrent})
@@ -44,6 +47,10 @@
  *                               let the song playing now finish
  *    muffleMusic(gain, cutoff)  hear the music quieter and through a
  *                               low-pass (e.g. indoors), at once
+ *    reverb(wet, {ease})        how much of the sound effects echo, as in a
+ *                               stone room (0 none: outdoors), fading there
+ *                               over about `ease` seconds. The echo is made
+ *                               here (see impulse()), not from a recording.
  *    cutShort(key, {fade})      a `key` song being let finish fades out
  *                               now after all (e.g. fishing music, once
  *                               you walk away from the water)
@@ -78,6 +85,29 @@ Game.Sound = (function() {
     let musicWanted = null;    // what should be playing, even before sound can start (see Music, below)
     let track = null;          // what is playing
     const muffle = {gain: 1, cutoff: OPEN, nodes: null};   // the music as heard (e.g. through the cottage walls)
+    const echo = {wet: 0, node: null};   // the sound effects' reverb: how much, and its level once made
+
+    // The echo of a stone room: REVERB_TIME seconds of noise dying away
+    // (60 dB over that), darker as it goes (stone soaks up the highs), after
+    // REVERB_GAP of quiet (the sound reaching the walls and back). Each ear
+    // gets its own noise, so the echo is all round, not in the middle.
+    const REVERB_TIME = 1.8, REVERB_GAP = 0.012;
+    function impulse() {
+        const rate = audio.sampleRate, length = Math.round((REVERB_GAP + REVERB_TIME) * rate);
+        const buffer = audio.createBuffer(2, length, rate);
+        for (let c = 0; c < 2; c++) {
+            const data = buffer.getChannelData(c);
+            let low = 0;
+            for (let i = Math.round(REVERB_GAP * rate); i < length; i++) {
+                const t = i / rate - REVERB_GAP;
+                const decay = Math.pow(10, -3 * t / REVERB_TIME);       // -60 dB at REVERB_TIME
+                const smooth = 0.25 + 0.7 * Math.min(1, t / REVERB_TIME * 2); // one-pole low-pass, closing as it dies
+                low += (1 - smooth) * ((Math.random() * 2 - 1) - low);
+                data[i] = low * decay;
+            }
+        }
+        return buffer;
+    }
 
     // A slider's share of the way up sounds about that loud when the gain is its square.
     const busGain = channel => settings[channel] * settings[channel];
@@ -98,6 +128,12 @@ Game.Sound = (function() {
         level.gain.value = muffle.gain;
         filter.connect(level).connect(buses.music);
         muffle.nodes = {filter, level};
+        // The sound effects, as they are and also through the echo, at its level.
+        const convolver = audio.createConvolver();
+        convolver.buffer = impulse();
+        echo.node = audio.createGain();
+        echo.node.gain.value = echo.wet;
+        buses.sfx.connect(convolver).connect(echo.node).connect(audio.destination);
         for (const name of Object.keys(loops)) startLoop(loops[name]);
         if (musicWanted) startTrack(musicWanted);
         for (const url of preloads) load(url);
@@ -335,6 +371,16 @@ Game.Sound = (function() {
             muffle.nodes.filter.frequency.setTargetAtTime(cutoff, t, 0.01);
         },
 
+        /** How much of the sound effects echo (0-1), fading there over about `ease` seconds. */
+        reverb(wet, {ease = 0} = {}) {
+            if (echo.wet === wet) return;
+            echo.wet = wet;
+            if (!echo.node) return;
+            const t = audio.currentTime;
+            echo.node.gain.cancelScheduledValues(t);
+            echo.node.gain.setTargetAtTime(wet, t, Math.max(0.01, ease / 3));
+        },
+
         /** The key of the music that should be playing, or null. */
         music() {
             return musicWanted ? musicWanted.key : null;
@@ -349,9 +395,23 @@ Game.Sound = (function() {
 
         /** Play `url` once on `channel` at `gain`, `rate` times as fast. */
         play(url, channel = 'sfx', gain = 1, {rate = 1} = {}) {
-            if (!audio || !CHANNELS.includes(channel)) return;
+            let nodes = null, stopAt = null;   // stopAt: {fade, at} (audio time) once asked to stop
+            const fadeOut = () => {
+                const {fade, at} = stopAt;
+                nodes.g.gain.setValueAtTime(gain, at);
+                nodes.g.gain.linearRampToValueAtTime(0, at + fade);
+                try { nodes.source.stop(at + fade); } catch (e) { /* already over */ }
+            };
+            const handle = {
+                stop(fade = 0.15, after = 0) {
+                    if (!audio || stopAt) return;
+                    stopAt = {fade: Math.max(0.005, fade), at: audio.currentTime + Math.max(0, after)};
+                    if (nodes) fadeOut();
+                }
+            };
+            if (!audio || !CHANNELS.includes(channel)) return handle;
             load(url).then(buffer => {
-                if (!buffer) return;
+                if (!buffer || (stopAt && audio.currentTime >= stopAt.at)) return;
                 const source = audio.createBufferSource();
                 source.buffer = buffer;
                 source.playbackRate.value = rate;
@@ -359,7 +419,10 @@ Game.Sound = (function() {
                 g.gain.value = gain;
                 source.connect(g).connect(buses[channel]);
                 source.start();
+                nodes = {source, g};
+                if (stopAt) fadeOut();
             });
+            return handle;
         }
     };
 })();
