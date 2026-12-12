@@ -188,7 +188,8 @@
             let t = P.begin();
             if (!P.skip.hud) {
                 if (top) renderCampHint(playerEid);
-                Game.Renderer.renderMinimap();   // (on the handheld, zoomed in)
+                // (on the handheld, zoomed in); none inside a house
+                if (Game.Areas.where() !== 'cottage') Game.Renderer.renderMinimap();
                 Game.HUD.render(ctx, Game.state, playerEid);
                 Game.HUD.renderMessages(ctx, Game.world.messages);
             }
