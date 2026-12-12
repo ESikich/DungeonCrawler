@@ -14,9 +14,11 @@ Then open `http://localhost:8080`. Running through localhost lets image tiles an
 
 ## Sound mixer
 
-Run `npm start` and open [the development mixer](http://localhost:8080/mixer.html). Play several recordings together, then adjust the master, channel, or recording gain. At 100% the game uses its original balance. Previews play the dry recordings. In the game these trims also scale the existing scene levels, fades, and player volumes.
+Run `npm start` and open [the game with the live mixer](http://localhost:8080/?mixer), or press backquote in a running game and expand **Live sound mixer**. Drag any slider to hear the change immediately. Collapse the mixer to keep playing with the current balance.
 
-Choose **Save mix** and select the existing project file `sound-mix.js`. Browsers without a file picker download a replacement file. Reload the game to audition the saved mix in context, then review and commit `sound-mix.js` with Git.
+For isolated previews, open [the development mixer](http://localhost:8080/mixer.html). Play several recordings together, then adjust the master, channel, or recording gain. At 100% the game uses its original balance. Previews play the dry recordings. In the game these trims also scale the existing scene levels, fades, and player volumes.
+
+Choose **Save mix** and select the existing project file `sound-mix.js`. Browsers without a file picker download a replacement file. Review and commit `sound-mix.js` with Git.
 
 ## Controls
 

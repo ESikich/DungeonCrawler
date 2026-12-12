@@ -55,6 +55,9 @@
             background: rgba(8, 14, 20, 0.94); border: 1px solid #2f6; border-radius: 6px; padding: 8px 10px 10px;
             font: 12px 'Azeret Mono', monospace; color: #bfe; z-index: 1000; display: none; box-shadow: 0 0 12px rgba(0,255,100,0.2); }
         #devPanel.open { display: block; }
+        #devPanel:has(#devMixer[open]) { width: min(430px, calc(100vw - 40px)); }
+        #devMixer summary { cursor: pointer; padding: 4px; }
+        #devMixer iframe { display: block; width: 100%; height: min(75vh, 720px); border: 0; }
         #devPanel h3 { margin: 10px 0 4px; font-size: 12px; color: #6f9; letter-spacing: 1px; border-bottom: 1px solid #234; }
         #devPanel h3:first-child { margin-top: 0; }
         #devPanel .row { display: flex; align-items: center; gap: 5px; margin: 3px 0; }
@@ -92,6 +95,19 @@
         return b;
     }
     function heading(text) { panel.appendChild(el('h3', {text})); }
+
+    const mixer = el('details', {id: 'devMixer'}, [el('summary', {text: 'Live sound mixer'})]);
+    panel.appendChild(mixer);
+    mixer.addEventListener('toggle', () => {
+        if (!mixer.open || mixer.querySelector('iframe')) return;
+        const frame = el('iframe', {title: 'Live sound mixer', src: 'mixer.html?live'});
+        frame.addEventListener('mixchange', event => Game.Sound.applyMix(event.detail));
+        mixer.appendChild(frame);
+    });
+    if (new URLSearchParams(location.search).has('mixer')) {
+        panel.classList.add('open');
+        mixer.open = true;
+    }
 
     // ---------- Text (Game.Display) ----------
     heading('TEXT');
@@ -277,7 +293,7 @@
     function refresh() {
         if (!panel.classList.contains('open')) return;
         refreshText();
-        if (!W()) return;
+        if (!W() || !Game.Screens.has('game')) return;
         const day = Game.Clock.day();
         if (document.activeElement !== dateInput) dateInput.value = dateValue(day);
         dateLabel.textContent = `day ${day} · ${Game.Clock.dateText()}`;

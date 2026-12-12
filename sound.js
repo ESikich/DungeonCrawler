@@ -114,6 +114,20 @@ Game.Sound = (function() {
     const busGain = channel => settings[channel] * settings[channel] * Game.SoundMix.master * Game.SoundMix.channels[channel];
     const soundGain = url => Game.SoundMix.sounds[url] ?? 1;
 
+    // Keep recording trim independent of scene envelopes, including scheduled fades.
+    const activeTrims = new Map();
+    function recordingTrim(url, source) {
+        const trim = audio.createGain();
+        trim.gain.value = soundGain(url);
+        activeTrims.set(trim, url);
+        source.addEventListener('ended', () => {
+            activeTrims.delete(trim);
+            trim.disconnect();
+        }, {once: true});
+        source.connect(trim);
+        return trim;
+    }
+
     function start() {
         if (audio || !AudioContextClass) return;
         audio = new AudioContextClass();
@@ -188,7 +202,7 @@ Game.Sound = (function() {
             const gain = audio.createGain();
             gain.gain.value = 0;
             const panner = audio.createStereoPanner ? audio.createStereoPanner() : null;
-            let chain = source.connect(filter).connect(gain);
+            let chain = recordingTrim(loop.url, source).connect(filter).connect(gain);
             if (panner) { panner.pan.value = loop.pan; chain = chain.connect(panner); }
             chain.connect(buses[loop.channel]);
             // Start partway round, so a loop doesn't always open on the same sound.
@@ -201,7 +215,7 @@ Game.Sound = (function() {
     function applyLoop(loop) {
         if (!loop.nodes) return;
         const t = audio.currentTime, tc = Math.max(0.01, loop.ease / 3);   // ~95% of the way in `ease` seconds
-        loop.nodes.gain.gain.setTargetAtTime(loop.gain * soundGain(loop.url), t, tc);
+        loop.nodes.gain.gain.setTargetAtTime(loop.gain, t, tc);
         loop.nodes.filter.frequency.setTargetAtTime(loop.cutoff, t, tc);
         if (loop.nodes.panner) loop.nodes.panner.pan.setTargetAtTime(loop.pan, t, tc);
     }
@@ -254,9 +268,7 @@ Game.Sound = (function() {
             if (first) t.gain.gain.setTargetAtTime(1, when, Math.max(0.01, t.fadeIn / 3));
             const source = audio.createBufferSource();
             source.buffer = buffer;
-            const trim = audio.createGain();
-            trim.gain.value = soundGain(url);
-            source.connect(trim).connect(t.gain);
+            recordingTrim(url, source).connect(t.gain);
             source.onended = () => {
                 if (track !== t || t.source !== source) return;
                 if (!t.finishing) { playNext(t, audio.currentTime + t.gap, false); return; }
@@ -287,6 +299,18 @@ Game.Sound = (function() {
 
     return {
         CHANNELS, DEFAULTS, settings,
+
+        /** Apply a development mix while the current scene keeps playing. */
+        applyMix(mix) {
+            Game.SoundMix = mix;
+            if (!audio) return;
+            for (const channel of CHANNELS) {
+                buses[channel].gain.setTargetAtTime(busGain(channel), audio.currentTime, 0.015);
+            }
+            for (const [trim, url] of activeTrims) {
+                trim.gain.setTargetAtTime(soundGain(url), audio.currentTime, 0.015);
+            }
+        },
 
         /** Set a channel's volume (0-1) and keep it. */
         set(channel, value) {
@@ -399,7 +423,6 @@ Game.Sound = (function() {
 
         /** Play `url` once on `channel` at `gain`, `rate` times as fast. */
         play(url, channel = 'sfx', gain = 1, {rate = 1, delay = 0} = {}) {
-            gain *= soundGain(url);
             let nodes = null, stopAt = null;   // stopAt: {fade, at} (audio time) once asked to stop
             const fadeOut = () => {
                 const {fade, at} = stopAt;
@@ -423,7 +446,7 @@ Game.Sound = (function() {
                 source.playbackRate.value = rate;
                 const g = audio.createGain();
                 g.gain.value = gain;
-                source.connect(g).connect(buses[channel]);
+                recordingTrim(url, source).connect(g).connect(buses[channel]);
                 source.start(Math.max(startAt, audio.currentTime));
                 nodes = {source, g};
                 if (stopAt) fadeOut();

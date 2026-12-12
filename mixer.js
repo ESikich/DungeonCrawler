@@ -1,5 +1,6 @@
 'use strict';
 
+const liveFrame = new URLSearchParams(location.search).has('live') ? window.frameElement : null;
 const mix = Game.SoundMix;
 const serialize = () => 'Game.SoundMix = ' + JSON.stringify(mix, null, 2) + ';\n';
 let saved = serialize();
@@ -7,6 +8,10 @@ let file;
 let audio;
 const playing = new Map();
 const statusLine = document.querySelector('#status');
+if (liveFrame) {
+    document.querySelector('#live-link').hidden = true;
+    statusLine.textContent = 'Sliders adjust the running game immediately.';
+}
 const channelNames = {ambient: 'Ambience', sfx: 'Sound effects', music: 'Music'};
 const channelFor = url => Game.SoundLoops[url] ? 'ambient' : url.includes('/music/') ? 'music' : 'sfx';
 
@@ -27,6 +32,7 @@ function slider(name, values, key) {
         values[key] = Number(input.value) / 100;
         output.textContent = input.value + '%';
         statusLine.textContent = serialize() === saved ? 'Saved balance.' : 'Unsaved changes.';
+        liveFrame?.dispatchEvent(new CustomEvent('mixchange', {detail: structuredClone(mix)}));
         playing.forEach((preview, url) => updatePreview(url, preview));
     };
     label.append(title, input, output);
@@ -125,14 +131,14 @@ document.querySelector('#save').onclick = async event => {
             await stream.write(contents);
             await stream.close();
             saved = contents;
-            statusLine.textContent = 'Saved sound-mix.js. Reload the game to hear the mix.';
+            statusLine.textContent = 'Saved sound-mix.js.';
         } else {
             const href = URL.createObjectURL(new Blob([contents], {type: 'text/javascript'}));
             const link = document.createElement('a');
             Object.assign(link, {href, download: 'sound-mix.js'});
             link.click();
             setTimeout(() => URL.revokeObjectURL(href), 1000);
-            statusLine.textContent = 'Downloaded sound-mix.js. Replace the project copy and reload the game.';
+            statusLine.textContent = 'Downloaded sound-mix.js. Replace the project copy to keep this balance.';
         }
     } catch (error) {
         if (error.name !== 'AbortError') statusLine.textContent = error.message;
