@@ -139,7 +139,9 @@ Game.Places = (function() {
 
         /** Every overworld screen made so far (visited, or generated beside one), as places: [{section, grid}]. */
         overworldScreens() {
-            return Object.values(Game.world.places).filter(place => place.section);
+            return Object.entries(Game.world.places)
+                .filter(([key, place]) => place.section && key === overworldKey(place.section))
+                .map(([, place]) => place);
         },
 
         /** Keep the live place as it is now: its grid, and the things there. */

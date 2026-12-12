@@ -39,6 +39,7 @@
     // Layout, for the 800×700 canvas.
     const PANEL_Y = 482;         // the window under the scene
     const FOE_FEET = 270;        // where the foes stand
+    const FOE_CENTERS = [[575], [490, 665], [435, 575, 712], [412, 520, 628, 736]];
     const DAIS = {x: 575, y: 272, rx: 215, ry: 38};
     const HERO = {x: 200, feet: 476, size: 192};
     const HERO_DAIS = {x: 200, y: 470, rx: 180, ry: 34};
@@ -55,10 +56,10 @@
     const playerEid = () => Game.world.playerEid;
     const heroMaxHp = () => Math.max(1, Game.Effects.maxHp(playerEid()));
 
-    // Where foe `i` of `n` stands: its middle x, and its size (smaller when there are three).
+    // Each 32px sprite pixel fills a whole 5x5, 4x4 or 3x3 block on the battle canvas.
     function foeSpot(i, n) {
-        const xs = n === 1 ? [575] : n === 2 ? [490, 665] : [435, 575, 712];
-        const size = n >= 3 ? 128 : 160;
+        const xs = FOE_CENTERS[n - 1];
+        const size = 32 * (n === 4 ? 3 : n === 3 ? 4 : 5);
         return {x: xs[i], feet: FOE_FEET, size, y: FOE_FEET - size / 2};
     }
 
@@ -283,11 +284,12 @@
 
         // Start beat `b`'s animation: who lunges, what lands, the numbers.
         play(b, now) {
-            const lunges = b.actor !== undefined && b.actor !== 'item' && ['strike', 'miss', 'warded'].indexOf(b.kind) !== -1;
-            const hit = now + (lunges ? LUNGE * 0.55 : b.actor === 'item' ? 150 : 0);
+            const lunges = !b.breath && b.actor !== undefined && b.actor !== 'item' && ['strike', 'miss', 'warded'].indexOf(b.kind) !== -1;
+            const hit = now + (b.breath ? 300 : lunges ? LUNGE * 0.55 : b.actor === 'item' ? 150 : 0);
             if (lunges) this.anim(b.actor, 'lunge', now, LUNGE);
             const at = b.target !== undefined ? this.spot(b.target) : this.spot('hero');
             const onHero = b.target === 'hero';
+            if (b.breath) this.fx.push({kind: 'breath', from: this.spot(b.actor), to: at, at: now, dur: 500});
 
             const lands = {delay: Math.max(0, hit - now) / 1000};   // a sound, as the blow lands
             switch (b.kind) {
@@ -393,7 +395,7 @@
         ctx.save();
         if (s.shake && now >= s.shake.at && now < s.shake.at + s.shake.dur) {
             const amp = s.shake.amp * (1 - (now - s.shake.at) / s.shake.dur);
-            ctx.translate((Math.random() * 2 - 1) * amp, (Math.random() * 2 - 1) * amp);
+            ctx.translate(Math.round((Math.random() * 2 - 1) * amp), Math.round((Math.random() * 2 - 1) * amp));
         }
         drawBackdrop(ctx, W, now);
         drawDais(ctx, DAIS, enter);
@@ -585,8 +587,8 @@
             const spot = foeSpot(i, n);
             const off = animOffset(a, -1, 1);
             const bob = Math.sin(now / 1000 * 2.4 + i * 1.7) * 3;
-            const x = spot.x - spot.size / 2 + off.x + (1 - enter) * 460;
-            const y = spot.feet - spot.size + off.y + bob;
+            const x = Math.round(spot.x - spot.size / 2 + off.x + (1 - enter) * 460);
+            const y = Math.round(spot.feet - spot.size + off.y + bob);
             if (blinking(a)) return;
 
             ctx.save();
@@ -594,7 +596,7 @@
             ctx.beginPath();
             ctx.ellipse(spot.x + off.x + (1 - enter) * 460, spot.feet - 2, spot.size * 0.32, 9, 0, 0, Math.PI * 2);
             ctx.fill();
-            const img = Game.Draw.sprite(f.sprite);
+            const img = Game.Draw.sprite(f.sprite, f.tint);
             const dying = a && a.kind === 'die' ? a.p : 0;
             if (img) {
                 const pic = dying ? dissolved(img, dying) : img;
@@ -750,6 +752,15 @@
                         ctx.moveTo(x0, y0);
                         ctx.lineTo(x0 - 80 * q, y0 + 110 * q);
                         ctx.stroke();
+                    }
+                    break;
+                case 'breath':
+                    for (let k = 0; k < 12; k++) {
+                        const t = p * 1.7 - k * 0.06;
+                        if (t < 0 || t > 1) continue;
+                        const x = f.from.x + (f.to.x - f.from.x) * t;
+                        const y = f.from.y + (f.to.y - f.from.y) * t + Math.sin(k * 2) * t * 16;
+                        Game.Draw.softGlow(ctx, x, y, 8 + 17 * t, 0.85, [255, 230, 110], [240, 50, 0]);
                     }
                     break;
                 case 'boom':
@@ -951,8 +962,7 @@
             ctx.fillStyle = s.note ? '#ffd0a0' : '#fff';
             const prompt = s.note || (s.mode === 'target' ? 'Attack which foe?' : 'What will you do?');
             Game.Draw.wrapLines(ctx, prompt, split - x - 48).forEach((line, i) => ctx.fillText(line, x + 24, y + 50 + i * 34));
-            hint(s.mode === 'target' ? 'Arrows: pick   Enter: attack   Esc: back' : 'Arrows: choose   Enter: OK',
-                s.mode === 'target' ? 'Stick: pick   A: attack   B: back' : 'Stick: choose   A: OK');
+            if (s.mode === 'target') hint('Arrows: pick   Enter: attack   Esc: back', 'Stick: pick   A: attack   B: back');
 
             const rx = split + 12;
             if (s.mode === 'command') {

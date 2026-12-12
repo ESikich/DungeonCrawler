@@ -54,6 +54,43 @@ Game.Dungeons = (function() {
         return Game.world.dungeons[id];
     }
 
+    function placeDragon() {
+        const dungeon = active();
+        if (dungeon.dragonColor || -Game.state.floor !== dungeon.maxDepth) return;
+        const entrance = findTile(Game.world.grid, tile => tile.kind === 'dungeonExit');
+        const level = Game.Places.live();
+        let tiles = Game.DungeonGen.reachableTilesFrom(level, entrance.x, entrance.y);
+        if (tiles.length === 1) {
+            // Open a way off an isolated arrival stair before measuring the route.
+            const x = entrance.x + (entrance.x < gridWidth(level.grid) / 2 ? 1 : -1);
+            level.grid[entrance.y][x] = Tile.floor();
+            tiles = Game.DungeonGen.reachableTilesFrom(level, entrance.x, entrance.y);
+        }
+        const spot = tiles.pop();
+
+        // Normal spawns have already rolled. Keep every monster, even if it rolled the lair.
+        for (const eid of Game.ECS.getEntitiesAt(spot.x, spot.y)) {
+            if (!Game.ECS.getComponent(eid, 'ai')) continue;
+            for (let i = tiles.length - 1; i > 0; i--) {
+                const {x, y} = tiles[i];
+                if (Game.ECS.getEntitiesAt(x, y).length) continue;
+                Object.assign(Game.ECS.getComponent(eid, 'position'), {x, y});
+                break;
+            }
+        }
+
+        // Space successive dragons around the colour wheel as new lairs are reached.
+        const index = Object.values(Game.world.dungeons).filter(d => d.dragonColor).length;
+        const hue = (index * 137.507764) % 360;
+        const color = index ? 'hsl(' + hue + ', 78%, 48%)' : 'crimson';
+        const eid = Game.Monsters.createFromData(Game.Monsters.dataFor('dragon'), spot.x, spot.y);
+        const desc = Game.ECS.getComponent(eid, 'descriptor');
+        desc.portrait = 'dragonPortrait';
+        desc.color = color;
+        if (index) desc.tint = color;
+        dungeon.dragonColor = color;
+    }
+
     /** Whether the floor the player is on has another below it. */
     function canDescend() {
         if (!Game.Places.underground()) return false;
@@ -175,6 +212,7 @@ Game.Dungeons = (function() {
         } else {
             generateFloor(floor, !!keepPosition);
         }
+        placeDragon();
 
         const vision = Game.ECS.getComponent(Game.world.playerEid, 'vision');
         Game.Vision.resetPlayer(vision ? vision.baseRadius : 2);

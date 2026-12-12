@@ -59,7 +59,21 @@ Each way the clock fast-forwards over 5 seconds and you can't act until it's don
 
 ## Battles
 
-Walk into a monster and a battle starts, on its own screen (`battle.js` for the rules, `screens/battle-screen.js` for the screen); an awake monster that reaches you starts one too, and strikes first. Any other awake monsters beside you join in, up to 3. The world waits while you fight.
+Walk into a monster to start a battle and take the first action. When monsters reach you on their turn, they finish moving before combat begins. Up to four awake monsters beside you can attack in the opening round. The world waits while you fight.
+
+The dragon on the deepest floor holds its ground. Every third action it draws breath. Its next attack breathes fire for double damage. Guard halves the damage from the flames.
+
+Rats nest along walls and try to flee when you get close. The generator aims for one rat per 13 eligible wall-side floor tiles (up to ten) and one slime per two rooms, rounding up. First-floor packs start alone or in pairs worth up to four challenge points. A rat costs one point and a slime or goblin costs two. A goblin can share a slime's room. Deeper floors can have one stronger inhabitant, and packs of three can appear from depth four. Separate packs can meet during play.
+
+Enemies that spawn in side passages often carry a healing potion or a Scroll of Warding. Rats on the direct route can also drop healing potions. Loot follows the enemy if it moves.
+
+Run `node scripts/dungeon-sim.js` to replay the seeded combat trials. Add `--floors` for 100 first-floor runs, or `--progression 12` for twelve trials at each entry level from 1 through 10. The progression test counts all available XP and separately plays the route to the dragon using found potions and scrolls.
+
+Use `--compare-clears 12` to play three strategies on matching starting seeds. The boss route heads straight for the stairs or dragon. The supply hunter hunts up to two regular enemies per floor when short on healing potions or warding scrolls. The full-clear hero pursues every enemy. All three pick up nearby usable supplies and use the same combat rules.
+
+Add `--seed-offset 100` to repeat the comparison on a fresh batch of seeds.
+
+Use `--compare-healing 4` to run the supply hunter on matching seeds with and without drinking healing potions. Both versions can use scrolls.
 
 The monsters stand at the top right with their health at the top left; you're at the bottom left, seen from behind, with your portrait, level, health and XP. Each round you pick one of four commands (arrows and Enter, or the stick and A; Esc or B goes back), then each monster still standing strikes:
 
@@ -72,7 +86,7 @@ Each round is a turn: effects count down, and the clock, tiredness (as fighting)
 
 ## XP
 
-Killing monsters gives the most XP (3 to 20 a kill). Fishing and exploring give some too:
+Dungeon depth sets an enemy's level when it spawns. On floor 1 a giant rat gives 3 XP, a slime 5, a goblin 8, and a dragon 30. Deeper enemies gain HP, combat stats and XP. XP uses the same multiplier as HP, rounded to the nearest whole point. A floor-10 dragon has 54 HP and gives 43 XP. Returning later or changing kill order preserves the reward. The first level-up costs 65 XP, and each subsequent level costs 38 more than the previous one. This curve applies to all XP sources. Fishing and exploring also give XP:
 
 - **Landing a fish:** 2, plus 1 for every 2 lb (up to 4 more), plus 3 the first time you land its kind. Letting it go still counts.
 - **Cleaning a fish:** 1, plus 1 for every 15 minutes it takes (a bluegill 1, the biggest muskie 4).

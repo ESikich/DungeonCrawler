@@ -9,6 +9,9 @@ Game.Combat = (function() {
     const {randInt, clamp} = Game.Util;
     const {add: addMessage} = Game.MessageSystem;
 
+    // A fixed progression table shared by every XP source.
+    const xpForNextLevel = level => 65 + 38 * (level - 1);
+
     /** What reaching `level` gives the player: max HP and stats (agility every other level). */
     function levelGains(level) {
         return {maxHp: 10, strength: 1, accuracy: 1, agility: level % 2 === 0 ? 1 : 0};
@@ -32,7 +35,7 @@ Game.Combat = (function() {
         while (prog.xp >= prog.next) {
             prog.xp -= prog.next;
             prog.level += 1;
-            prog.next = Math.floor(prog.next * 1.5) + 10;
+            prog.next = xpForNextLevel(prog.level);
 
             const gains = levelGains(prog.level);
             const hp = Game.ECS.getComponent(playerEid, 'health');
@@ -77,6 +80,7 @@ Game.Combat = (function() {
 
     return {
         gainXP,
+        xpForNextLevel,
         levelGains,
         hitChance,
 
@@ -89,7 +93,7 @@ Game.Combat = (function() {
          * XP). Says nothing: the caller tells it. Returns {missed, warded,
          * amount, critical, killed}.
          */
-        strike(attackerId, targetId, {guarding = false} = {}) {
+        strike(attackerId, targetId, {guarding = false, multiplier = 1} = {}) {
             const result = {missed: false, warded: false, amount: 0, critical: false, killed: false};
             const th = Game.ECS.getComponent(targetId, 'health');
             const tpos = Game.ECS.getComponent(targetId, 'position');
@@ -104,7 +108,8 @@ Game.Combat = (function() {
 
             const dmg = randInt(3, 8) + Math.floor(Game.Effects.stat(attackerId, 'strength') / 3);
             result.critical = Math.random() < 0.1;
-            let amount = Game.Effects.takeHit(targetId, result.critical ? Math.floor(dmg * 1.5) : dmg);
+            const rolled = result.critical ? Math.floor(dmg * 1.5) : dmg;
+            let amount = Game.Effects.takeHit(targetId, rolled * multiplier);
             if (amount === null) {
                 result.warded = true;
                 return result;

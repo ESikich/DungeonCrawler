@@ -994,51 +994,36 @@ Game.DungeonGen = (function() {
         carveLShapedCorridor(px, py, target.x, target.y);
     }
 
-    function farthestReachableFrom(sx, sy) {
-        const q = [];
-        let head = 0;
-        const dist = Array.from({length: Game.config.SCREEN_HEIGHT}, 
-                               () => Array(Game.config.SCREEN_WIDTH).fill(-1));
-
-        if (!isWalkable(sx, sy)) return {x: sx, y: sy, d: 0};
-
-        dist[sy][sx] = 0;
-        q.push([sx, sy]);
+    // Breadth-first order gives each tile's shortest walking distance from the stairs.
+    function reachableTilesFrom(sx, sy) {
+        if (!isWalkable(sx, sy)) return [];
+        const seen = grid.map(row => Array(row.length).fill(false));
+        const tiles = [{x: sx, y: sy, distance: 0}];
+        seen[sy][sx] = true;
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        let best = {x: sx, y: sy, d: 0};
-
-        while (head < q.length) {
-            const cur = q[head++];
-            const cx = cur[0], cy = cur[1];
-            const cd = dist[cy][cx];
-
-            if (cd > best.d || (cd === best.d && (cx !== sx || cy !== sy))) {
-                best = {x: cx, y: cy, d: cd};
-            }
-
-            for (let i = 0; i < 4; i++) {
-                const nx = cx + dirs[i][0];
-                const ny = cy + dirs[i][1];
-                if (inGrid(nx, ny) && dist[ny][nx] === -1 && isWalkable(nx, ny)) {
-                    dist[ny][nx] = cd + 1;
-                    q.push([nx, ny]);
+        for (let i = 0; i < tiles.length; i++) {
+            const {x, y} = tiles[i];
+            for (const [dx, dy] of dirs) {
+                const nx = x + dx, ny = y + dy;
+                if (isWalkable(nx, ny) && !seen[ny][nx]) {
+                    seen[ny][nx] = true;
+                    tiles.push({x: nx, y: ny, distance: tiles[i].distance + 1});
                 }
             }
         }
-
-        if (best.x === sx && best.y === sy) {
-            const near = nearestRoomCenterTo(sx, sy);
-            if (isWalkable(near.x, near.y) && !(near.x === sx && near.y === sy)) {
-                best = {x: near.x, y: near.y, d: 1};
-            }
-        }
-        return best;
+        return tiles;
     }
 
     function placeStairsFarthestFrom(px, py) {
-        const far = farthestReachableFrom(px, py);
+        const tiles = reachableTilesFrom(px, py);
+        const far = tiles.length > 1 ? tiles.pop() : {x: px, y: py};
 
         if (far.x === px && far.y === py) {
+            const near = nearestRoomCenterTo(px, py);
+            if (isWalkable(near.x, near.y) && (near.x !== px || near.y !== py)) {
+                grid[near.y][near.x] = Tile.stairs();
+                return near;
+            }
             const neighbors = [[1, 0], [-1, 0], [0, 1], [0, -1]];
             for (let i = 0; i < neighbors.length; i++) {
                 const nx = px + neighbors[i][0];
@@ -1046,7 +1031,6 @@ Game.DungeonGen = (function() {
                 if (isWalkable(nx, ny)) {
                     far.x = nx;
                     far.y = ny;
-                    far.d = 1;
                     break;
                 }
             }
@@ -1083,6 +1067,9 @@ Game.DungeonGen = (function() {
 
     return {
         generateDungeon,
+        reachableTilesFrom(level, x, y) {
+            return withLevel(level, () => reachableTilesFrom(x, y));
+        },
         /** Carve a way from (px, py) into the level's rooms. */
         connectPlayerToDungeon(level, px, py) {
             withLevel(level, () => connectPlayerToDungeon(px, py));

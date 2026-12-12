@@ -380,6 +380,7 @@ Game.Items = (function() {
                 const ents = Game.ECS.getEntitiesAt(x, y);
                 for (const eid of ents) {
                     if (eid === playerEid || !Game.ECS.getComponent(eid, 'health')) continue;
+                    if (Game.ECS.getComponent(eid, 'ai')?.behavior === 'stationary') continue;
                     const pos = Game.ECS.getComponent(eid, 'position');
                     pos.x = tx;
                     pos.y = ty;
@@ -761,7 +762,7 @@ Game.Items = (function() {
 
         for (let i = 0; i < loot.drops.length; i++) {
             const drop = loot.drops[i];
-            const chance = Math.min(drop.chance + floorBonus, 0.95);
+            const chance = Math.min(drop.chance + floorBonus, drop.maxChance ?? 0.95);
 
             if (Math.random() < chance) {
                 if (drop.type === 'gold') {

@@ -91,7 +91,8 @@ Game.Turn = (function() {
                 const th = Game.ECS.getComponent(tid, 'health');
                 if (th && th.hp > 0) {
                     if (isPlayer) Game.Battle.begin(tid, 'player');
-                    else if (tid === Game.world.playerEid) Game.Battle.begin(eid, 'foes');
+                    // Resolve monster contact after all monsters have taken their step.
+                    // engageAdjacent then sees the complete group for the opening round.
                     return;
                 }
             }

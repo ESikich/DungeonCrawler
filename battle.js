@@ -36,8 +36,8 @@ Game.Battle = (function() {
 
     const {clamp} = Game.Util;
 
-    const MAX_FOES = 3;
     const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const MAX_FOES = DIRS.length;
 
     // What a battle can use from the pack: by the item's effect.
     const USABLE = new Set(['heal', 'tempBoost', 'utility', 'permanentBoost', 'bomb', 'food', 'eat', 'coffee']);
@@ -95,6 +95,8 @@ Game.Battle = (function() {
             eid,
             name: desc.name || 'Monster',
             sprite: desc.sprite || null,
+            tint: desc.tint,
+            turnsTaken: 0,
             glyph: desc.glyph || '?',
             color: desc.color || 'white',
             maxHp: h ? h.maxHp : 1,
@@ -174,15 +176,26 @@ Game.Battle = (function() {
                 return;
             }
             const name = capital(the(f.name));
-            const r = Game.Combat.strike(f.eid, playerEid, {guarding: battle.guarding});
+            const breath = Game.ECS.getComponent(f.eid, 'breath');
+            f.turnsTaken++;
+            if (breath && f.turnsTaken % breath.interval === 0) {
+                beat(beats, {actor: i, text: name + ' draws a deep breath. Guard against the flames next turn!'});
+                return;
+            }
+            const exhaling = !!breath && f.turnsTaken > 1 && (f.turnsTaken - 1) % breath.interval === 0;
+            const r = Game.Combat.strike(f.eid, playerEid, {
+                guarding: battle.guarding, multiplier: exhaling ? breath.multiplier : 1
+            });
+            const attack = exhaling ? name + ' breathes fire' : name + ' attacks';
             if (r.missed) {
-                beat(beats, {kind: 'miss', actor: i, target: 'hero', text: name + ' attacks... you dodge!'});
+                beat(beats, {kind: 'miss', breath: exhaling, actor: i, target: 'hero', text: attack + '... you dodge!'});
             } else if (r.warded) {
-                beat(beats, {kind: 'warded', actor: i, target: 'hero', text: name + ' attacks, but the ward turns it aside.'});
+                beat(beats, {kind: 'warded', breath: exhaling, actor: i, target: 'hero', text: attack + ', but the ward turns it aside.'});
             } else {
                 beat(beats, {
                     kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
-                    text: (r.critical ? 'A savage blow! ' : '') + name + ' hits you for ' + r.amount + '.'
+                    breath: exhaling,
+                    text: (r.critical ? 'A savage blow! ' : '') + (exhaling ? attack : name + ' hits you') + ' for ' + r.amount + '.'
                 });
             }
             if (r.killed) {

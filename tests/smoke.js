@@ -21,6 +21,8 @@ const {
     testStarterCottage,
     testStartIsNeverStranded,
     testStairsReachable,
+    testDragonAtFarthestPoint,
+    testDungeonPacks,
     testTurnProcessing,
     testWalkGlides,
     testOverworldMapToggle,
@@ -52,6 +54,8 @@ const {
     testCombatDamageEvent,
     testBumpingStartsABattleAndWinningIt,
     testMonstersStartBattlesAndStrikeFirst,
+    testFourEnemiesReachPlayerTogether,
+    testDragonBreath,
     testGuardRunAndSpeed,
     testBattleHungerAndEffects,
     testItemsInBattle,
@@ -105,6 +109,7 @@ const {
     testLightningStrikes,
     testFireInBadWeather,
     testXpFromFishingAndExploring,
+    testDungeonKillXPByEnemyLevel,
     testLevelUpFanfare
 } = Object.assign({},
     require('./core.test'),
@@ -140,6 +145,8 @@ testOverworldSeedChangesBetweenGames();
 testStarterCottage();
 testStartIsNeverStranded();
 testStairsReachable();
+testDragonAtFarthestPoint();
+testDungeonPacks();
 testTurnProcessing();
 testWalkGlides();
 testOverworldMapToggle();
@@ -172,6 +179,8 @@ testFallFoliage();
 testCombatDamageEvent();
 testBumpingStartsABattleAndWinningIt();
 testMonstersStartBattlesAndStrikeFirst();
+testFourEnemiesReachPlayerTogether();
+testDragonBreath();
 testGuardRunAndSpeed();
 testBattleHungerAndEffects();
 testItemsInBattle();
@@ -225,5 +234,6 @@ testLightningStrikes();
 testFireInBadWeather();
 testXpFromFishingAndExploring();
 testLevelUpFanfare();
+testDungeonKillXPByEnemyLevel();
 
 console.log('Smoke tests passed');

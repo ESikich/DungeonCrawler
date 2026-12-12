@@ -134,6 +134,56 @@ function testMonstersStartBattlesAndStrikeFirst() {
     assert(result.hushed === 'game', 'hushed monsters should not start a battle: ' + show);
 }
 
+function testFourEnemiesReachPlayerTogether() {
+    const result = run(`(() => {
+        ${ARENA}
+        Object.assign(ppos, {x: 12, y: 8});
+        Object.assign(Game.ECS.getComponent(goblin, 'position'), {x: 13, y: 8});
+        const attackers = [goblin];
+        for (const [dx, dy] of [[-1,0], [0,1], [0,-1]]) {
+            Game.world.grid[8 + dy][12 + dx] = Game.Tile.floor();
+            attackers.push(Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 12 + 2 * dx, 8 + 2 * dy));
+        }
+        for (const eid of attackers) {
+            Object.assign(Game.ECS.getComponent(eid, 'ai'), {active: true, lastPlayerPos: {...ppos}});
+        }
+        hp.hp = hp.maxHp = 9999;
+        Game.Controller.handleWait();
+        const foes = B.current().foes;
+        const blows = S.top().queue.filter(b => b.target === 'hero');
+        return attackers.every(eid => foes.some(f => f.eid === eid)) &&
+            new Set(blows.map(b => b.actor)).size === 4 && blows.every(b => b.hp.foes.length === 4);
+    })()`);
+    assert(result, 'all four attackers should act in the opening, including those still moving when the first makes contact');
+}
+
+function testDragonBreath() {
+    const result = run(`(() => {
+        ${ARENA}
+        Game.ECS.destroyEntity(goblin);
+        const dragon = Game.Monsters.createFromData(Game.Monsters.dataFor('dragon'), ppos.x + 1, ppos.y);
+        const random = Math.random;
+        try {
+            Math.random = () => 0.25;
+            hp.hp = hp.maxHp = 9999;
+            Game.ECS.getComponent(dragon, 'health').hp = 9999;
+            B.begin(dragon, 'player');
+            const rounds = [];
+            for (let i = 1; i <= 7; i++) {
+                const beats = B.act({type: i === 7 ? 'guard' : 'fight'});
+                rounds.push(beats.find(b => b.actor === 0));
+            }
+            const normal = rounds[0].amount;
+            return normal > 0 && [2,5].every(i => rounds[i].text.includes('draws a deep breath') && !rounds[i].amount) &&
+                rounds[3].breath && rounds[3].amount === 2 * normal &&
+                rounds[6].breath && rounds[6].guarded && rounds[6].amount === normal;
+        } finally {
+            Math.random = random;
+        }
+    })()`);
+    assert(result, 'the dragon should warn every third action, then breathe for double damage, halved by Guard');
+}
+
 function testGuardRunAndSpeed() {
     const result = run(`
         (function() {
@@ -260,6 +310,8 @@ function testLosingABattle() {
 
 module.exports = {
     testBattleHungerAndEffects,
+    testFourEnemiesReachPlayerTogether,
+    testDragonBreath,
     testBumpingStartsABattleAndWinningIt,
     testMonstersStartBattlesAndStrikeFirst,
     testGuardRunAndSpeed,

@@ -97,4 +97,45 @@ function testLevelUpFanfare() {
     assert(/\+10 Max HP/.test(result.shown.text) && /Strength/.test(result.shown.text), 'the banner should spell out the gains: ' + show);
 }
 
-module.exports = {testXpFromFishingAndExploring, testLevelUpFanfare};
+function testDungeonKillXPByEnemyLevel() {
+    const result = run(`(() => {
+        const ecs = Game.ECS;
+        const monsters = Object.values(Game.Monsters.registry);
+        const dragon = Game.Monsters.dataFor('dragon');
+        const deep = Game.Monsters.scaleForFloor(dragon, -10);
+        if (deep.xpValue.xp !== 43 || deep.health.maxHp !== 54 ||
+            dragon.xpValue.xp !== 30 || dragon.health.maxHp !== 38) return 'depth scaling';
+        for (const entryLevel of [1, 5, 10]) {
+            Game.Controller.initGame();
+            const hero = Game.world.playerEid, prog = ecs.getComponent(hero, 'progress');
+            while (prog.level < entryLevel) Game.Combat.gainXP(prog.next - prog.xp);
+            Game.Dungeons.enter();
+            Game.Dungeons.exit();
+            // Return stronger, and one point short of the following level.
+            Game.Combat.gainXP(prog.next - prog.xp);
+            Game.Combat.gainXP(prog.next - 1);
+            const before = Game.stats.totalXpGained;
+            Game.Dungeons.enter();
+            if (before !== Game.stats.totalXpGained) return 'entry paid twice';
+            for (let floor = 1; floor <= entryLevel; floor++) {
+                const expected = new Map(monsters.map(m => [m.sprite, Game.Monsters.scaleForFloor(m, -floor).xpValue.xp]));
+                const foes = ecs.getEntitiesWith(['ai']);
+                if (entryLevel === 5) foes.reverse(); // Dragon first on the final floor.
+                for (const eid of foes) {
+                    const xp = expected.get(ecs.getComponent(eid, 'descriptor').sprite);
+                    const previous = Game.stats.totalXpGained;
+                    Game.Combat.kill(eid, hero);
+                    if (Game.stats.totalXpGained - previous !== xp) return 'variable kill reward';
+                }
+                if (floor < entryLevel) {
+                    Object.assign(ecs.getComponent(hero, 'position'), Game.Dungeons.downStairs());
+                    Game.Dungeons.descend();
+                }
+            }
+        }
+        return true;
+    })()`);
+    assert(result === true, 'kill XP should follow enemy depth across entry levels, revisits and kill orders: ' + result);
+}
+
+module.exports = {testXpFromFishingAndExploring, testLevelUpFanfare, testDungeonKillXPByEnemyLevel};

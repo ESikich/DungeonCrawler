@@ -81,6 +81,88 @@ function testStartIsNeverStranded() {
     assert(result.escapeWorks, 'the fallback escape path should reach a section edge');
 }
 
+function testDragonAtFarthestPoint() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const generate = Game.DungeonGen.generateDungeon;
+        const spawn = Game.Monsters.spawnAvoiding;
+        let guard;
+        try {
+            Game.DungeonGen.generateDungeon = () => {
+                const grid = Array.from({length: 17}, () => Array.from({length: 25}, Game.Tile.wall));
+                for (let x = 2; x <= 9; x++) {
+                    grid[2][x] = Game.Tile.floor();
+                    grid[4][x] = Game.Tile.floor();
+                }
+                grid[3][9] = Game.Tile.floor();
+                return {grid, rooms: [new Game.Room(2, 2, 1, 1)]};
+            };
+            Game.Monsters.spawnAvoiding = () => {
+                guard = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), 2, 4);
+            };
+            Game.Dungeons.enter();
+            const foes = Game.ECS.getEntitiesWith(['ai']);
+            const dragon = foes.find(e => Game.ECS.getComponent(e, 'descriptor').sprite === 'dragon');
+            const lair = Game.ECS.getComponent(dragon, 'position');
+            const goblin = Game.ECS.getComponent(guard, 'position');
+            return foes.length === 2 && lair.x === 2 && lair.y === 4 && (goblin.x !== 2 || goblin.y !== 4);
+        } finally {
+            Game.DungeonGen.generateDungeon = generate;
+            Game.Monsters.spawnAvoiding = spawn;
+            Game.Controller.initGame();
+        }
+    })()`);
+    assert(result, 'the dragon gets the end of the winding corridor and the generated goblin survives separately');
+}
+
+function testDungeonPacks() {
+    const result = run(`(() => {
+        const random = Math.random;
+        let seed = 2941;
+        try {
+            Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+            let pairs = 0, rats = 0, slimes = 0;
+            for (let i = 0; i < 12; i++) {
+                Game.Places.clearEntities();
+                Game.state.floor = -1;
+                const level = Game.DungeonGen.generateDungeon(-1);
+                const x = level.rooms[0].centerX(), y = level.rooms[0].centerY();
+                Game.world.grid = level.grid;
+                Game.DungeonGen.placeUpStairsAt(level, x, y);
+                Game.Monsters.spawnAvoiding(x, y, level);
+                const tiles = Game.DungeonGen.reachableTilesFrom(level, x, y);
+                const lair = tiles[tiles.length - 1];
+                const foes = Game.ECS.getEntitiesWith(['ai']).map(e => ({
+                    ...Game.ECS.getComponent(e, 'position'), sprite: Game.ECS.getComponent(e, 'descriptor').sprite
+                }));
+                const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+                for (const foe of foes) {
+                    if (!tiles.some(p => dist(p, foe) === 0) || level.grid[foe.y][foe.x].kind !== 'floor' ||
+                        dist({x, y}, foe) < 4 || dist(lair, foe) < 3) return 'invalid spawn';
+                    const group = foes.filter(f => dist(f, foe) < 4);
+                    if (group.length > 2 || group.some(f => f !== foe && !dist(f, foe))) return 'crowded pack';
+                    if (group.length === 2) pairs++;
+                    if (foe.sprite === 'giantRat') {
+                        rats++;
+                        if (![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy]) =>
+                            level.grid[foe.y+dy]?.[foe.x+dx]?.kind === 'wall')) return 'rat away from walls';
+                    }
+                    if (foe.sprite === 'slime') {
+                        slimes++;
+                        if (!level.rooms.some(r => foe.x >= r.x && foe.x < r.x+r.width &&
+                            foe.y >= r.y && foe.y < r.y+r.height)) return 'slime outside rooms';
+                    }
+                }
+            }
+            return pairs > 0 && slimes > 0 && rats > slimes;
+        } finally {
+            Math.random = random;
+            Game.Controller.initGame();
+        }
+    })()`);
+    assert(result === true, 'first-floor packs should respect terrain, spacing and group size: ' + result);
+}
+
 function testStairsReachable() {
     const reachable = run(`
         (function() {
@@ -164,6 +246,7 @@ function testOverworldMapToggle() {
 
             const map = Game.Screens.open('map');
             const openedInOverworld = Game.Screens.is('map');
+            const includesCottage = Game.Areas.overworldScreens().includes(Game.Places.get(Game.Cottage.key));
             const savedCurrentSection = Game.Places.overworld(Game.world.overworldSection).grid === Game.world.grid;
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
@@ -199,11 +282,12 @@ function testOverworldMapToggle() {
             const blockedInDungeon = refused && Game.Screens.is('game');
             Game.Dungeons.exit();
 
-            return {openedInOverworld, savedCurrentSection, pannedEast, startedSmoothPan, clampedEast, clampedWest, closed, blockedInDungeon};
+            return {openedInOverworld, includesCottage, savedCurrentSection, pannedEast, startedSmoothPan, clampedEast, clampedWest, closed, blockedInDungeon};
         })();
     `);
 
     assert(result.openedInOverworld, 'map should open while in the overworld');
+    assert(!result.includesCottage, 'the starter cottage interior should not appear on the overworld map');
     assert(result.savedCurrentSection, 'opening map should save the current visited chunk');
     assert(result.pannedEast, 'map pan should move the viewport across visited chunks');
     assert(result.startedSmoothPan, 'map pan should start a smooth viewport transition');
@@ -1255,6 +1339,8 @@ function testStarterCottage() {
 }
 
 module.exports = {
+    testDungeonPacks,
+    testDragonAtFarthestPoint,
     testStarterCottage,
     testScreenSlideHoldsMoves,
     testStairsFade,

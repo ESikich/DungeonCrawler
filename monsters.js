@@ -30,6 +30,10 @@ Game.Monsters = (function() {
 
     // Monster AI Behaviors - Add new behaviors here
     const MonsterBehaviors = {
+        // Stationary monsters still fight through the usual adjacent encounter.
+        stationary: {
+            process() {}
+        },
         // Standard chase behavior
         chase: {
             needsActivation: true,
@@ -131,7 +135,8 @@ Game.Monsters = (function() {
                 drops: [
                     {type: 'gold', amount: [2, 8], chance: 0.6},
                     {type: 'potion', chance: 0.3},
-                    {type: 'scroll', chance: 0.1}
+                    {type: 'scroll', chance: 0.1},
+                    {type: 'scrollWarding', chance: 0.20}
                 ]
             }
         },
@@ -163,6 +168,7 @@ Game.Monsters = (function() {
                     {type: 'gold', amount: [3, 10], chance: 0.65},
                     {type: 'speed', chance: 0.25},
                     {type: 'scroll', chance: 0.2},
+                    {type: 'scrollWarding', chance: 0.15},
                     {type: 'vision', chance: 0.15}
                 ]
             }
@@ -177,7 +183,8 @@ Game.Monsters = (function() {
             xpValue: {xp: 3},
             lootTable: {
                 drops: [
-                    {type: 'gold', amount: [1, 3], chance: 0.4}
+                    {type: 'gold', amount: [1, 3], chance: 0.4},
+                    {type: 'potion', chance: 0.18}
                 ]
             }
         },
@@ -286,6 +293,10 @@ Game.Monsters = (function() {
         MonsterHelpers.meleeMonster('Cave Troll', 45, 18, 4, 10, 1, 'T', 'green', 25, 0.9),
         {sprite: 'caveTroll'}
     ));
+    registerMonster('dragon', Object.assign(
+        MonsterHelpers.meleeMonster('Dragon', 38, 12, 7, 8, 3, 'D', 'crimson', 30, 1),
+        {sprite: 'dragon', behavior: 'stationary', breath: {interval: 3, multiplier: 2}}
+    ));
 
     /**
      * Get monster data definition for a given monster type
@@ -300,13 +311,18 @@ Game.Monsters = (function() {
     function scaleMonsterForFloor(monsterData, floor) {
         const scaledData = JSON.parse(JSON.stringify(monsterData)); // Deep copy
 
-        if (floor <= 1) {
+        const floorDepth = Math.abs(floor);
+        if (floorDepth <= 1) {
             return scaledData; // No scaling on first floor
         }
 
-        // Calculate scaling factor: 15% increase per floor, with diminishing returns
-        const floorDepth = Math.abs(floor);
-        const scalingFactor = 1 + (floorDepth - 1) * 0.15 * (1 / (1 + (floorDepth - 1) * 0.05));
+        const extraDepth = floorDepth - 1;
+        const scalingFactor = 1 + 0.07 * extraDepth / (1 + 0.05 * extraDepth);
+
+        // Lock the reward to the same strength multiplier as the monster, at spawn.
+        if (scaledData.xpValue) {
+            scaledData.xpValue.xp = Math.round(scaledData.xpValue.xp * scalingFactor);
+        }
 
         // Scale health
         if (scaledData.health) {
@@ -321,11 +337,6 @@ Game.Monsters = (function() {
             // Agility and evasion scale more slowly to avoid making monsters too hard to hit
             scaledData.stats.agility = Math.floor(scaledData.stats.agility * Math.sqrt(scalingFactor));
             scaledData.stats.evasion = Math.floor(scaledData.stats.evasion * Math.sqrt(scalingFactor));
-        }
-
-        // Scale XP reward
-        if (scaledData.xpValue) {
-            scaledData.xpValue.xp = Math.floor(scaledData.xpValue.xp * scalingFactor);
         }
 
         // Scale gold drops
@@ -380,39 +391,112 @@ Game.Monsters = (function() {
         return eid;
     }
 
+    // Relative encounter costs, calibrated against a fresh 100-HP hero with the foes striking first.
+    const challengeRatings = Object.freeze({
+        rat: 1, slime: 2, goblin: 2, spider: 2, skeleton: 3, orc: 4, berserker: 6, dragon: 6, troll: 8
+    });
+    const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    const pick = choices => choices[randInt(0, choices.length - 1)];
+
+    function populateDungeon(px, py, level, ecs) {
+        const depth = Math.max(1, Math.abs(Game.state.floor));
+        const entry = {x: px, y: py};
+        const reachable = Game.DungeonGen.reachableTilesFrom(level, px, py);
+        const far = reachable[reachable.length - 1]; // the far stair or the dragon's lair
+        const tileKey = p => p.y * level.grid[0].length + p.x;
+        const sidePassages = new Set();
+        if (far) {
+            const toExit = new Map(Game.DungeonGen.reachableTilesFrom(level, far.x, far.y)
+                .map(p => [tileKey(p), p.distance]));
+            for (const tile of reachable) {
+                const key = tileKey(tile);
+                // Four extra walking steps mean a detour of at least two tiles each way.
+                if (tile.distance + toExit.get(key) >= far.distance + 4) sidePassages.add(key);
+            }
+        }
+        const floor = reachable.filter(p => level.grid[p.y][p.x].kind === 'floor' &&
+            distance(p, entry) >= 4 && distance(p, far) >= 3 && !ecs.getEntitiesAt(p.x, p.y).length);
+        const walls = floor.filter(({x, y}) => [level.grid[y][x - 1], level.grid[y][x + 1],
+            level.grid[y - 1]?.[x], level.grid[y + 1]?.[x]].some(tile => tile?.kind === 'wall'));
+        let ratsLeft = Math.min(10, Math.ceil(walls.length / 13));
+        const packBudget = Math.min(8, Math.max(4, depth + 1));
+        const placed = [];
+        // A long descent already contains more packs. Add at most one specialist per floor.
+        let specialist = depth === 1 ? 'goblin' : null;
+        if (depth > 1 && (depth % 2 === 0 || Math.random() < 0.35)) {
+            specialist = pick(['spider', 'skeleton', 'orc', 'berserker', 'troll']
+                .filter(type => challengeRatings[type] <= packBudget));
+        }
+
+        // A pack can gather around one hero. Give separate packs a few steps of breathing room.
+        function placePack(type, habitat) {
+            const free = p => placed.every(other => distance(p, other) >= 4);
+            const sites = habitat.filter(free);
+            if (!sites.length) return false;
+            const leader = pick(sites);
+            const pack = [leader];
+            const types = [type];
+            let cost = challengeRatings[type];
+            if (type === 'rat') ratsLeft--;
+            if (type === 'slime' && specialist && cost + challengeRatings[specialist] <= packBudget && Math.random() < 0.6) {
+                const nearby = habitat.filter(p => p !== leader && free(p) && distance(p, leader) <= 2);
+                if (nearby.length) {
+                    pack.push(pick(nearby));
+                    types.push(specialist);
+                    cost += challengeRatings[specialist];
+                    specialist = null;
+                }
+            }
+            const limit = depth < 4 ? 2 : 3;
+            while (ratsLeft > 0 && pack.length < limit && cost + challengeRatings.rat <= packBudget) {
+                const nearby = walls.filter(p => free(p) && !pack.includes(p) && distance(p, leader) <= 2);
+                if (!nearby.length) break;
+                pack.push(pick(nearby));
+                types.push('rat');
+                ratsLeft--;
+                cost += challengeRatings.rat;
+            }
+            pack.forEach((p, i) => {
+                const data = monsterDataFor(types[i]);
+                const eid = createMonsterFromData(data, p.x, p.y, ecs);
+                const loot = ecs.getComponent(eid, 'lootTable');
+                loot.drops = loot.drops.filter(drop => drop.type !== 'potion' && drop.type !== 'scrollWarding');
+                if (sidePassages.has(tileKey(p))) {
+                    loot.drops.push({type: 'potion', chance: 0.55}, {type: 'scrollWarding', chance: 0.24});
+                } else if (types[i] === 'rat') {
+                    loot.drops.push({type: 'potion', chance: 0.12, maxChance: 0.32});
+                }
+            });
+            placed.push(...pack);
+            return true;
+        }
+
+        // Room inhabitants: one slime in each selected room, with more rooms supporting more slimes.
+        const rooms = level.rooms.slice();
+        const slimeTarget = Math.ceil(rooms.length / 2);
+        for (let count = 0; count < slimeTarget && rooms.length;) {
+            const room = rooms.splice(randInt(0, rooms.length - 1), 1)[0];
+            const habitat = floor.filter(p => p.x >= room.x && p.x < room.x + room.width &&
+                p.y >= room.y && p.y < room.y + room.height);
+            if (placePack('slime', habitat)) count++;
+        }
+        if (specialist) placePack(specialist, floor);
+        while (ratsLeft > 0) {
+            if (!placePack('rat', walls)) break;
+        }
+    }
+
     /**
      * Spawn monsters in the rooms of `level` ({rooms}: a new dungeon floor),
      * avoiding the player position
      */
     function spawnMonstersModular(px, py, level, ecs = Game.ECS, customMonsterPool = null) {
-        // Define monster pools based on current floor for variety
-        const floor = Math.abs(Game.state.floor);
-        let monsterPool;
-
-        if (customMonsterPool) {
-            monsterPool = customMonsterPool;
-        } else if (floor <= 2) {
-            // Early floors - mostly weak monsters
-            monsterPool = {
-                common: ['slime', 'rat', 'goblin'],
-                uncommon: ['orc'],
-                rare: ['skeleton']
-            };
-        } else if (floor <= 5) {
-            // Mid floors - more variety
-            monsterPool = {
-                common: ['goblin', 'orc', 'skeleton'],
-                uncommon: ['slime', 'spider', 'berserker'],
-                rare: ['troll']
-            };
-        } else {
-            // Deep floors - tougher monsters
-            monsterPool = {
-                common: ['orc', 'skeleton', 'berserker'],
-                uncommon: ['spider', 'troll'],
-                rare: ['berserker', 'troll'] // More dangerous
-            };
+        if (!customMonsterPool) {
+            populateDungeon(px, py, level, ecs);
+            return;
         }
+        const monsterPool = customMonsterPool;
+        const floor = Math.abs(Game.state.floor);
 
         // Spawn more monsters on deeper floors
         const baseMonsterCount = Math.min(level.rooms.length, 6);
@@ -491,6 +575,7 @@ Game.Monsters = (function() {
 
     return {
         registry: MonsterRegistry,
+        challengeRatings,
         behaviors: MonsterBehaviors,
         helpers: MonsterHelpers,
         register: registerMonster,

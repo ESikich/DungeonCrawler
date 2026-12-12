@@ -552,6 +552,8 @@ Game.Renderer = (function() {
             loadTileImage('skeletonWarrior', 'assets/sprites/monsters/skeletonWarrior.png');
             loadTileImage('giantSpider', 'assets/sprites/monsters/giantSpider.png');
             loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
+            loadTileImage('dragon', 'assets/sprites/monsters/dragon.png');
+            loadTileImage('dragonPortrait', 'assets/sprites/portraits/dragon.png');
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             loadTileImage('fishing_pole', 'assets/sprites/items/fishing_pole.png');
             loadTileImage('campfire', 'assets/sprites/items/campfire.png');   // a strip of 8 frames (renderCampfires)
