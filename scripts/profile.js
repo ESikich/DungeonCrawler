@@ -15,6 +15,12 @@
  *   --out DIR        where to write results (default perf-results/)
  *   --label NAME     name for this run's files
  *   --shots          only save a screenshot of each scene (to check the scenes look right)
+ *   --sleep-weather  compare rendered sleep and morning with weather preparation on/off
+ *   --profile-route  capture a CPU profile and trace of the active sleep/weather route
+ *   --route-layers   compare the active route with shadows or cloud masks disabled
+ *   --camera-sweep   walk the area with the Pixel viewport and handheld camera at vsync
+ *   --desktop-layout use the normal desktop view on that same route
+ *   --measure-shadow-changes  write the summer scene's pixel-change schedule to --label.json
  *
  * The same benchmark runs on any machine without this script: npm start, then
  * open http://localhost:8080/?bench and wait for the table.
@@ -37,7 +43,9 @@ function opt(name, fallback) {
 }
 const cpu = Number(opt('cpu', 1));
 const gpu = opt('gpu', 'hw');
-const vsync = !!opt('vsync', false);
+const cameraSweep = !!opt('camera-sweep', false);
+const emulatePixel = cameraSweep && !opt('desktop-layout', false);
+const vsync = cameraSweep || !!opt('vsync', false);
 const seconds = Number(opt('seconds', 3));
 const scenes = opt('scenes', null);
 const cpuProfile = !!opt('cpuprofile', false);
@@ -222,6 +230,11 @@ function costTable(results) {
         const send = (m, p) => cdp.send(m, p, sessionId);
         await send('Page.enable');
         await send('Runtime.enable');
+        if (emulatePixel) {
+            await send('Emulation.setDeviceMetricsOverride', {width:411, height:809, deviceScaleFactor:2.625, mobile:true});
+            await send('Emulation.setTouchEmulationEnabled', {enabled:true});
+            await send('Page.navigate', {url: `http://127.0.0.1:${port}/`});
+        }
         cdp.on(msg => {
             if (msg.method === 'Runtime.exceptionThrown') console.error('page error:', msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
         });
@@ -235,10 +248,36 @@ function costTable(results) {
         };
         // Wait for the game and its images to be ready.
         for (let i = 0; i < 100; i++) {
-            if (await evaluate(`document.readyState === 'complete' && !!(window.Game && Game.Controller && Game.Perf.enabled)`)) break;
+            if (await evaluate(`document.readyState === 'complete' && !!(window.Game && Game.Controller && ${emulatePixel ? 'Game.handheld()' : 'Game.Perf.enabled'})`)) break;
             await sleep(100);
         }
         await sleep(2000);
+        if (opt('measure-shadow-changes', false)) {
+            await evaluate(require('./profile-shadow-day') + '\n;0');
+            await evaluate("Game.Perf.setupScene('day'); 0");
+            const schedule = await evaluate('Game.Shadows.measureDay()');
+            fs.mkdirSync(outDir, {recursive: true});
+            fs.writeFileSync(path.join(outDir, label + '.json'), JSON.stringify(schedule));
+            return;
+        }
+        if (opt('route-layers', false)) {
+            fs.mkdirSync(outDir, {recursive: true});
+            const results = await require('./sleep-frames').compareLayers(evaluate);
+            fs.writeFileSync(path.join(outDir, label + '.json'), JSON.stringify(results, null, 2));
+            return;
+        }
+        if (opt('profile-route', false) || cameraSweep) {
+            fs.mkdirSync(outDir, {recursive: true});
+            await require('./profile-route')(send, cdp.on, evaluate, path.join(outDir, label), cameraSweep, opt('shadow-source', null));
+            return;
+        }
+        if (opt('sleep-weather', false)) {
+            const results = await require('./sleep-frames').run(evaluate, Number(opt('runs', 4)));
+            const env = await evaluate('({userAgent:navigator.userAgent, viewport:[innerWidth,innerHeight], dpr:devicePixelRatio})');
+            fs.mkdirSync(outDir, {recursive: true});
+            fs.writeFileSync(path.join(outDir, label + '.json'), JSON.stringify({env, cpu, gpu, vsync, results}, null, 2));
+            return;
+        }
         const sceneList = scenes ? JSON.stringify(String(scenes).split(',')) : 'undefined';
         console.log(`Profiling (${label}) in`, await evaluate('Game.Perf.bench.length >= 0 && navigator.userAgent.match(/(Chrome|Edg)\\/[\\d.]+/)[0]'));
 

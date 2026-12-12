@@ -6,6 +6,10 @@
  *   node scripts/phone-play.js [options]
  *
  *   --runs N         playthroughs (default 2); each reloads the page first
+ *   --sleep-weather  compare rendered sleep and morning with weather preparation on/off
+ *   --profile-route  capture a CPU profile and trace of the active sleep/weather route
+ *   --route-layers   compare the active route with shadows or cloud masks disabled
+ *   --camera-sweep   profile a continuous walk covering the entire seeded area
  *   --port N         local port for the phone's DevTools (default 9223)
  *   --serial S       adb device (default: adb's only device)
  *   --no-reload      play in the page as it is (no cache-bypassing reload)
@@ -211,39 +215,8 @@ const RECORDER = `(() => {
     return 0;
 })()`;
 
-// Plans a leg toward dir and puts the player at its start (only while the
-// recorder is paused). Returns where the leg ends, or null if no way across.
-const PLAN_LEG = (dir, most) => `(() => {
-    const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
-    const d = {right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1]}['${dir}'];
-    const sec = Game.world.overworldSection, next = {x: sec.x + d[0], y: sec.y + d[1]};
-    const key = Game.Places.overworldKey(next), had = !!Game.Places.get(key);
-    const there = Game.Places.overworld(next).grid;
-    if (!had) delete Game.world.places[key];
-    const here = Game.world.grid;
-    const SPECIAL = ['cottageDoor', 'cottageExit', 'dungeonEntrance', 'downStairs', 'dungeonExit'];
-    const clear = (g, x, y, live) => { const t = g[y][x]; return t.walkable && SPECIAL.indexOf(t.kind) < 0 && (!live || !Game.ECS.getEntitiesAt(x, y).length); };
-    const horizontal = d[1] === 0, across = horizontal ? H : W, along = horizontal ? W : H;
-    // Tile k steps from the edge being walked toward (k = 0 at it) on this
-    // screen, and k steps in from the edge arrived at on the next.
-    const at = (lane, k, near) => {
-        const i = near ? (d[0] + d[1] > 0 ? along - 1 - k : k) : (d[0] + d[1] > 0 ? k : along - 1 - k);
-        return horizontal ? [i, lane] : [lane, i];
-    };
-    const run = (g, lane, near) => { let k = 0; while (k < along && clear(g, ...at(lane, k, near), near)) k++; return k; };
-    let best = null;
-    for (let lane = 0; lane < across; lane++) {
-        const a = Math.min(run(here, lane, true), ${most}), b = Math.min(run(there, lane, false), ${most});
-        if (a < 3 || b < 4) continue;
-        if (!best || a + b > best.a + best.b) best = {lane, a, b};
-    }
-    if (!best) return null;
-    const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-    [p.x, p.y] = at(best.lane, best.a - 1, true);
-    Game.Vision.update(Game.world.playerEid);
-    const end = at(best.lane, best.b - 2, false);
-    return {section: next, x: end[0], y: end[1], steps: best.a + best.b - 1};
-})()`;
+const planLeg = require('./overworld-leg');
+const PLAN_LEG = (dir, most) => `(${planLeg})(${JSON.stringify(dir)}, ${most})`;
 
 // Besides frame times, how smoothly the camera moved, per screen kind:
 // camMoving: frames where the view moved; camStall: frames where it stood
@@ -421,6 +394,39 @@ async function play(cdp, run, stamp) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const env = await cdp.eval(`({userAgent: navigator.userAgent, dpr: devicePixelRatio, viewport: innerWidth + 'x' + innerHeight})`);
     console.log(`${tab.url} | ${env.viewport} @${env.dpr}x`);
+    if (opt('sleep-weather', false) || opt('profile-route', false) || opt('route-layers', false) || opt('camera-sweep', false)) {
+        try {
+            await cdp.send('Page.reload', {ignoreCache: true});
+            await sleep(3000);
+            const before = async () => {
+                await coolDown(cdp);
+                const layout = await cdp.eval(LAYOUT);
+                if (!layout.startsWith('touch-layout')) throw new Error('Missing handheld layout: ' + layout);
+                return {layout, thermal: thermal()};
+            };
+            const after = async start => {
+                if (await cdp.eval(LAYOUT) !== start.layout) throw new Error('Handheld layout changed');
+                return {layout: start.layout, thermal: {before: start.thermal, after: thermal()}};
+            };
+            if (opt('profile-route', false) || opt('camera-sweep', false)) {
+                const start = await before();
+                const prefix = path.join(outDir, label + '-' + stamp);
+                await require('./profile-route')(cdp.send, cdp.on, expr => cdp.eval(expr), prefix,
+                    !!opt('camera-sweep', false), opt('shadow-source', null));
+                fs.writeFileSync(prefix + '.env.json', JSON.stringify({env, ...await after(start)}, null, 2));
+                return;
+            }
+            const workload = require('./sleep-frames');
+            const results = opt('route-layers', false)
+                ? await workload.compareLayers(expr => cdp.eval(expr), before, after)
+                : await workload.run(expr => cdp.eval(expr), runs, before, after);
+            fs.writeFileSync(path.join(outDir, label + '-' + stamp + '.json'), JSON.stringify({env, results}, null, 2));
+        } finally {
+            await cdp.send('Page.reload', {ignoreCache: true});
+            cdp.close();
+        }
+        return;
+    }
     const results = [];
     for (let run = 1; run <= runs; run++) {
         const r = await play(cdp, run, stamp);

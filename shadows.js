@@ -317,8 +317,10 @@ Game.Shadows = (function() {
         }
         const left = Math.floor(minX) - pad, top = Math.floor(minY) - pad;
         const width = Math.ceil(maxX) + pad - left, height = Math.ceil(maxY) + pad - top;
-        // Supersample 2x for smooth edges; coarser for huge (very long, faint) shadows.
-        let q = 2;
+        // Keep sharp contact edges supersampled. A penumbra wider than a
+        // screen pixel already filters out detail above display resolution.
+        let q = soft >= 1 ? 1 : 2;
+        if (soft >= 4 && points.every(p => !p[4])) q = 0.5;
         while (q > 0.25 && width * height * q * q > SHADOW_PIXEL_BUDGET * 4) q /= 2;
         const bw = Math.max(1, Math.ceil(width * q)), bh = Math.max(1, Math.ceil(height * q));
         const depth = new Float32Array(bw * bh);   // leaves: optical depth
@@ -364,8 +366,10 @@ Game.Shadows = (function() {
         }
         // Black, alpha = the light blocked (see shadowSprite), softened
         // (penumbra). Around it is transparent: no shadow.
-        const alpha = new Float32Array(bw * bh);
-        for (let o = 0; o < depth.length; o++) alpha[o] = Math.round((1 - Math.exp(-depth[o]) * (1 - wood[o])) * 255);
+        const alpha = depth;
+        for (let o = 0; o < depth.length; o++) {
+            if (depth[o] || wood[o]) alpha[o] = Math.round((1 - Math.exp(-depth[o]) * (1 - wood[o])) * 255);
+        }
         if (soft * q > 0.3) gaussianBlur(alpha, bw, bh, soft * q);
         const canvas = takeWork(bw, bh);
         const cc = canvas.getContext('2d');
@@ -395,12 +399,14 @@ Game.Shadows = (function() {
             if (part) parts.push(part);
         }
         if (parts.length === 1) return toGpu(parts[0]);
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, q = Infinity;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
         for (const part of parts) {
             left = Math.min(left, part.left); top = Math.min(top, part.top);
             right = Math.max(right, part.left + part.width); bottom = Math.max(bottom, part.top + part.height);
-            q = Math.min(q, part.canvas.width / part.width);
         }
+        // Composite at the sharpest band's resolution, within the same pixel budget.
+        let q = Math.max(...parts.map(part => part.canvas.width / part.width));
+        while (q > 0.25 && (right - left) * (bottom - top) * q * q > SHADOW_PIXEL_BUDGET * 4) q /= 2;
         const canvas = takeWork(Math.max(1, Math.ceil((right - left) * q)), Math.max(1, Math.ceil((bottom - top) * q)));
         const c = canvas.getContext('2d');
         c.imageSmoothingEnabled = true;

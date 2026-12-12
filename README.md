@@ -160,6 +160,16 @@ Open `http://localhost:8080/?bench` on the machine you want to measure and leave
 
 `node scripts/profile.js` runs the same benchmark in Chrome on this machine via the DevTools protocol and writes a report to `perf-results/`. `--cpu 4` throttles the CPU, `--gpu soft` renders on a software GPU (a rough stand-in for a weak integrated GPU), `--cpuprofile` adds JS CPU profiles per scene; see the top of the script for the rest.
 
+The camera sweep walks a seeded section through natural weather, a thunderstorm and snow with fog. It verifies coverage of every tile and records the path, frame intervals, a Chrome trace and a CPU profile. The phone runner uses the connected Android device and the game tab described in `scripts/phone-play.js`.
+
+```powershell
+node scripts/phone-play.js --camera-sweep --label pixel
+node scripts/profile.js --camera-sweep --label desktop-touch
+node scripts/profile.js --camera-sweep --desktop-layout --label desktop
+```
+
+For before-and-after flame charts, pass the two CPU profile filenames from the same layout to `python scripts/route-flamechart.py before.cpuprofile after.cpuprofile walking.svg`. Keep each profile beside its matching `.trace.json`. The chart aligns samples to the slowest walking callback in each recording.
+
 ## Weather
 
 The overworld's weather is simulated for Minneapolis–St. Paul (`climate.js`): weather systems pass every few days, driving temperature, dew point, humidity, pressure, wind, cloud, rain, snow, thunder and fog together. It is calibrated against the 1991–2020 normals:

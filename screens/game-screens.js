@@ -378,6 +378,8 @@
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
                 Screens.close(this);
+            } else if (sleep.kind === 'night') {
+                Game.WeatherSim.prepareAfterSleep(sleep);
             }
         },
 

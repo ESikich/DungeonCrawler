@@ -218,9 +218,23 @@
             const cached = this._cache.get(key);
             if (cached) return cached;
             const w = this.compute(t);
-            if (this._cache.size > 4000) this._cache.clear();
+            if (this._cache.size >= 4000) this._cache.delete(this._cache.keys().next().value);
             this._cache.set(key, w);
             return w;
+        },
+
+        // Fill the normal minute cache in wake-up order. A skipped sleep frame
+        // just leaves more weather to be calculated on demand.
+        prepareAfterSleep(sleep) {
+            const end = sleep.to + Game.Clock.MINUTES_PER_DAY;
+            let minute = sleep.nextWeatherMinute ?? sleep.to;
+            if (minute >= end) return;
+            const stop = Math.min(end, minute + 8);
+            const deadline = Date.now() + 1;
+            do {
+                this.at(minute++);
+            } while (minute < stop && Date.now() < deadline);
+            sleep.nextWeatherMinute = minute;
         },
     
         compute(t) {
