@@ -496,11 +496,24 @@ Game.DungeonGen = (function() {
     }
 
     function carveStraightCorridor(x1, y1, x2, y2) {
-        const points = bresenhamLine(x1, y1, x2, y2);
+        const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+        const sx = Math.sign(x2 - x1), sy = Math.sign(y2 - y1);
+        let error = dx - dy;
+        let x = x1, y = y1;
+        grid[y][x] = Tile.floor();
 
-        for (const point of points) {
-            if (inGrid(point.x, point.y)) {
-                grid[point.y][point.x] = Tile.floor();
+        while (x !== x2 || y !== y2) {
+            const twiceError = 2 * error;
+            // Carve each axis separately so diagonal segments have a walkable bend.
+            if (twiceError > -dy) {
+                error -= dy;
+                x += sx;
+                grid[y][x] = Tile.floor();
+            }
+            if (twiceError < dx) {
+                error += dx;
+                y += sy;
+                grid[y][x] = Tile.floor();
             }
         }
     }
@@ -733,25 +746,6 @@ Game.DungeonGen = (function() {
         return false;
     }
 
-    function bresenhamLine(x0, y0, x1, y1) {
-        const points = [];
-        const dx = Math.abs(x1 - x0);
-        const dy = Math.abs(y1 - y0);
-        const sx = x0 < x1 ? 1 : -1;
-        const sy = y0 < y1 ? 1 : -1;
-        let err = dx - dy;
-        let x = x0, y = y0;
-
-        while (true) {
-            points.push({x: x, y: y});
-            if (x === x1 && y === y1) break;
-            const e2 = 2 * err;
-            if (e2 > -dy) { err -= dy; x += sx; }
-            if (e2 < dx) { err += dx; y += sy; }
-        }
-        return points;
-    }
-
     function createFallbackRoom() {
         const fw = 8, fh = 6;
         const frx = Math.max(1, Math.floor(Game.config.SCREEN_WIDTH / 2 - fw / 2));
@@ -762,19 +756,12 @@ Game.DungeonGen = (function() {
     }
 
     function validateDungeon() {
-        // Ensure all floor tiles are reachable
+        const entrance = levelRooms[0];
+        const x = entrance.centerX(), y = entrance.centerY();
+        if (!isWalkable(x, y)) grid[y][x] = Tile.floor();
         const reachable = new Set();
-        const startRoom = levelRooms[0];
-
-        if (startRoom) {
-            floodFillReachability(startRoom.centerX(), startRoom.centerY(), reachable);
-
-            // If less than 80% of floor tiles are reachable, add connecting corridors
-            const totalFloorTiles = countFloorTiles();
-            if (reachable.size < totalFloorTiles * 0.8) {
-                addConnectingCorridors(reachable);
-            }
-        }
+        floodFillReachability(x, y, reachable);
+        addConnectingCorridors(reachable);
     }
 
     function floodFillReachability(startX, startY, reachable) {
@@ -797,20 +784,10 @@ Game.DungeonGen = (function() {
         }
     }
 
-    function countFloorTiles() {
-        let count = 0;
-        for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
-            for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
-                if (isWalkable(x, y)) count++;
-            }
-        }
-        return count;
-    }
-
     function addConnectingCorridors(reachable) {
-        // Find unreachable floor areas and connect them
-        for (let y = 1; y < Game.config.SCREEN_HEIGHT - 1; y++) {
-            for (let x = 1; x < Game.config.SCREEN_WIDTH - 1; x++) {
+        // Include room features that extend to the edge of the map.
+        for (let y = 0; y < grid.length; y++) {
+            for (let x = 0; x < grid[y].length; x++) {
                 if (isWalkable(x, y) && !reachable.has(`${x},${y}`)) {
                     // Find nearest reachable tile and connect
                     const nearest = findNearestReachableTile(x, y, reachable);
@@ -979,6 +956,7 @@ Game.DungeonGen = (function() {
         for (let i = 0; i < levelRooms.length; i++) {
             const cx = levelRooms[i].centerX();
             const cy = levelRooms[i].centerY();
+            if (!isWalkable(cx, cy)) continue;
             const d = Math.abs(px - cx) + Math.abs(py - cy);
             if (d < bestDist) {
                 bestDist = d;
@@ -989,7 +967,6 @@ Game.DungeonGen = (function() {
     }
 
     function connectPlayerToDungeon(px, py) {
-        if (!isWalkable(px, py)) grid[py][px] = Tile.floor();
         const target = nearestRoomCenterTo(px, py);
         carveLShapedCorridor(px, py, target.x, target.y);
     }

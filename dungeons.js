@@ -178,7 +178,6 @@ Game.Dungeons = (function() {
         if (keepPosition) {
             p.x = clamp(p.x, 0, gridWidth(level.grid) - 1);
             p.y = clamp(p.y, 0, gridHeight(level.grid) - 1);
-            level.grid[p.y][p.x] = Tile.floor();
             Game.DungeonGen.connectPlayerToDungeon(level, p.x, p.y);
         } else {
             p.x = level.rooms[0].centerX();

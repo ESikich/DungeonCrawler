@@ -26,6 +26,31 @@ function testGeneratedDungeon() {
     assert(Number.isInteger(result.entranceX) && Number.isInteger(result.entranceY), 'dungeon entrance should be placed');
 }
 
+function testDungeonConnectivity() {
+    const failure = run(`(() => {
+        const random = Math.random;
+        let seed = 2941;
+        try {
+            Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+            for (const floor of [-1, -5, -9, -12]) {
+                for (let i = 0; i < 16; i++) {
+                    const level = Game.DungeonGen.generateDungeon(floor);
+                    const start = level.rooms[0];
+                    for (const [x, y] of [[start.centerX(), start.centerY()], [1, 1]]) {
+                        if (x === 1 && y === 1) Game.DungeonGen.connectPlayerToDungeon(level, x, y);
+                        const reachable = Game.DungeonGen.reachableTilesFrom(level, x, y);
+                        const total = level.grid.flat().filter(tile => tile.walkable).length;
+                        if (reachable.length !== total) return {floor, i, x, y, reached: reachable.length, total};
+                    }
+                }
+            }
+        } finally {
+            Math.random = random;
+        }
+    })()`);
+    assert(!failure, 'every dungeon tile should be reachable by cardinal steps: ' + JSON.stringify(failure));
+}
+
 function testOverworldSeedChangesBetweenGames() {
     const result = run(`
         (() => {
@@ -1339,6 +1364,7 @@ function testStarterCottage() {
 }
 
 module.exports = {
+    testDungeonConnectivity,
     testDungeonPacks,
     testDragonAtFarthestPoint,
     testStarterCottage,

@@ -17,6 +17,7 @@ const {
     testItemsDontReachIntoOwners,
     testIndexScriptOrderMatchesManifest,
     testGeneratedDungeon,
+    testDungeonConnectivity,
     testOverworldSeedChangesBetweenGames,
     testStarterCottage,
     testStartIsNeverStranded,
@@ -141,6 +142,7 @@ testAreaModulesDontCallUp();
 testItemsDontReachIntoOwners();
 initializeSession();
 testGeneratedDungeon();
+testDungeonConnectivity();
 testOverworldSeedChangesBetweenGames();
 testStarterCottage();
 testStartIsNeverStranded();
