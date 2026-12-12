@@ -1074,14 +1074,14 @@ function testOverworldWaterAndBridgeShapes() {
 function testHandheldCamera() {
     const result = run(`
         (function() {
-            const C = Game.Camera, L = Game.Layout, before = L.mode();
+            const C = Game.Camera, before = Game.handheld;
             const T = Game.config.TILE_SIZE, W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             const saved = {x: p.x, y: p.y};
             const at = (x, y) => { p.x = x; p.y = y; Game.Walk.reset(); return C.view(); };
-            L.set('keyboard');
+            Game.handheld = () => false;
             const keyboard = C.view();
-            L.set('touch');
+            Game.handheld = () => true;
             const middle = at(12, 8), corner = at(0, 0), far = at(W - 1, H - 1);
             // A grid smaller than the view is shown whole, in the middle.
             const grid = Game.world.grid;
@@ -1089,7 +1089,7 @@ function testHandheldCamera() {
             const small = at(1, 1);
             Game.world.grid = grid;
             p.x = saved.x; p.y = saved.y; Game.Walk.reset();
-            L.set(before);
+            Game.handheld = before;
             const origin = (g) => Game.Util.gridOrigin(g);
             return {keyboard, middle, corner, far, small, cols: C.COLS, rows: C.ROWS, W: W * T, H: H * T,
                 smallOrigin: origin({length: 6, 0: {length: 6}})};

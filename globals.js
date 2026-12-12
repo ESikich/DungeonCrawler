@@ -223,19 +223,13 @@ Game.Display = (function() {
 })();
 
 // Which controls the game is laid out for: the handheld (a thumbstick and
-// buttons on screen, for touch) or the keyboard. Layout mode 'auto' goes by
-// the device (see classify); 'keyboard' or 'touch' keeps to one. Kept
-// between visits (in localStorage), set from the settings.
+// buttons on screen, for touch) or the keyboard. It goes by the device
+// (see classify) and the last input used (see autoHandheld); there's no
+// setting for it.
 // Available while item notices and dialogue are being loaded, before the touch controls bind.
 Game.Layout = (() => {
-    const MODES = ['auto', 'keyboard', 'touch'];
-    const KEY = 'dungeonDurgon.layout';
-    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
-    let mode = 'auto';
-    try {
-        const saved = storage && storage.getItem(KEY);
-        if (MODES.includes(saved)) mode = saved;
-    } catch (e) { /* none saved, or unreadable: auto */ }
+    // (A layout chosen in the settings was once kept here; forget it.)
+    try { localStorage.removeItem('dungeonDurgon.layout'); } catch (e) { /* no storage */ }
 
     /**
      * What the device is, from what the browser says of its pointers:
@@ -258,7 +252,7 @@ Game.Layout = (() => {
      * `used` ('keys', 'touch' or null): on a phone or tablet, yes, until a
      * real keyboard (or a mouse) is used, and again once it's touched. A
      * computer stays on the keyboard, touchscreen or not: tapping its
-     * screen doesn't turn it into a handheld (choose Touch for that).
+     * screen doesn't turn it into a handheld.
      */
     const autoHandheld = (device, used) => device === 'mobile' && used !== 'keys';
 
@@ -275,13 +269,8 @@ Game.Layout = (() => {
         for (const name in queries) p[name] = queries[name].matches;
         return classify(p);
     }
-    // The modes this device offers: a phone or tablet has no Keyboard (Auto
-    // already follows a real keyboard there), and one saved before is taken
-    // as Auto, so it can't be stuck without the handheld.
-    const modes = () => device() === 'mobile' ? MODES.filter(m => m !== 'keyboard') : MODES;
-    const current = () => modes().includes(mode) ? mode : 'auto';
     let used = null;   // the last input used: 'touch', or 'keys' (a keyboard or mouse)
-    const handheld = () => current() !== 'auto' ? current() === 'touch' : autoHandheld(device(), used);
+    const handheld = () => autoHandheld(device(), used);
     const sync = () => { if (browser) document.documentElement.classList.toggle('touch-layout', handheld()); };
     const use = kind => {
         if (used === kind) return;
@@ -301,18 +290,7 @@ Game.Layout = (() => {
         sync();
     }
 
-    return {
-        MODES, modes, handheld, device, classify, autoHandheld,
-        mode: current,
-
-        /** Lay the controls out for 'auto', 'keyboard' or 'touch' (one of modes()), and keep it. */
-        set(next) {
-            if (!modes().includes(next)) return;
-            mode = next;
-            if (storage) storage.setItem(KEY, mode);
-            sync();
-        }
-    };
+    return {handheld, device, classify, autoHandheld};
 })();
 Game.handheld = Game.Layout.handheld;
 Game.controlHint = (keyboard, touch) => Game.handheld() ? touch : keyboard;

@@ -2,9 +2,7 @@
  *  Settings: sections, each a list of rows, all kept between visits.
  *    SOUND       a volume each for music, ambient sounds (rain) and sound
  *                effects (see Game.Sound)
- *    CONTROLS    the layout: auto, keyboard or touch (see Game.Layout;
- *                a phone or tablet has no keyboard), and under it what
- *                auto takes this device to be
+ *  (The controls aren't a setting: they follow the device, see Game.Layout.)
  *
  *  In a game they're a page of the menu (see screens/menu-screen.js); from
  *  the start screen, O (Select on the handheld) opens them on a panel of
@@ -18,37 +16,22 @@ Game.Settings = (function() {
     const Sound = Game.Sound;
     const STEP = 0.1;
 
-    // A row: its label, and either a volume (a share 0-1) or a choice among options.
+    // A row: its label, and a volume (a share 0-1).
     const volume = (label, channel) => ({
         label,
         get: () => Sound.settings[channel],
         set: value => Sound.set(channel, value)
     });
-    // (options may be a function, for options that depend on the device.)
-    const choice = (label, options, get, set, note) => ({
-        label, get, set, note,
-        get options() { return typeof options === 'function' ? options() : options; }
-    });
-    const LAYOUT_LABELS = {auto: 'Auto', keyboard: 'Keyboard', touch: 'Touch'};
-    const DEVICE_NOTES = {
-        mobile: 'A phone or tablet: Auto uses touch (until a key is pressed).',
-        touchscreen: 'A computer with a touchscreen: Auto uses the keyboard.',
-        desktop: 'A computer: Auto uses the keyboard.'
-    };
     const SECTIONS = [
         {title: 'SOUND', rows: [
             volume('Music', 'music'),
             volume('Ambient', 'ambient'),
             volume('Sound effects', 'sfx')
-        ]},
-        {title: 'CONTROLS', rows: [
-            choice('Layout', () => Game.Layout.modes().map(m => [m, LAYOUT_LABELS[m]]),
-                () => Game.Layout.mode(), mode => Game.Layout.set(mode), () => DEVICE_NOTES[Game.Layout.device()])
         ]}
     ];
     const ROWS = SECTIONS.flatMap(s => s.rows);
 
-    const ROW_H = 40, SECTION_GAP = 52, NOTE_H = 24;
+    const ROW_H = 40, SECTION_GAP = 52;
     const TRACK_W = 200, SEGMENTS = 10, VALUE_W = 64;
 
     return {
@@ -59,21 +42,15 @@ Game.Settings = (function() {
             return (row + dir + ROWS.length) % ROWS.length;
         },
 
-        /** Turn row `row` up (1) or down (-1): a volume a step, a choice to the next option. */
+        /** Turn row `row` up (1) or down (-1) a step. */
         change(row, dir) {
             const r = ROWS[row];
-            if (r.options) {
-                const i = r.options.findIndex(([value]) => value === r.get());
-                const next = Math.max(0, Math.min(r.options.length - 1, i + dir));
-                if (next !== i) r.set(r.options[next][0]);
-                return;
-            }
             r.set(Math.max(0, Math.min(1, Math.round((r.get() + dir * STEP) / STEP) * STEP)));
         },
 
         /** How tall draw() draws the rows. */
         height() {
-            return SECTIONS.length * SECTION_GAP + ROWS.length * ROW_H + ROWS.filter(r => r.note).length * NOTE_H;
+            return SECTIONS.length * SECTION_GAP + ROWS.length * ROW_H;
         },
 
         /** The sections, from (x, y) across `w`, with row `picked` picked. Leaves textBaseline 'middle'. */
@@ -95,20 +72,13 @@ Game.Settings = (function() {
                 for (const row of section.rows) {
                     drawRow(ctx, row, x, rowY, w, index === picked);
                     rowY += ROW_H;
-                    if (row.note) {
-                        ctx.textAlign = 'left';
-                        ctx.font = Game.font(15);
-                        ctx.fillStyle = '#889';
-                        ctx.fillText(row.note(), x + 24, rowY - 8, w - 24);
-                        rowY += NOTE_H;
-                    }
                     index++;
                 }
             }
         }
     };
 
-    // A row: its label, then a volume's bar of ten segments and percentage, or a choice's options.
+    // A row: its label, then its volume's bar of ten segments and percentage.
     function drawRow(ctx, row, x, y, w, picked) {
         if (picked) {
             ctx.fillStyle = 'rgba(136,136,255,0.14)';
@@ -119,28 +89,6 @@ Game.Settings = (function() {
         ctx.fillStyle = picked ? '#ffe066' : '#e8e8f0';
         ctx.fillText((picked ? '> ' : '  ') + row.label, x, y);
         const controlX = x + w - VALUE_W - TRACK_W;
-        if (row.options) {
-            // Each option, the one chosen boxed; drawn right to left, ending at the row's end.
-            ctx.font = Game.font(16);
-            ctx.textAlign = 'right';
-            let right = x + w;
-            for (let i = row.options.length - 1; i >= 0; i--) {
-                const [value, label] = row.options[i];
-                const chosen = value === row.get();
-                const tw = ctx.measureText(label).width;
-                if (chosen) {
-                    ctx.fillStyle = picked ? 'rgba(255,224,102,0.18)' : 'rgba(143,168,255,0.16)';
-                    ctx.fillRect(right - tw - 6, y - 12, tw + 12, 24);
-                    ctx.strokeStyle = picked ? '#ffe066' : '#8fa8ff';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(right - tw - 5.5, y - 11.5, tw + 11, 23);
-                }
-                ctx.fillStyle = chosen ? (picked ? '#ffe066' : '#e8e8f0') : '#778';
-                ctx.fillText(label, right, y);
-                right -= tw + 26;
-            }
-            return;
-        }
         const value = row.get();
         const filled = Math.round(value * SEGMENTS);
         const segW = TRACK_W / SEGMENTS;

@@ -31,15 +31,8 @@ function testSoundSettings() {
         for (let i = 0; i < 15; i++) key('ArrowRight');
         const full = S.settings.ambient;
         const stillSettings = menu.page() === 'settings';
-        // Down to the layout: right and left step through its options, stopping at the ends.
-        const L = Game.Layout, layoutBefore = L.mode();
-        L.set('auto');
-        key('ArrowDown'); key('ArrowDown');
-        const layouts = [];
-        for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) { key(k); layouts.push(L.mode() + ':' + Game.handheld()); }
-        L.set('nonsense');
-        const ignoresNonsense = L.mode() === 'keyboard';
-        // What auto takes devices to be, from what browsers report of their pointers.
+        // What the layout takes devices to be, from what browsers report of their pointers.
+        const L = Game.Layout;
         const C = p => L.classify(Object.assign({coarse: false, noHover: false, anyFine: false, anyCoarse: false, touchPoints: 0}, p));
         const devices = {
             phone: C({coarse: true, noHover: true, anyCoarse: true, touchPoints: 5}),
@@ -53,8 +46,7 @@ function testSoundSettings() {
         const A = L.autoHandheld;
         const auto = {phone: A('mobile', null), phoneTouched: A('mobile', 'touch'), phoneKeyboard: A('mobile', 'keys'),
             touchLaptop: A('touchscreen', null), touchLaptopTapped: A('touchscreen', 'touch'), desktop: A('desktop', null)};
-        const note = Game.Settings.ROWS.find(r => r.note).note();
-        L.set(layoutBefore);
+        const noLayoutRow = Game.Settings.ROWS.every(r => !/layout/i.test(r.label));
         key('Escape');
         const closed = Screens.list().join('>');
         // From the start screen, O opens them on a panel of their own; Esc goes back.
@@ -65,15 +57,14 @@ function testSoundSettings() {
         const backToStart = Screens.list().join('>');
         Screens.reset('game');
         S.reset();
-        return {defaults, clampedHigh, clampedLow, ignored, page, ambient, full, stillSettings, layouts, ignoresNonsense, closed, fromStart, backToStart, devices, auto, note};
+        return {defaults, clampedHigh, clampedLow, ignored, page, ambient, full, stillSettings, closed, fromStart, backToStart, devices, auto, noLayoutRow};
     })()`);
     assert(result.clampedHigh === 1 && result.clampedLow === 0, 'volumes should stay within 0-1: ' + JSON.stringify(result));
     assert(result.ignored, 'only music, ambient and sfx are channels');
     assert(result.page === 'settings', 'the menu should have a settings page, got ' + result.page);
     assert(Math.abs(result.ambient - (result.defaults.ambient - 0.2)) < 1e-9, 'left should turn the picked volume down a tenth: ' + JSON.stringify(result));
     assert(result.full === 1 && result.stillSettings, 'right should turn it up, to no more than full, without turning the page');
-    assert(result.layouts.join(',') === 'keyboard:false,touch:true,touch:true,keyboard:false' && result.ignoresNonsense,
-        'the layout should step auto, keyboard, touch, and say whether the controls are the handheld: ' + JSON.stringify(result.layouts));
+    assert(result.noLayoutRow, 'the controls follow the device: there should be no layout setting');
     const d = result.devices;
     assert(d.phone === 'mobile' && d.hoverlessNoMouse === 'mobile' && d.twoInOneKeyboardOff === 'mobile',
         'phones and tablets should be taken for mobile: ' + JSON.stringify(d));
@@ -82,7 +73,6 @@ function testSoundSettings() {
     const a = result.auto;
     assert(a.phone && a.phoneTouched && !a.phoneKeyboard, 'auto on a phone: touch, until a real keyboard is used: ' + JSON.stringify(a));
     assert(!a.touchLaptop && !a.touchLaptopTapped && !a.desktop, 'auto on a computer: the keyboard, even after its touchscreen is tapped: ' + JSON.stringify(a));
-    assert(/computer: Auto uses the keyboard/.test(result.note), 'the layout setting should say what the device was taken for: ' + result.note);
     assert(result.closed === 'game', 'Esc should close the menu, got ' + result.closed);
     assert(result.fromStart === 'start>settings' && result.backToStart === 'start', 'from the start screen O should open the settings and Esc go back: ' + JSON.stringify(result));
 }
