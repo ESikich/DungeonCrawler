@@ -7,7 +7,7 @@
  *  blizzard is fine and a night out in one isn't. The target comes from
  *  how warm it feels where the player is (feelsLike):
  *
- *    the air temperature, outdoors (underground it's a steady 52°F)
+ *    the air temperature, outdoors (cave air follows a small share of the surface temperature swing)
  *    - wind chill when it's cold (less in a forest, or behind a tree or rock
  *      on the side the wind blows from)
  *    + heat index when it's hot and muggy
@@ -42,7 +42,7 @@ Game.BodyHeat = (function() {
     // --- Tunables ---
 
     const TAU_MINUTES = 60;            // body heat gets ~63% of the way to its target in this long
-    const UNDERGROUND_F = 52;          // caves and dungeons, all year
+    const UNDERGROUND_F = 24;          // cave air before surface weather
 
     // Feeling this warm (°F) is comfortable; past either edge the target
     // moves `perDegree` for each degree further out.
@@ -247,6 +247,9 @@ Game.BodyHeat = (function() {
             const room = Game.Cottage.climate(t);
             parts.air = room.temp;
             if (room.lit) parts.fire = Game.Cottage.hearthWarmth(pos);
+        } else {
+            const surface = Game.Weather.conditions(Math.round(t)).temp;
+            parts.air += clamp((surface - 50) * 0.08, -3, 1);
         }
         parts.wetChill = -(s.wet / 100) * (WET_CHILL.base + WET_CHILL.perMph * Math.min(parts.wind, WET_CHILL.maxMph));
         parts.feels = parts.air + parts.chill + parts.heat + parts.sun + parts.fire + parts.activity + parts.wetChill;

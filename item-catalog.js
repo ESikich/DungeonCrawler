@@ -12,7 +12,17 @@
 
     const ItemHelpers = Game.Items.helpers;
 
+    function clothing(slot, name, sprite, glyph, desc) {
+        return {kind: 'gear', slot, name, sprite, glyph, desc, color: 'silver', rarity: 'common',
+            reusable: true, spawns: false, effect: 'clothing'};
+    }
+
     const catalog = {
+        travelHood: clothing('head', 'Faded Hood', 'travelHood', 'H', 'A soft purple hood, faded along the folds.'),
+        travelCape: clothing('body', 'Travel Cape', 'travelCape', 'C', 'An ochre cape tied at the throat over a plain shirt.'),
+        handWraps: clothing('hands', 'Cloth Wraps', 'handWraps', 'W', 'Short strips of cloth that leave your fingers free.'),
+        trousers: clothing('legs', 'Worn Trousers', 'trousers', 'T', 'Plain brown trousers tucked into your boots.'),
+        travelBoots: clothing('feet', 'Scuffed Boots', 'travelBoots', 'B', 'Soft leather boots with well-worn soles.'),
         // === POTIONS ===
         'potion': ItemHelpers.healingPotion('Healing Potion', 25, 'purple', 'common'),
         'minorHeal': ItemHelpers.healingPotion('Minor Healing Potion', 15, 'pink', 'common'),

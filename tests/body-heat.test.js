@@ -61,10 +61,12 @@ function testBodyHeat() {
             clear();
             set({temp: 70, wind: 5, cover: 1});
             out.overcast = B.breakdown().sun;
-            // Underground: the cave's own air, whatever the weather.
+            // Underground: the cave buffers the surface temperature swing.
             set({temp: -20, wind: 30});
             Game.state.area = 'dungeon';
-            out.underground = B.feelsLike();
+            out.winterCave = B.feelsLike();
+            set({temp: 90, wind: 30});
+            out.summerCave = B.feelsLike();
             Game.state.area = 'outdoors';
             // A fire: warmer the closer.
             set({temp: 20, wind: 0, cover: 1});
@@ -91,11 +93,12 @@ function testBodyHeat() {
             out.afterFour = B.level();
             out.saidChilly = texts().includes(B.COLD[1].message);
             out.coldTag = B.tag();
-            // Into the dungeon: warms back up.
+            // A dry walker gradually gets chilly underground.
+            reset();
             Game.state.area = 'dungeon';
             Game.world.messages = [];
-            spend(240);
-            out.undergroundLevel = B.level();
+            spend(240, 'walk');
+            out.undergroundStage = B.stage().key;
             Game.state.area = 'outdoors';
 
             // --- What the stages do ---
@@ -192,7 +195,7 @@ function testBodyHeat() {
     assert(near(result.leeWind, 7.5) && near(result.windwardWind, 15), `a tree on the side the wind comes from should block half of it: ${show}`);
     assert(result.sun > 8 && result.sun < 12 && near(result.shade, result.sun * 0.6) && near(result.overcast, result.sun * 0.25),
         `the midday sun should add 8-12°, less in shade or under cloud: ${show}`);
-    assert(result.underground === 52, `underground should feel 52°F, whatever the weather: ${show}`);
+    assert(result.winterCave === 21 && result.summerCave === 25, `caves should temper surface weather: ${show}`);
     assert(JSON.stringify(result.fireAt) === '[12,25,35,0]', `a fire should warm 12/25/35° at 3/2/1 steps, nothing far off: ${show}`);
     assert(near(result.wetCalm, -15) && near(result.wetWindy, -20), `being soaked should feel 15° colder, 20° in a 10 mph wind: ${show}`);
 
@@ -201,7 +204,7 @@ function testBodyHeat() {
     assert(result.afterHour < -28 && result.afterHour > -33 && result.afterFour < -45 && result.afterFour > -48,
         `at 20°F, body heat should get most of the way to -48 in an hour, nearly all in four: ${show}`);
     assert(result.saidChilly && result.coldTag === 'CHILLY', `getting chilly should say so: ${show}`);
-    assert(Math.abs(result.undergroundLevel) < 2, `four hours underground should warm you back up: ${show}`);
+    assert(result.undergroundStage === 'chilly', `four hours walking underground should feel chilly: ${show}`);
 
     assert(JSON.stringify(result.strength) === JSON.stringify([14, 14, 12, 11, 14, 12, 11]),
         `freezing and overheated should cost 2 STR, hypothermic and heatstroke 3: ${show}`);
@@ -240,6 +243,12 @@ function testWaders() {
             const inv = Game.ECS.getComponent(eid, 'inventory');
             const grid = Game.world.grid;
             Game.Items.showNotice = () => {};
+
+            out.starterSet = ['head', 'body', 'hands', 'legs', 'feet'].every(slot => {
+                const it = Game.Items.wornIn(inv, slot);
+                return it && it.rarity === 'common' && it.effect === 'clothing';
+            }) && Game.Items.packItems(inv).length === 0;
+            const trousers = Game.Items.wornIn(inv, 'legs');
 
             // --- Buying them: 30 gold, and only one pair ---
             Game.state.playerGold = 10;
@@ -296,9 +305,14 @@ function testWaders() {
             // With the pack full they can't come off.
             const filler = [];
             while (!Game.Items.packFull(inv)) { const it = {name: 'Rock', desc: 'Filler.'}; filler.push(it); inv.items.push(it); }
-            out.fullPackFits = inv.items.length === inv.capacity + 1;
+            out.fullPackFits = Game.Items.packItems(inv).length === inv.capacity && inv.items.filter(it => it.worn).length === 5;
             menu.use();
             out.fullStaysOn = waders.worn && !!menu.notice && /full/.test(menu.notice.text);
+            menu.selectIndex(inv.items.indexOf(trousers));
+            menu.use();
+            out.swapped = Game.Items.wornIn(inv, 'legs') === trousers && !Wd.worn() && Game.Items.packFull(inv);
+            menu.selectIndex(inv.items.indexOf(waders));
+            menu.use();
             inv.items = inv.items.filter(it => !filler.includes(it));
             // The cursor: right from the legs goes to the pack, left from the pack's first column to the gear.
             menu.move(1, 0);
@@ -321,6 +335,7 @@ function testWaders() {
     const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
     const show = JSON.stringify(result);
 
+    assert(result.starterSet && result.swapped, `starter clothes should fill the gear slots and swap with packed waders: ${show}`);
     assert(result.tooPoor === false && result.bought.ok && result.goldLeft === 10 && result.inPack && result.soldOut,
         `Old Nils should sell one pair of waders for 30 gold: ${show}`);
     assert(near(result.offTiring, 1) && near(result.offStep, 1) && result.offGlide === result.stepMs,

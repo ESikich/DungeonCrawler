@@ -58,7 +58,8 @@ Game.Renderer = (function() {
     const LURE_ART = ['worm', 'leech', 'minnow', 'jig', 'spinner', 'spoon', 'crankbait', 'topwater'];
     // Items drawn from one grey sprite, tinted with the item's own colour
     // (an item's `tint`): potions, elixirs, scrolls and relics.
-    const ITEM_ART = ['tackleBox', 'tipUp', 'tinderbox', 'waders', 'sandwich', 'thermosOfCoffee', 'trailRation', 'cookedFishFillet',
+    const ITEM_ART = ['travelHood', 'travelCape', 'handWraps', 'trousers', 'travelBoots',
+        'tackleBox', 'tipUp', 'tinderbox', 'waders', 'sandwich', 'thermosOfCoffee', 'trailRation', 'cookedFishFillet',
         'potionBottle', 'elixirFlask', 'scroll', 'relic', 'bomb', 'goldCoin'];
 
     // Tinted copies of grey sprites, made once each: by name and colour.

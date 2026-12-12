@@ -54,6 +54,13 @@ Game.Items = (function() {
 
     // Item Effect Handlers - Add new effects here
     const ItemEffects = {
+        clothing(item) {
+            if (!toggleWorn(item)) return false;
+            addMessage((item.worn ? 'You put on your ' : 'You take off your ') + item.name.toLowerCase() + '.');
+            Game.BodyHeat.update('rest');
+            return true;
+        },
+
         // Healing effects
         heal(item, playerEid) {
             const hp = Game.ECS.getComponent(playerEid, 'health');
@@ -660,6 +667,19 @@ Game.Items = (function() {
         return inv ? inv.items.find(it => it.worn && it.slot === slot) || null : null;
     }
 
+    // Equipping from the pack frees the space needed for the old garment.
+    function toggleWorn(item) {
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        if (item.worn && packFull(inv)) {
+            addMessage('Your pack is too full to take your ' + item.name.toLowerCase() + ' off.');
+            return false;
+        }
+        const previous = wornIn(inv, item.slot);
+        if (previous && previous !== item) previous.worn = false;
+        item.worn = !item.worn;
+        return true;
+    }
+
     /**
      * Get item data definition for a given item type
      */
@@ -910,6 +930,7 @@ Game.Items = (function() {
         takesSlot,
         packFull,
         wornIn,
+        toggleWorn,
         countOf,
         stackLimit,
         roomFor,

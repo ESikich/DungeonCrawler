@@ -36,17 +36,12 @@ Game.Waders = (function() {
 
     /** Pull `item` (a pair of waders) on, or take it off. Returns whether it did. */
     function toggle(item) {
-        if (item.worn && Game.Items.packFull(Game.ECS.getComponent(Game.world.playerEid, 'inventory'))) {
-            addMessage('Your pack is too full to take your waders off.');
-            return false;
-        }
-        if (item.worn) {
-            item.worn = false;
+        if (!Game.Items.toggleWorn(item)) return false;
+        if (!item.worn) {
             addMessage(standingInWater()
                 ? 'You peel off your waders, right there in the water. Cold water rushes in!'
                 : 'You peel off your waders. Your legs feel light again.');
         } else {
-            item.worn = true;
             addMessage('You pull on your waders. Now you can walk in the shallows and stay dry, but they\'re heavy going.');
         }
         Game.BodyHeat.update('rest');   // took them off in the water: soaked now
