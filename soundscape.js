@@ -63,8 +63,9 @@
  *  Footsteps: one each time the hero steps onto the next tile, a little
  *  different each time (pitch and loudness), so a walk doesn't tick like a
  *  clock. Which sound depends on what's underfoot (stepSurface: cave,
- *  sand, water, grass; snow once the ground holds snow), by STEP_SOUNDS;
- *  for now every surface has the one footstep. Seen from the hero's
+ *  sand, water, ice, grass; snow once the ground holds snow), by STEP_SOUNDS:
+ *  a splash in the water (one of five takes, never the same twice
+ *  running), the one footstep everywhere else. Seen from the hero's
  *  position changing by one tile (as Game.Walk sees a step to animate),
  *  not from the rules; a jump (stairs, a new screen) isn't a step.
  *
@@ -217,8 +218,12 @@ Game.Soundscape = (function() {
     let wavesHeard = null;       // the last look: {grid, x, y, at, result}
 
     const FOOTSTEP = 'assets/sound/steps/footstep.ogg';
-    // What a step on each surface sounds like (anything not listed: default).
-    const STEP_SOUNDS = {default: FOOTSTEP};
+    // What a step on each surface sounds like (anything not listed: default):
+    // its takes, one played each step.
+    const STEP_SOUNDS = {
+        default: [FOOTSTEP],
+        water: [1, 2, 3, 4, 5].map(n => `assets/sound/steps/water${n}.ogg`)
+    };
     const STEP_GAIN = 0.25;      // a step's loudness (0.25: 12 dB under the file's own level)...
     const STEP_GAIN_VARY = 0.2;  // ...give or take this share of it
     const STEP_PITCH_VARY = 0.07; // a step's speed (and pitch), 1 give or take this
@@ -263,7 +268,7 @@ Game.Soundscape = (function() {
     function playTake(takes, gain, pitchVary, delay = 0) {
         const last = lastTake.has(takes) ? lastTake.get(takes) : -1;
         let i = Math.floor(Math.random() * (takes.length - 1));
-        if (i >= last && last >= 0) i++;
+        if (takes.length > 1 && i >= last && last >= 0) i++;
         lastTake.set(takes, i);
         const sound = Game.Sound.play(takes[i], 'sfx', gain, {rate: 1 + pitchVary * (Math.random() * 2 - 1), delay});
         return {url: takes[i], sound};
@@ -386,7 +391,7 @@ Game.Soundscape = (function() {
             const row = Game.world.grid && Game.world.grid[y];
             const tile = row && row[x];
             if (tile && tile.kind === 'sand') return 'sand';
-            if (Tile.isWater(tile)) return 'water';
+            if (Tile.isWater(tile)) return Tile.isIce(tile) ? 'ice' : 'water';
             return 'grass';
         },
 
@@ -494,7 +499,7 @@ Game.Soundscape = (function() {
             return take;
         },
 
-        /** The sound of a step on `surface`. */
+        /** The sounds of a step on `surface`: its takes (urls), one played each step. */
         stepSound(surface) {
             return STEP_SOUNDS[surface] || STEP_SOUNDS.default;
         },
@@ -598,7 +603,7 @@ Game.Soundscape = (function() {
 
         update() {
             if (Game.world && Game.world.playerEid) {
-                Game.Sound.preload(FOOTSTEP);
+                for (const kind in STEP_SOUNDS) for (const url of STEP_SOUNDS[kind]) Game.Sound.preload(url);
                 for (const url of DOORS) Game.Sound.preload(url);
                 for (const url of STAIRS) Game.Sound.preload(url);
                 Game.Sound.preload(BATTLE_START);
@@ -608,8 +613,7 @@ Game.Soundscape = (function() {
             }
             const surface = this.stepTaken();
             if (surface) {
-                const vary = () => Math.random() * 2 - 1;
-                Game.Sound.play(this.stepSound(surface), 'sfx', STEP_GAIN * (1 + STEP_GAIN_VARY * vary()), {rate: 1 + STEP_PITCH_VARY * vary()});
+                playTake(this.stepSound(surface), STEP_GAIN * (1 + STEP_GAIN_VARY * (Math.random() * 2 - 1)), STEP_PITCH_VARY);
             }
             const rain = this.rain(), storm = this.storm();
             if (rain > 0) for (const loop of RAIN) Game.Sound.loop(loop.name, loop.url, 'ambient');

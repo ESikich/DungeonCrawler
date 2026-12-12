@@ -143,6 +143,9 @@ const ONE_SHOTS = [
 const SPLITS = [
     // Eight doors opening and closing, about half a second to a second each.
     {source: 'door.flac', out: n => `doors/door${n}.ogg`, count: 8, gap: 0.3},
+    // Five steps through shallow water, a splash and its drips each, a tenth
+    // of a second of silence between (Game.Soundscape.STEP_SOUNDS.water).
+    {source: 'footstepsWater.flac', out: n => `steps/water${n}.ogg`, count: 5, gap: 0.05},
     // A minute of a fish splashing at the surface, never quite quiet (the water
     // laps between). Its short single splashes are the hook set...
     {source: 'catchFish.flac', out: n => `fishing/hook${n}.ogg`, takes: [

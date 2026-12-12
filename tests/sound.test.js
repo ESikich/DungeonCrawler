@@ -248,6 +248,10 @@ function testFootsteps() {
         const sand = SS.stepSurface(pos.x, pos.y);
         row[pos.x] = Game.Tile.water();
         const water = SS.stepSurface(pos.x, pos.y);
+        const iceBefore = Game.Ice.onTile;
+        Game.Ice.onTile = () => 1;
+        const ice = SS.stepSurface(pos.x, pos.y);
+        Game.Ice.onTile = iceBefore;
         row[pos.x] = Game.Tile.grass();
         const grass = SS.stepSurface(pos.x, pos.y);
         row[pos.x] = saved;
@@ -256,16 +260,17 @@ function testFootsteps() {
         const cave = SS.stepSurface(p2.x, p2.y);
         Game.Dungeons.exit();
         SS.stepTaken();
-        const sounds = ['grass', 'sand', 'water', 'cave', 'snow'].map(s => SS.stepSound(s));
-        return {still, step, jump, sand, water, grass, cave, sounds};
+        const sounds = ['grass', 'sand', 'water', 'ice', 'cave', 'snow'].map(s => SS.stepSound(s));
+        return {still, step, jump, sand, water, ice, grass, cave, sounds, wade: SS.stepSound('water'), walk: SS.stepSound('grass')};
     })()`);
     assert(result.still === null, 'standing still is no step');
     assert(result.step !== null, 'a move of one tile should be a step');
     assert(result.jump === null, 'a jump (stairs, a new screen) should not be a step');
-    assert(result.sand === 'sand' && result.water === 'water' && result.grass === 'grass' && result.cave === 'cave',
+    assert(result.sand === 'sand' && result.water === 'water' && result.ice === 'ice' && result.grass === 'grass' && result.cave === 'cave',
         'the surface underfoot: ' + JSON.stringify(result));
-    assert(result.sounds.every(url => typeof url === 'string' && url.length > 0), 'every surface should have a step sound');
-    const missing = result.sounds.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    assert(result.sounds.every(urls => Array.isArray(urls) && urls.length > 0 && urls.every(url => typeof url === 'string' && url.length > 0)), 'every surface should have a step sound');
+    assert(result.wade.length === 5 && !result.wade.some(url => result.walk.includes(url)), 'a step in the water should splash, not tread: ' + JSON.stringify(result.wade));
+    const missing = result.sounds.flat().filter(url => !fs.existsSync(path.join(rootDir, url)));
     assert(missing.length === 0, 'missing step sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 
