@@ -418,6 +418,13 @@ function testBedroll() {
             grid[p.y + ring[1][1]][p.x + ring[1][0]] = Game.Tile.water();
             const camp = Game.Camp.campSiteAt(p.x, p.y);
             const noSleepYet = !Game.state.sleep;
+            const ground = grid[p.y][p.x];
+            const waterBlocked = [Game.Tile.shallowWater(), Game.Tile.shallowOcean()].every(tile => {
+                grid[p.y][p.x] = tile;
+                return Game.Camp.campHint(Game.world.playerEid) === null
+                    && !Game.Items.useInventoryItem(index) && !Game.state.sleep;
+            });
+            grid[p.y][p.x] = ground;
             // A rock does as well as a tree for a night camp.
             grid[p.y + ring[0][1]][p.x + ring[0][0]] = Game.Tile.rock();
             const rockCamp = Game.Items.useInventoryItem(index) && Game.state.sleep && Game.state.sleep.kind === 'night';
@@ -500,7 +507,7 @@ function testBedroll() {
             const leftBehind = bedrolls().length;
 
             return {startCount: start.length, near, onWalkable, awayCount, backCount, index, notice,
-                noCampUse, treeOnlyUse, camp, noSleepYet, storm, rockCamp, invFail,
+                noCampUse, treeOnlyUse, camp, noSleepYet, waterBlocked, storm, rockCamp, invFail,
                 hint, sunsetWarnings, dungeonUse, dungeonMsg, heal,
                 dayUse, dayTime, nightUse, after, dayBefore, kept, leftBehind};
         })();
@@ -519,6 +526,7 @@ function testBedroll() {
     assert(result.storm.endedAtNight && !result.storm.sleeping, 'storm shelter should end by nightfall if the storm does not clear');
     assert(!result.storm.rockOnly, 'storm shelter should need a tree, not a rock');
     assert(result.rockCamp, 'at night, water and a rock should make a camp site');
+    assert(result.waterBlocked, 'standing in lake or ocean water should block camping and hide the camp hint');
     assert(!result.dayUse && result.dayTime === 12 * 60, 'the bedroll should not work during the day');
     assert(result.invFail.mode === 'menu' && result.invFail.notice && /daytime/.test(result.invFail.notice.text),
         'a failed use should keep the inventory open and show why in it');

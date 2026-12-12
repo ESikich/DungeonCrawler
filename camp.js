@@ -34,6 +34,11 @@ Game.Camp = (function() {
         return Game.Cottage.besideBed(playerEid) && sleepIndoors(playerEid,true);
     }
 
+    function inOpenWater(pos) {
+        const tile = pos && Game.world.grid[pos.y][pos.x];
+        return Tile.isWater(tile) && !Tile.isIce(tile);
+    }
+
     function useBedroll(playerEid) {
         if (Game.Areas.where() === 'cottage') return sleepIndoors(playerEid,false);
         if (!Game.Areas.outdoors()) {
@@ -41,6 +46,10 @@ Game.Camp = (function() {
             return false;
         }
         const pos = Game.ECS.getComponent(playerEid, 'position');
+        if (inOpenWater(pos)) {
+            addMessage('Head to shore to roll out your bedroll.');
+            return false;
+        }
         const spot = pos ? campSiteAt(pos.x, pos.y) : {tree: false, rock: false, water: false};
         const night = Game.Clock.isNight();
         const stormy = !night && Game.Weather.isStormy();
@@ -143,7 +152,7 @@ Game.Camp = (function() {
         const inv = Game.ECS.getComponent(playerEid, 'inventory');
         if (!inv || !inv.items.some(item => item.effect === 'sleep')) return null;
         const pos = Game.ECS.getComponent(playerEid, 'position');
-        if (!pos) return null;
+        if (!pos || inOpenWater(pos)) return null;
         const spot = campSiteAt(pos.x, pos.y);
         if (spot.tree && !Game.Clock.isNight() && Game.Weather.isStormy()) {
             return 'Good spot to wait out the storm!';
