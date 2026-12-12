@@ -43,6 +43,11 @@
 // SHOT_LUFS at its loudest moment (it's too short for a steady level):
 // a little above the rain, so steps carry through a downpour.
 //
+// Footsteps (`step: true`) are levelled by their loudest STEP_WINDOW instead,
+// to STEP_LEVEL, so every surface's step is as loud as the next: 400 ms
+// takes in a lone footstep's heel and toe whole, but only part of a bridge's
+// rattle or a run of steps down the stairs, which then came out quieter.
+//
 // A recording of several takes of one sound (SPLITS) is cut into its takes
 // where it falls silent (below SILENCE for at least `gap` seconds), each
 // take from just before it starts to just after it dies away, then built
@@ -80,6 +85,9 @@ const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const TARGET_LUFS = -26;   // every loop's bed of rain, as loud as this
 const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as music/rain.mp3)
 const SHOT_LUFS = -22;     // a one-shot's loudest moment, as loud as this
+const STEP_LEVEL = -21;    // dBFS: a step's loudest STEP_WINDOW (RMS, rumble filtered out), as loud as this:
+                           // low enough that no step's sharpest peak reaches the limiter (the game turns them up)
+const STEP_WINDOW = 0.05;  // seconds
 const SILENCE = -60;       // dBFS: quieter than this is the silence between takes
 const CEILING = 0.89;      // the limiter keeps peaks under this (-1 dBFS: room for the encoder)
 const FADE_OUT = 0.3;      // seconds: a take cut out of a sound that goes on fades out over this
@@ -131,7 +139,7 @@ const MUSIC = [
 // source file -> a sound played once, cut at `length` seconds.
 const ONE_SHOTS = [
     // Heel and toe in the first quarter second, then a second of silence.
-    {source: 'footstep.flac', out: 'steps/footstep.ogg', length: 0.3},
+    {source: 'footstep.flac', out: 'steps/footstep.ogg', length: 0.3, step: true},
     // A swell, loudest half a second in, ringing out over four: the world
     // flashing as a battle opens (Game.Soundscape.battleStart).
     {source: 'battleStart.flac', out: 'battle/start.ogg', length: 4.43},
@@ -145,7 +153,7 @@ const SPLITS = [
     {source: 'door.flac', out: n => `doors/door${n}.ogg`, count: 8, gap: 0.3},
     // Five steps through shallow water, a splash and its drips each, a tenth
     // of a second of silence between (Game.Soundscape.STEP_SOUNDS.water).
-    {source: 'footstepsWater.flac', out: n => `steps/water${n}.ogg`, count: 5, gap: 0.05},
+    {source: 'footstepsWater.flac', out: n => `steps/water${n}.ogg`, count: 5, gap: 0.05, step: true},
     // A minute of a fish splashing at the surface, never quite quiet (the water
     // laps between). Its short single splashes are the hook set...
     {source: 'catchFish.flac', out: n => `fishing/hook${n}.ogg`, takes: [
@@ -164,7 +172,12 @@ const SPLITS = [
     // Two runs of footsteps on stone stairs, each cut down to its first five
     // steps or so (Game.Soundscape.stairs). It came as an .m4a: lossy already,
     // so it's kept as it is (a FLAC of it would be ten times the size, no better).
-    {source: 'stairs.m4a', out: n => `steps/stairs${n}.ogg`, takes: [[0.18, 1.55], [4.12, 5.45]]},
+    {source: 'stairs.m4a', out: n => `steps/stairs${n}.ogg`, takes: [[0.18, 1.55], [4.12, 5.45]], step: true},
+    // Half a minute of walking a bridge, over the hum of the world around it:
+    // only its two loudest steps, where the metal jangles like chains (at
+    // 1.7 s, ringing again at 1.9; and at 11.2 s), each up to just before the
+    // next step (Game.Soundscape.STEP_SOUNDS.bridge). An MP3: kept as it is.
+    {source: 'footstepsBridge.mp3', out: n => `steps/bridge${n}.ogg`, takes: [[1.66, 2.38], [11.16, 11.62]], step: true},
     // A rumbling wind-up, then a blade ringing off a blade at 0.95 s: the
     // clang alone, from a tenth of a second before it, is a blow guarded
     // (Game.Soundscape.combat), landing as the blow does.
@@ -266,6 +279,14 @@ function cutTakes({channels, rate, samples}, takes, fadeInSeconds = 0.002) {
         }
         return {channels, rate, samples: out};
     });
+}
+
+/** A step's level (dBFS): the RMS of its loudest STEP_WINDOW, rumble below 100 Hz filtered out. */
+function stepLoudness(wav) {
+    const out = ffmpeg(['-nostats', '-f', 'wav', '-i', '-', '-af', `highpass=f=100,astats=metadata=1:reset=1:length=${STEP_WINDOW},ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`, '-f', 'null', '-'], wav).toString();
+    const values = [...out.matchAll(/RMS_level=(-?[\d.]+)/g)].map(m => Number(m[1]));
+    if (!values.length) throw new Error('could not measure the loudness');
+    return Math.max(...values);
 }
 
 /** Any sound file, decoded to 16-bit samples, interleaved. */
@@ -391,22 +412,23 @@ for (const piece of MUSIC) {
     console.log(`${piece.source} -> ${piece.out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS, ${kb} KB)`);
 }
 
-/** A one-shot: brought to SHOT_LUFS at its loudest and encoded. */
-function buildShot(sound, label, out) {
+/** A one-shot: brought to SHOT_LUFS at its loudest (a step: to STEP_LEVEL) and encoded. */
+function buildShot(sound, label, out, step = false) {
     const outPath = path.join(OUT, out);
     fs.mkdirSync(path.dirname(outPath), {recursive: true});
     const wav = writeWav(sound);
-    const gain = SHOT_LUFS - peakLoudness(wav);
+    const measure = step ? stepLoudness : peakLoudness;
+    const gain = (step ? STEP_LEVEL : SHOT_LUFS) - measure(wav);
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=1:release=50:level=disabled:latency=1`];
     ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath], wav);
-    const level = peakLoudness(writeWav(decode(outPath)));
+    const level = measure(writeWav(decode(outPath)));
     const secs = (sound.samples.length / sound.channels / sound.rate).toFixed(2);
     const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
-    console.log(`${label} -> ${out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} LUFS at its loudest, ${kb} KB)`);
+    console.log(`${label} -> ${out} (${secs} s, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${level.toFixed(1)} ${step ? 'dBFS' : 'LUFS'} at its loudest, ${kb} KB)`);
 }
 
 for (const shot of ONE_SHOTS) {
-    buildShot(cut(decode(path.join(SOURCE, shot.source)), shot.length), shot.source, shot.out);
+    buildShot(cut(decode(path.join(SOURCE, shot.source)), shot.length), shot.source, shot.out, shot.step);
 }
 
 for (const set of SPLITS) {
@@ -414,7 +436,7 @@ for (const set of SPLITS) {
     if (set.highpass) sound = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', `highpass=f=${set.highpass}:poles=2`, '-c:a', 'pcm_s16le', '-f', 'wav', '-'], writeWav(sound)));
     const takes = set.takes ? cutTakes(sound, set.takes, set.fadeIn) : split(sound, set.gap);
     if (!set.takes && takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);
-    takes.forEach((take, i) => buildShot(take, `${set.source} #${i + 1}`, set.out(i + 1)));
+    takes.forEach((take, i) => buildShot(take, `${set.source} #${i + 1}`, set.out(i + 1), set.step));
 }
 
 fs.writeFileSync(LENGTHS, `// Generated by scripts/build-sound-loops.js from assets/source/sound. Do not edit.

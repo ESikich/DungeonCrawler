@@ -63,9 +63,10 @@
  *  Footsteps: one each time the hero steps onto the next tile, a little
  *  different each time (pitch and loudness), so a walk doesn't tick like a
  *  clock. Which sound depends on what's underfoot (stepSurface: cave,
- *  sand, water, ice, grass; snow once the ground holds snow), by STEP_SOUNDS:
- *  a splash in the water (one of five takes, never the same twice
- *  running), the one footstep everywhere else. Seen from the hero's
+ *  sand, water, ice, bridge, grass; snow once the ground holds snow), by
+ *  STEP_SOUNDS: a splash in the water (one of five takes, never the same
+ *  twice running), the chains and poles of a bridge jangling (one of two),
+ *  the one footstep everywhere else. Seen from the hero's
  *  position changing by one tile (as Game.Walk sees a step to animate),
  *  not from the rules; a jump (stairs, a new screen) isn't a step.
  *
@@ -222,9 +223,12 @@ Game.Soundscape = (function() {
     // its takes, one played each step.
     const STEP_SOUNDS = {
         default: [FOOTSTEP],
-        water: [1, 2, 3, 4, 5].map(n => `assets/sound/steps/water${n}.ogg`)
+        water: [1, 2, 3, 4, 5].map(n => `assets/sound/steps/water${n}.ogg`),
+        bridge: [1, 2].map(n => `assets/sound/steps/bridge${n}.ogg`)
     };
-    const STEP_GAIN = 0.25;      // a step's loudness (0.25: 12 dB under the file's own level)...
+    // A step's loudness. Every step's file is levelled alike (STEP_LEVEL in the
+    // build), so one gain makes a step on any surface, or down the stairs, as loud as the next...
+    const STEP_GAIN = 0.9;
     const STEP_GAIN_VARY = 0.2;  // ...give or take this share of it
     const STEP_PITCH_VARY = 0.07; // a step's speed (and pitch), 1 give or take this
     let lastPos = null;          // where the hero was last frame: {x, y, grid}
@@ -237,7 +241,7 @@ Game.Soundscape = (function() {
 
     // Footsteps down (or up) a flight of stone stairs: into the dungeon, between its floors, out of it.
     const STAIRS = [1, 2].map(n => `assets/sound/steps/stairs${n}.ogg`);
-    const STAIRS_GAIN = 0.3;     // a little louder than a step
+    const STAIRS_GAIN = STEP_GAIN;   // as loud as a step
     const STAIRS_PITCH_VARY = 0.05;
 
     // Underground the sound effects echo off the stone (Game.Sound.reverb): this much of them.
@@ -391,6 +395,7 @@ Game.Soundscape = (function() {
             const row = Game.world.grid && Game.world.grid[y];
             const tile = row && row[x];
             if (tile && tile.kind === 'sand') return 'sand';
+            if (tile && tile.kind === 'bridge') return 'bridge';
             if (Tile.isWater(tile)) return Tile.isIce(tile) ? 'ice' : 'water';
             return 'grass';
         },
