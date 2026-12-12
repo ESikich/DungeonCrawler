@@ -904,6 +904,15 @@ function testTackle() {
             let res = null; for (let i = 0; i < 100 && !res; i++) res = T.updateGather(gathering, 0.5);
             out.gatherOnce = T.finishGather(gathering) === null;
             out.gathered = {res: !!res, took: Game.Clock.totalMinutes() - t0, minutes: T.GATHER.worm.minutes, more: T.state().bait.worm >= worms};
+            out.liveBaitCounts = ['worm', 'minnow'].every(id => {
+                const before = T.state().bait[id];
+                const session = T.startGather(id);
+                T.updateGather(session, 1, () => 0.999);
+                const found = session.got;
+                const during = T.state().bait[id];
+                const stopped = T.finishGather(session, () => 0.999);
+                return found > 0 && during === before + found && stopped.got === found && T.state().bait[id] === during;
+            });
             // A lure picked up goes in the tackle box, not the bag.
             const n = inv.items.length, spoons = T.state().lures.spoon;
             Game.Items.create('lureSpoon', pos.x, pos.y);
@@ -946,6 +955,7 @@ function testTackle() {
     assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));
     assert(r.gathered.res && r.gathered.took === r.gathered.minutes && r.gathered.more, 'gathering should take its time: ' + JSON.stringify(r.gathered));
     assert(r.gatherOnce, 'a finished gathering should not pay out again');
+    assert(r.liveBaitCounts, 'worm and minnow counts should update during gathering and hold when stopped');
     assert(r.lurePickup.bag && r.lurePickup.spoons === 1, 'a found lure should go in the tackle box: ' + JSON.stringify(r.lurePickup));
     assert(/Takes .* best\./.test(r.guide), 'the field guide should say what a fish takes: ' + r.guide);
 }

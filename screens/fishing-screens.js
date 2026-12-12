@@ -1282,7 +1282,8 @@
         Game.Draw.progressBand(ctx, {
             title: {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name,
             share: (g.done + g.carry) / g.minutes,
-            detail: g.done + ' of ' + g.minutes + ' min',
+            detail: g.done + ' of ' + g.minutes + ' min   ' + Game.Tackle.BAIT[g.id].name + ': ' +
+                g.got + ' gathered, ' + (Game.Tackle.state().bait[g.id] || 0) + ' total',
             hint: 'Stop any time: you keep what you have',
             color: 'rgba(200,170,90,0.9)'
         });

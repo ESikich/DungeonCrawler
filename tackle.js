@@ -354,7 +354,7 @@ Game.Tackle = (function() {
             if (opt) addMessage("You can't " + opt.name.toLowerCase() + ' here: ' + opt.why + '.');
             return null;
         }
-        return {id, name: opt.name, minutes: opt.minutes, mean: opt.mean, done: 0, carry: 0};
+        return {id, name: opt.name, minutes: opt.minutes, mean: opt.mean, done: 0, carry: 0, got: 0};
     }
 
     function poisson(mean, rng) {
@@ -369,8 +369,7 @@ Game.Tackle = (function() {
         if (!g || g.finished) return null;
         g.finished = true;
         const share = g.done / g.minutes;
-        const got = poisson(g.mean * share, rng);
-        state().bait[g.id] = (state().bait[g.id] || 0) + got;
+        const got = g.got;
         const words = {worm: ['worm', 'worms'], minnow: ['minnow', 'minnows'], leech: ['leech', 'leeches']}[g.id];
         addMessage(got ? 'After ' + g.done + ' minutes you have ' + got + ' more ' + words[got === 1 ? 0 : 1] + ' (' + state().bait[g.id] + ' in all).'
             : 'After ' + g.done + ' minutes: not a single ' + words[0] + '.');
@@ -392,7 +391,7 @@ Game.Tackle = (function() {
     }
 
     /** Run gathering `g` for `seconds` of real time (the clock runs). Returns the result when it's done, else null. */
-    function updateGather(g, seconds) {
+    function updateGather(g, seconds, rng = Math.random) {
         if (!g || g.finished) return null;
         g.carry += Math.max(0, seconds) * GATHER_MINUTES_PER_SECOND;
         const step = Math.min(Math.floor(g.carry), g.minutes - g.done);
@@ -400,8 +399,12 @@ Game.Tackle = (function() {
             Game.Clock.advance(step);
             g.done += step;
             g.carry -= step;
+            const found = poisson(g.mean * step / g.minutes, rng);
+            g.got += found;
+            const bait = state().bait;
+            bait[g.id] = (bait[g.id] || 0) + found;
         }
-        return g.done >= g.minutes ? finishGather(g) : null;
+        return g.done >= g.minutes ? finishGather(g, rng) : null;
     }
 
     // --- The tackle box screen ---

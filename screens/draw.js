@@ -79,13 +79,18 @@
          * to `share` in `color`, the clock and `detail` under it, and `hint`
          * if given (a note, not keys: those go on the controls line, see
          * Game.HUD).
-         * Centred on `y` (the middle of the screen if not given).
+         * Centred on `y` (the middle of the play area if not given).
          */
-        progressBand(ctx, {title, share, detail, hint, color, y = ctx.canvas.height / 2}) {
+        progressBand(ctx, {title, share, detail, hint, color, y}) {
             const canvas = ctx.canvas;
+            const playHeight = Game.HUD.getBounds(canvas.width, canvas.height).y;
+            y = y ?? playHeight / 2;
             ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, canvas.width, playHeight);
+            ctx.clip();
             ctx.fillStyle = 'rgba(0,0,0,0.25)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillRect(0, 0, canvas.width, playHeight);
             ctx.fillStyle = 'rgba(10,20,30,0.85)';
             ctx.fillRect(0, y - 62, canvas.width, 124);
             ctx.textAlign = 'center';
