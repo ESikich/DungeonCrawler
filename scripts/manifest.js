@@ -61,6 +61,7 @@ const browserScripts = [
     'visual-effects.js',
     'visual-integration.js',
     'soundscape.js',
+    'fanfare.js',
     'main.js',
     'screens/screens.js',
     'screens/draw.js',

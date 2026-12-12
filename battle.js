@@ -19,9 +19,10 @@
  *
  *  What happens comes back as beats, for the screen to play one at a time:
  *    {text, kind, actor, target, amount, critical, item, hp}
- *  kind: 'strike', 'miss', 'warded', 'heal', 'die', 'item', 'guard', 'flee',
+ *  kind: 'strike', 'miss', 'warded', 'heal', 'die', 'levelUp', 'item', 'guard', 'flee',
  *  'fall' (the player beaten) or 'info'; actor and target: 'hero' or a foe's
- *  index; hp: everyone's health once the beat has happened,
+ *  index; guarded: a foe's strike taken on the player's guard (half
+ *  the harm); hp: everyone's health once the beat has happened,
  *  {hero, foes: [...]}, so the screen's bars follow the story.
  *
  *  The battle is over (battle.over) once it's 'won', 'fled' (ran),
@@ -127,36 +128,26 @@ Game.Battle = (function() {
 
     // Tell the lines `heard` kept, each a beat.
     function tell(beats, lines) {
-        for (const text of lines) beat(beats, {text});
+        for (const text of lines) {
+            const level = /^You are now level (\d+)/.exec(text);
+            beat(beats, level ? {kind: 'levelUp', level: Number(level[1]), text} : {text});
+        }
     }
 
-    // The names of the items on `pos` that weren't in `before` (a set of
-    // entities): what a foe dropped there as it fell.
-    function dropped(pos, before) {
-        if (!pos) return [];
-        return Game.ECS.getEntitiesAt(pos.x, pos.y)
-            .filter(eid => !before.has(eid))
-            .map(eid => Game.ECS.getComponent(eid, 'item'))
-            .filter(Boolean)
-            .map(item => item.name);
-    }
-
-    // A foe that fell (to a blow or a bomb): it's down, what it dropped,
-    // and the XP the kill gave (`lines`, from Game.Combat.gainXP).
-    function fell(beats, i, lines, loot) {
+    // A foe that fell (to a blow or a bomb): it's down, and the XP the kill
+    // gave (`lines`, from Game.Combat.gainXP). What it dropped isn't told:
+    // it's there on the ground after.
+    function fell(beats, i, lines) {
         const f = battle.foes[i];
         f.alive = false;
         f.hp = 0;
         beat(beats, {kind: 'die', target: i, text: capital(the(f.name)) + ' is defeated!'});
-        if (loot.length) beat(beats, {text: capital(the(f.name)) + ' dropped ' + listed(loot.map(article)) + '.'});
         tell(beats, lines);
     }
 
     // The player strikes foe `i`.
     function playerStrikes(beats, i) {
         const f = battle.foes[i];
-        const pos = Object.assign({}, Game.ECS.getComponent(f.eid, 'position'));
-        const before = new Set(Game.ECS.getEntitiesAt(pos.x, pos.y));
         const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid));
         const name = the(f.name);
         if (r.missed) {
@@ -167,7 +158,7 @@ Game.Battle = (function() {
             kind: 'strike', actor: 'hero', target: i, amount: r.amount, critical: r.critical,
             text: (r.critical ? 'A critical hit! ' : '') + 'You hit ' + name + ' for ' + r.amount + '.'
         });
-        if (r.killed) fell(beats, i, lines, dropped(pos, before));
+        if (r.killed) fell(beats, i, lines);
     }
 
     // Each foe still standing strikes the player (one hushed by a scroll
@@ -190,7 +181,7 @@ Game.Battle = (function() {
                 beat(beats, {kind: 'warded', actor: i, target: 'hero', text: name + ' attacks, but the ward turns it aside.'});
             } else {
                 beat(beats, {
-                    kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical,
+                    kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
                     text: (r.critical ? 'A savage blow! ' : '') + name + ' hits you for ' + r.amount + '.'
                 });
             }
@@ -240,8 +231,6 @@ Game.Battle = (function() {
         if (!item) return false;
         const hpBefore = hpOf(playerEid);
         const foesBefore = battle.foes.map(f => (f.alive ? hpOf(f.eid) : 0));
-        const positions = battle.foes.map(f => Object.assign({}, Game.ECS.getComponent(f.eid, 'position')));
-        const itemsBefore = new Set(Game.ECS.getEntitiesWith(['item']));   // (to tell what the fallen dropped)
         const {result: used, lines} = heard(() => Game.Items.useInventoryItem(index));
         if (!used) {
             // Couldn't be used (too full to eat...): say why, and the turn isn't spent.
@@ -269,7 +258,7 @@ Game.Battle = (function() {
                 text: capital(the(f.name)) + ' takes ' + lost + ' damage!'});
             if (hpOf(f.eid) <= 0) fallen.push(i);
         }
-        fallen.forEach((i, k) => fell(beats, i, k === fallen.length - 1 ? xpLines : [], dropped(positions[i], itemsBefore)));
+        fallen.forEach((i, k) => fell(beats, i, k === fallen.length - 1 ? xpLines : []));
         if (!fallen.length) tell(beats, xpLines);
         dropFoesApart(beats);
         return true;
@@ -391,8 +380,7 @@ Game.Battle = (function() {
 
             if (!battle.over && !alive().length) battle.over = 'won';
             if (battle.over === 'won') {
-                endRound(beats);
-                beat(beats, {text: 'Victory!'});
+                endRound(beats);   // (no "Victory!": the last foe falling says it)
                 return beats;
             }
             if (battle.over) {

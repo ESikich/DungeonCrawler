@@ -26,12 +26,20 @@ Game.SoundLoops = {
         "frames": 9569297,
         "rate": 48000
     },
+    "assets/sound/ambience/owls.ogg": {
+        "frames": 3458428,
+        "rate": 44100
+    },
     "assets/sound/ambience/cicadas.ogg": {
         "frames": 2889012,
         "rate": 44100
     },
     "assets/sound/ambience/birds.ogg": {
         "frames": 6614114,
+        "rate": 44100
+    },
+    "assets/sound/ambience/waves.ogg": {
+        "frames": 8797950,
         "rate": 44100
     }
 };

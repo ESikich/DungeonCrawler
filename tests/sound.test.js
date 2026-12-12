@@ -304,6 +304,48 @@ function testSplashSounds() {
     assert(result.stoppable, 'the reel should hand back a sound that can be stopped when the fish is landed');
 }
 
+function testWavesSound() {
+    // Waves: full beside open water, from its side, fading with distance;
+    // the ocean louder than a lake; none far from water. (wavesAt, on a made-up screen.)
+    const result = run(`(function() {
+        const SS = Game.Soundscape, T = Game.Tile;
+        const grid = [];
+        for (let y = 0; y < 25; y++) {
+            const row = [];
+            for (let x = 0; x < 40; x++) row.push(x >= 30 ? T.ocean() : T.grass());
+            grid.push(row);
+        }
+        const beside = SS.wavesAt(grid, {x: 29, y: 12});
+        const mid = SS.wavesAt(grid, {x: 22, y: 12});
+        const far = SS.wavesAt(grid, {x: 3, y: 12});
+        const lakeGrid = grid.map(row => row.map(t => t.kind === 'ocean' ? T.water() : t));
+        const lakeTile = lakeGrid[12][30];
+        const lake = T.isIce(lakeTile) ? null : SS.wavesAt(lakeGrid, {x: 29, y: 12});
+        return {beside, mid, far, lake, kinds: SS.WAVES_KIND, built: !!Game.SoundLoops[SS.WAVES.url], url: SS.WAVES.url};
+    })()`);
+    const show = JSON.stringify(result);
+    assert(result.built && fs.existsSync(path.join(rootDir, result.url)), 'the waves loop should be built: ' + result.url);
+    assert(Math.abs(result.beside.gain - result.kinds.ocean.gain) < 1e-9, 'beside the ocean the waves should be full: ' + show);
+    assert(result.beside.pan > 0, 'the waves should come from the side the water is on: ' + show);
+    assert(result.mid.gain > 0 && result.mid.gain < result.beside.gain, 'farther off, the waves should be quieter: ' + show);
+    assert(result.far.gain === 0, 'far from water, no waves: ' + show);
+    if (result.lake) assert(result.lake.gain < result.beside.gain && result.lake.cutoff < result.beside.cutoff, 'a lake should only lap, quieter and duller: ' + show);
+}
+
+function testBattleSounds() {
+    const result = run(`(function() {
+        const SS = Game.Soundscape;
+        const urls = [SS.BATTLE_START, SS.LEVEL_UP];
+        for (const kind in SS.COMBAT) urls.push(...(SS.COMBAT[kind].urls || [SS.COMBAT[kind].url]));
+        const played = ['hit', 'critical', 'miss', 'guard'].map(kind => SS.combat(kind, {delay: 0.1}));
+        return {urls, played, unknown: SS.combat('nothing'), start: SS.battleStart(), levelUp: SS.levelUp()};
+    })()`);
+    const missing = result.urls.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    assert(missing.length === 0, 'missing battle sounds (node scripts/build-sound-loops.js): ' + missing.join(', '));
+    assert(result.played.every(url => result.urls.includes(url)), 'each kind of blow should play its sound: ' + JSON.stringify(result.played));
+    assert(result.unknown === null, 'an unknown kind of blow should play nothing');
+}
+
 function testNilsTheme() {
     const result = run(`(function() {
         const SS = Game.Soundscape, W = Game.Weather, S = Game.Sound;
@@ -469,7 +511,7 @@ function testWildlifeSounds() {
         W.releaseOverrides();
         W.reset();
         return {midnight, noon, cold, cool, rain, underground, hotNoon, hotMidnight, hotRain, january, april, lateNovember, preDawn, atSunrise, afterSunrise,
-            full: SS.NIGHT.gain, fullCicadas: SS.CICADAS.gain, fullBirds: SS.BIRDS.gain};
+            full: SS.NIGHT.gain, fullOwls: SS.OWLS.gain, fullCicadas: SS.CICADAS.gain, fullBirds: SS.BIRDS.gain};
     })()`);
     const show = JSON.stringify(result);
     assert(Math.abs(result.midnight.night - result.full) < 1e-9, 'a warm night outdoors should be heard at full: ' + show);
@@ -491,10 +533,13 @@ function testWildlifeSounds() {
     assert(result.preDawn.night > result.atSunrise.night && result.atSunrise.night > 0 && result.atSunrise.night < fullNight,
         'the crickets should fade out across the dawn, overlapping the birds: ' + show);
     assert(result.afterSunrise.night === 0, 'the crickets should be gone a while after sunrise: ' + show);
-    for (const loop of ['NIGHT', 'CICADAS', 'BIRDS']) {
+    assert(Math.abs(result.midnight.owls - result.fullOwls) < 1e-9 && Math.abs(result.cold.owls - result.fullOwls) < 1e-9,
+        'owls should call on any night, warm or cold: ' + show);
+    assert(result.noon.owls === 0 && result.rain.owls === 0 && result.underground.owls === 0, 'no owls by day, in the rain or underground: ' + show);
+    for (const loop of ['NIGHT', 'OWLS', 'CICADAS', 'BIRDS']) {
         const url = run('Game.Soundscape.' + loop + '.url');
         assert(fs.existsSync(path.join(rootDir, url)) && run('!!Game.SoundLoops[Game.Soundscape.' + loop + '.url]'), 'the wildlife loop should be built: ' + url);
     }
 }
 
-module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testSplashSounds, testNilsTheme, testFishingMusic, testBattleMusic};
+module.exports = {testSoundSettings, testRainSoundscape, testCampfireSound, testHearthSound, testWildlifeSounds, testFootsteps, testDoorSounds, testSplashSounds, testWavesSound, testBattleSounds, testNilsTheme, testFishingMusic, testBattleMusic};

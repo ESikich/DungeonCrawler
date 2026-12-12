@@ -20,9 +20,10 @@
  *                               `cutoff` Hz if given (a muffled, farther
  *                               sound), and from `pan` (-1 left, 0 middle,
  *                               1 right)
- *    play(url, channel, gain, {rate})
+ *    play(url, channel, gain, {rate, delay})
  *                               a sound once, `rate` times as fast (and
- *                               that much higher: 1.05 is a little higher);
+ *                               that much higher: 1.05 is a little higher),
+ *                               `delay` seconds from now (0: at once);
  *                               returns {stop(fade, after)}: fade it out over
  *                               `fade` seconds, `after` seconds from now
  *                               (stopped before it has loaded, it never starts)
@@ -394,7 +395,7 @@ Game.Sound = (function() {
         },
 
         /** Play `url` once on `channel` at `gain`, `rate` times as fast. */
-        play(url, channel = 'sfx', gain = 1, {rate = 1} = {}) {
+        play(url, channel = 'sfx', gain = 1, {rate = 1, delay = 0} = {}) {
             let nodes = null, stopAt = null;   // stopAt: {fade, at} (audio time) once asked to stop
             const fadeOut = () => {
                 const {fade, at} = stopAt;
@@ -410,6 +411,7 @@ Game.Sound = (function() {
                 }
             };
             if (!audio || !CHANNELS.includes(channel)) return handle;
+            const startAt = audio.currentTime + Math.max(0, delay);
             load(url).then(buffer => {
                 if (!buffer || (stopAt && audio.currentTime >= stopAt.at)) return;
                 const source = audio.createBufferSource();
@@ -418,7 +420,7 @@ Game.Sound = (function() {
                 const g = audio.createGain();
                 g.gain.value = gain;
                 source.connect(g).connect(buses[channel]);
-                source.start();
+                source.start(Math.max(startAt, audio.currentTime));
                 nodes = {source, g};
                 if (stopAt) fadeOut();
             });

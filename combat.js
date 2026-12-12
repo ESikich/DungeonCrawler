@@ -9,6 +9,11 @@ Game.Combat = (function() {
     const {randInt, clamp} = Game.Util;
     const {add: addMessage} = Game.MessageSystem;
 
+    /** What reaching `level` gives the player: max HP and stats (agility every other level). */
+    function levelGains(level) {
+        return {maxHp: 10, strength: 1, accuracy: 1, agility: level % 2 === 0 ? 1 : 0};
+    }
+
     /**
      * The player gains `amount` XP (times the run's multiplier), levelling up
      * as often as it fills. `why` (say 'exploring') goes in the message.
@@ -29,11 +34,12 @@ Game.Combat = (function() {
             prog.level += 1;
             prog.next = Math.floor(prog.next * 1.5) + 10;
 
+            const gains = levelGains(prog.level);
             const hp = Game.ECS.getComponent(playerEid, 'health');
             const st = Game.ECS.getComponent(playerEid, 'stats');
             if (hp) {
                 const oldHp = hp.hp;
-                hp.maxHp += 10;
+                hp.maxHp += gains.maxHp;
                 hp.hp = Game.Effects.maxHp(playerEid);
 
                 if (ppos) {
@@ -45,14 +51,15 @@ Game.Combat = (function() {
                     });
                 }
             }
-            if (st) { st.strength += 1; st.accuracy += 1; if (prog.level % 2 === 0) st.agility += 1; }
+            if (st) { st.strength += gains.strength; st.accuracy += gains.accuracy; st.agility += gains.agility; }
             addMessage('You are now level ' + prog.level + '! (+stats, HP restored)');
 
             Game.stats.highestLevel = Math.max(Game.stats.highestLevel, prog.level);
             Game.Events.emit('player.levelUp', {
                 entityId: playerEid,
                 position: ppos ? {x: ppos.x, y: ppos.y} : null,
-                level: prog.level
+                level: prog.level,
+                gains
             });
         }
     }
@@ -70,6 +77,7 @@ Game.Combat = (function() {
 
     return {
         gainXP,
+        levelGains,
         hitChance,
 
         /**

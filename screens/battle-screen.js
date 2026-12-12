@@ -66,6 +66,7 @@
         create() {
             const battle = Game.Battle.current();
             if (!battle) return false;
+            Game.Soundscape.battleStart();
             this.battle = battle;
             this.opaque = false;            // the world shows through the intro, until the blinds close
             this.start = Date.now();
@@ -288,8 +289,12 @@
             const at = b.target !== undefined ? this.spot(b.target) : this.spot('hero');
             const onHero = b.target === 'hero';
 
+            const lands = {delay: Math.max(0, hit - now) / 1000};   // a sound, as the blow lands
             switch (b.kind) {
                 case 'strike':
+                    // (A bomb's blast isn't a blow.)
+                    if (b.guarded) Game.Soundscape.combat('guard', lands);
+                    else if (b.actor !== 'item') Game.Soundscape.combat(b.critical ? 'critical' : 'hit', lands);
                     this.anim(b.target, 'hurt', hit, 450);
                     this.number(at, String(b.amount), b.critical ? '#ffe14d' : '#fff', hit, b.critical ? 40 : 32);
                     if (b.actor === 'hero') this.fx.push({kind: 'slash', x: at.x, y: at.y, at: hit - 60, dur: 260});
@@ -302,7 +307,11 @@
                     }
                     if (b.critical) this.flash = {at: hit, dur: 140, rgb: '255,255,255', alpha: 0.6};
                     break;
+                case 'levelUp':
+                    Game.Fanfare.levelUp({level: b.level, gains: Game.Combat.levelGains(b.level)});
+                    break;
                 case 'miss':
+                    Game.Soundscape.combat('miss', {delay: Math.max(0, hit - now - 60) / 1000});   // the whoosh just ahead of the dodge
                     this.anim(b.target, 'dodge', hit, 380);
                     this.number(at, 'MISS', '#9cf', hit, 26);
                     break;

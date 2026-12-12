@@ -45,6 +45,11 @@
  *  (gone by NIGHT_RAIN). Quieter than the rain (NIGHT.gain): a bed under
  *  everything else. Fetched the first night it's heard.
  *
+ *  Owls: the night's other voices (owls and the like), layered over the
+ *  insects, across the same band of the sun. Owls call all year, so not
+ *  only when it's warm: a winter night has them and no insects. They
+ *  hush in the rain too.
+ *
  *  Cicadas: their daytime counterpart, droning outdoors on hot days. They
  *  stop around sunset and start again after sunrise, sing only in the heat
  *  (CICADA_TEMP), and hush in the rain like the others. Fetched the first
@@ -62,6 +67,13 @@
  *  for now every surface has the one footstep. Seen from the hero's
  *  position changing by one tile (as Game.Walk sees a step to animate),
  *  not from the rules; a jump (stairs, a new screen) isn't a step.
+ *
+ *  Waves (waves()): outdoors, beside open water: breaking on the ocean,
+ *  lapping on a lake (quieter, duller, heard less far), from the side the
+ *  water's on, louder the closer; none on ice. Gone underground. Quieter
+ *  while fishing (WAVES_FISHING), so the fish's splashes stand out.
+ *
+ *  Levelling up (levelUp()): a chime, with Game.Fanfare's banner.
  *
  *  Stairs (stairs()): footsteps on stone stairs whenever the player takes
  *  them, into the dungeon, between its floors, and back out.
@@ -121,9 +133,12 @@
  *  heard all day. At sunset it fades out, and the nighttime music
  *  (NIGHT_MUSIC) takes its place the same way until sunrise.
  *
- *  Battle music: from the moment a battle opens until its screen closes,
- *  before anything else (a fishing song playing is cut off, not let
- *  finish), fading in at once and going round with no gap, as a fight can
+ *  Battle music: from a battle opening until its screen closes, before
+ *  anything else (a fishing song playing is cut off, not let finish). A
+ *  sting plays as the world flashes (battleStart()); the music fades in
+ *  BATTLE_MUSIC_DELAY after, as the blinds open on the scene. In the
+ *  fight, each blow as it lands (combat()): a hit thuds (a critical
+ *  twice), a miss whooshes past, and one taken on your guard rings off it and going round with no gap, as a fight can
  *  outlast it. When the battle's over it fades and the music of the place
  *  comes back (after its own delay).
  *
@@ -179,11 +194,27 @@ Game.Soundscape = (function() {
     };
     const NIGHT_TEMP = [50, 60];    // °F: silent below the first, full above the second
     const NIGHT_RAIN = 0.3;         // rain intensity that hushes them (and the cicadas)
+    const OWLS = {name: 'owls', url: 'assets/sound/ambience/owls.ogg', gain: 0.35};   // over the insects, the calls above them
     const CICADAS = {name: 'cicadas', url: 'assets/sound/ambience/cicadas.ogg', gain: 0.5};
     const CICADA_TEMP = [72, 82];   // °F: silent below the first, full above the second
     const BIRDS = {name: 'birds', url: 'assets/sound/ambience/birds.ogg', gain: 0.26, cottageGain: 0.32};
     const BIRD_SPRING = [59, 99];   // day of the year (0: Jan 1): arriving from Mar 1, all back by Apr 10
     const BIRD_FALL = [287, 333];   // ...leaving from Oct 15, all gone by Nov 30
+
+    // Waves on the shore: the nearest open water on the screen (not frozen
+    // over), full within WAVES_NEAR tiles, fading to nothing by its `hear`;
+    // from where the water lies around you (pan). The ocean breaks; a lake
+    // only laps: quieter, heard less far, and duller (cutoff).
+    const WAVES = {name: 'waves', url: 'assets/sound/ambience/waves.ogg'};
+    const WAVES_NEAR = 1.5;      // tiles
+    const WAVES_KIND = {
+        ocean: {gain: 0.2, hear: 14, cutoff: OPEN},
+        water: {gain: 0.1, hear: 8, cutoff: 2500}
+    };
+    const WAVES_PAN = 0.7;       // the farthest to one side they go
+    const WAVES_FISHING = 0.5;   // while fishing, this share: under the splashes of the fish
+    const WAVES_RESCAN = 1000;   // ms: looked for again this often standing still (ice forms, thaws)
+    let wavesHeard = null;       // the last look: {grid, x, y, at, result}
 
     const FOOTSTEP = 'assets/sound/steps/footstep.ogg';
     // What a step on each surface sounds like (anything not listed: default).
@@ -229,12 +260,12 @@ Game.Soundscape = (function() {
     const lastTake = new Map();  // a list of takes -> the index last played from it
 
     /** Play one of `takes`, any but the last played from them; returns {url, sound} (sound: Game.Sound.play's handle). */
-    function playTake(takes, gain, pitchVary) {
+    function playTake(takes, gain, pitchVary, delay = 0) {
         const last = lastTake.has(takes) ? lastTake.get(takes) : -1;
         let i = Math.floor(Math.random() * (takes.length - 1));
         if (i >= last && last >= 0) i++;
         lastTake.set(takes, i);
-        const sound = Game.Sound.play(takes[i], 'sfx', gain, {rate: 1 + pitchVary * (Math.random() * 2 - 1)});
+        const sound = Game.Sound.play(takes[i], 'sfx', gain, {rate: 1 + pitchVary * (Math.random() * 2 - 1), delay});
         return {url: takes[i], sound};
     }
 
@@ -258,7 +289,22 @@ Game.Soundscape = (function() {
     const DUNGEON_DELAY = 2;   // seconds underground before it starts
 
     const BATTLE_MUSIC = 'assets/sound/music/battle.ogg';
-    const BATTLE_FADE_IN = 0.3;  // seconds: the fight starts now
+    const BATTLE_FADE_IN = 0.3;  // seconds: the fight starts now...
+    const BATTLE_MUSIC_DELAY = 0.9; // ...once the flash and the blinds are over, the sting first
+    const BATTLE_START = 'assets/sound/battle/start.ogg';   // the world flashing as a battle opens
+    const BATTLE_START_GAIN = 2;   // the file peaks at -14 dB: this brings it to -8
+    // Levelling up (played by Game.Fanfare, with its banner).
+    const LEVEL_UP = 'assets/sound/jingles/levelUp.ogg';
+    const LEVEL_UP_GAIN = 2;     // the file peaks at -15 dB: this brings it to -9
+
+    // A blow in a battle, by what came of it (Game.Soundscape.combat).
+    // `lead`: seconds into the sound its blow lands (it starts that much early).
+    const COMBAT = {
+        hit: {urls: [1, 2, 3].map(n => `assets/sound/battle/hit${n}.ogg`), gain: 1.4, pitchVary: 0.08, lead: 0.08},
+        critical: {url: 'assets/sound/battle/critical.ogg', gain: 1.5, pitchVary: 0.04, lead: 0.12},   // two blows, one on the other
+        miss: {url: 'assets/sound/battle/miss.ogg', gain: 1.3, pitchVary: 0.08},     // it whooshes past
+        guard: {url: 'assets/sound/battle/guard.ogg', gain: 1.4, pitchVary: 0.05}    // it rings off your guard
+    };
 
     const DAY_MUSIC = 'assets/sound/music/daytime.ogg';
     const DAY_MUSIC_GAP = 60;  // seconds of quiet between plays
@@ -271,7 +317,7 @@ Game.Soundscape = (function() {
     const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
     return {
-        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, CICADAS, CICADA_TEMP, BIRDS, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, STAIRS, DUNGEON_REVERB, SPLASHES, CASTS, REELS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, NIGHT_MUSIC, BATTLE_MUSIC, FISHING, FISHING_MUSIC, FISHING_SCREENS,
+        RAIN, HANDOVERS, BAND, STORM, STORM_BAND, NIGHT, WILD_SUN, NIGHT_TEMP, NIGHT_RAIN, OWLS, CICADAS, CICADA_TEMP, BIRDS, WAVES, WAVES_NEAR, WAVES_KIND, BIRD_SPRING, BIRD_FALL, STEP_SOUNDS, DOORS, STAIRS, DUNGEON_REVERB, SPLASHES, CASTS, REELS, CAMPFIRE, FIRE_NEAR, FIRE_HEAR, FIRE_LOW, HEARTH, RAIN_MUSIC, MUSIC_START, MUSIC_STOP, NILS_THEME, NILS_NEAR, DUNGEON_MUSIC, DAY_MUSIC, NIGHT_MUSIC, BATTLE_MUSIC, BATTLE_MUSIC_DELAY, BATTLE_START, COMBAT, LEVEL_UP, FISHING, FISHING_MUSIC, FISHING_SCREENS,
 
         /** How hard the rain on the soundscape is, 0-1 (0 when it shouldn't be heard). */
         rain() {
@@ -315,7 +361,7 @@ Game.Soundscape = (function() {
          * outside winter; none in the rain.
          */
         wildlife(rain) {
-            const silent = {night: 0, cicadas: 0, birds: 0};
+            const silent = {night: 0, owls: 0, cicadas: 0, birds: 0};
             if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return silent;
             if (!hearsOutdoors()) return silent;
             const sunAlt = Game.Clock.sky(Game.Clock.minutes()).sunAlt;
@@ -328,6 +374,7 @@ Game.Soundscape = (function() {
             const birdSeason = Math.min(within(BIRD_SPRING), 1 - within(BIRD_FALL));
             return {
                 night: sun('night') * above(NIGHT_TEMP) * dry * NIGHT.gain,
+                owls: sun('night') * dry * OWLS.gain,
                 cicadas: sun('cicadas') * above(CICADA_TEMP) * dry * CICADAS.gain,
                 birds: sun('birds') * birdSeason * dry * (Game.Areas.outdoors() ? BIRDS.gain : BIRDS.cottageGain)
             };
@@ -343,6 +390,47 @@ Game.Soundscape = (function() {
             return 'grass';
         },
 
+        /**
+         * The waves, as heard where the player stands: {gain, pan, cutoff},
+         * gain 0 with no open water in earshot (or not outdoors, or not in a game).
+         */
+        waves() {
+            const silent = {gain: 0, pan: 0, cutoff: OPEN};
+            if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game') || !Game.Areas.outdoors()) return silent;
+            const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const grid = Game.world.grid;
+            if (!pos || !grid) return silent;
+            const last = wavesHeard, now = Date.now();
+            if (last && last.grid === grid && last.x === pos.x && last.y === pos.y && now - last.at < WAVES_RESCAN) return last.result;
+            const result = this.wavesAt(grid, pos);
+            wavesHeard = {grid, x: pos.x, y: pos.y, at: now, result};
+            return result;
+        },
+
+        /** The waves heard at `pos` on `grid` (see waves()). */
+        wavesAt(grid, pos) {
+            const silent = {gain: 0, pan: 0, cutoff: OPEN};
+            const reach = Math.max(...Object.values(WAVES_KIND).map(k => k.hear));
+            let best = 0, bestKind = null, sumW = 0, sumX = 0;
+            for (let y = Math.max(0, pos.y - reach); y <= Math.min(grid.length - 1, pos.y + reach); y++) {
+                const row = grid[y];
+                for (let x = Math.max(0, pos.x - reach); x <= Math.min(row.length - 1, pos.x + reach); x++) {
+                    const tile = row[x];
+                    const kind = tile && WAVES_KIND[tile.kind];
+                    if (!kind || Tile.isIce(tile)) continue;
+                    const d = Math.hypot(x - pos.x, y - pos.y);
+                    if (d >= kind.hear) continue;
+                    const near = 1 - smooth((d - WAVES_NEAR) / (kind.hear - WAVES_NEAR));
+                    if (near * kind.gain > best) { best = near * kind.gain; bestKind = kind; }
+                    const w = 1 / (1 + d * d);
+                    sumW += w;
+                    sumX += w * (x - pos.x) / Math.max(1, d);
+                }
+            }
+            if (!bestKind) return silent;
+            return {gain: best, pan: clamp(sumX / sumW, -1, 1) * WAVES_PAN, cutoff: bestKind.cutoff};
+        },
+
         /** Play a door, any but the last one played; returns its url. */
         door() {
             let i = Math.floor(Math.random() * (DOORS.length - 1));
@@ -350,6 +438,34 @@ Game.Soundscape = (function() {
             lastDoor = i;
             Game.Sound.play(DOORS[i], 'sfx', DOOR_GAIN, {rate: 1 + DOOR_PITCH_VARY * (Math.random() * 2 - 1)});
             return DOORS[i];
+        },
+
+        /** Play the sting of a battle opening (the world flashes); returns its url. */
+        battleStart() {
+            Game.Sound.play(BATTLE_START, 'sfx', BATTLE_START_GAIN);
+            return BATTLE_START;
+        },
+
+        /**
+         * Play a blow in a battle, `kind` one of COMBAT's (hit, critical, miss, guard),
+         * `delay` seconds from now (as it lands); returns its url.
+         */
+        combat(kind, {delay = 0} = {}) {
+            const sound = COMBAT[kind];
+            if (!sound) return null;
+            const at = Math.max(0, delay - (sound.lead || 0));
+            if (sound.urls) {
+                const take = playTake(sound.urls, sound.gain, sound.pitchVary, at);
+                return take.url;
+            }
+            Game.Sound.play(sound.url, 'sfx', sound.gain, {rate: 1 + sound.pitchVary * (Math.random() * 2 - 1), delay: at});
+            return sound.url;
+        },
+
+        /** Play the level-up chime; returns its url. */
+        levelUp() {
+            Game.Sound.play(LEVEL_UP, 'sfx', LEVEL_UP_GAIN);
+            return LEVEL_UP;
         },
 
         /** Play footsteps on the stairs, any but the last take; returns its url. */
@@ -451,7 +567,7 @@ Game.Soundscape = (function() {
         },
 
         musicWanted(rain) {
-            if (Game.Screens && Game.Screens.has('battle')) return {key: BATTLE_MUSIC, delay: 0, gap: 0, fadeIn: BATTLE_FADE_IN};
+            if (Game.Screens && Game.Screens.has('battle')) return {key: BATTLE_MUSIC, delay: BATTLE_MUSIC_DELAY, gap: 0, fadeIn: BATTLE_FADE_IN};
             if (this.fishing()) {
                 nilsTalked = false;   // the talk's over: his theme doesn't come back after
                 return {key: FISHING, urls: FISHING_MUSIC, delay: 0, gap: MUSIC_GAP};
@@ -485,6 +601,9 @@ Game.Soundscape = (function() {
                 Game.Sound.preload(FOOTSTEP);
                 for (const url of DOORS) Game.Sound.preload(url);
                 for (const url of STAIRS) Game.Sound.preload(url);
+                Game.Sound.preload(BATTLE_START);
+                Game.Sound.preload(LEVEL_UP);
+                for (const kind in COMBAT) for (const url of COMBAT[kind].urls || [COMBAT[kind].url]) Game.Sound.preload(url);
                 if (this.fishing()) for (const url of FISHING_SOUNDS) Game.Sound.preload(url);
             }
             const surface = this.stepTaken();
@@ -513,10 +632,14 @@ Game.Soundscape = (function() {
             mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: 0, cutoff}));
             Game.Sound.level(STORM.name, mix.storm*level, {ease: 0, cutoff});
             const wildlife = this.wildlife(rain);
-            for (const [loop, gain] of [[NIGHT, wildlife.night], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
+            for (const [loop, gain] of [[NIGHT, wildlife.night], [OWLS, wildlife.owls], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
                 if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
                 Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff});
             }
+            const waves = this.waves();
+            if (waves.gain > 0) Game.Sound.loop(WAVES.name, WAVES.url, 'ambient');
+            const wavesGain = waves.gain * (this.fishing() ? WAVES_FISHING : 1);
+            Game.Sound.level(WAVES.name, wavesGain, {pan: waves.pan, cutoff: waves.cutoff, ease: ease(0.8)});
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: ease(0.6)});

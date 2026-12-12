@@ -580,6 +580,7 @@ Game.Renderer = (function() {
             ctx.fillStyle = 'black';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             Game.Screens.render(ctx);
+            Game.Fanfare.render(ctx);   // a level up, over everything
         },
 
         // The world: terrain, entities, light, weather and sky (the 'game'

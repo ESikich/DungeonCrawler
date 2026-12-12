@@ -94,13 +94,16 @@ const {
     testFootsteps,
     testDoorSounds,
     testSplashSounds,
+    testWavesSound,
+    testBattleSounds,
     testNilsTheme,
     testFishingMusic,
     testBattleMusic,
     testBedrollKeepsRainOff,
     testLightningStrikes,
     testFireInBadWeather,
-    testXpFromFishingAndExploring
+    testXpFromFishingAndExploring,
+    testLevelUpFanfare
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -208,6 +211,8 @@ testWildlifeSounds();
 testFootsteps();
 testDoorSounds();
 testSplashSounds();
+testWavesSound();
+testBattleSounds();
 testNilsTheme();
 testFishingMusic();
 testBattleMusic();
@@ -215,5 +220,6 @@ testBedrollKeepsRainOff();
 testLightningStrikes();
 testFireInBadWeather();
 testXpFromFishingAndExploring();
+testLevelUpFanfare();
 
 console.log('Smoke tests passed');

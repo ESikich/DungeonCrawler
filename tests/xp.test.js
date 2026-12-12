@@ -73,4 +73,28 @@ function testXpFromFishingAndExploring() {
     assert(result.cleanXp >= 1 && result.cleanXp <= 4, 'cleaning a fish gives a little XP: ' + JSON.stringify(result));
 }
 
-module.exports = {testXpFromFishingAndExploring};
+function testLevelUpFanfare() {
+    // Levelling up out of a fight: the banner at once, with the new level and
+    // what it gave. In a fight, not until the story gets to it.
+    const result = run(`
+        (function() {
+            Game.Controller.initGame();
+            const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
+            const F = Game.Fanfare;
+            F.reset();
+            const level = prog.level;
+            Game.Combat.gainXP(prog.next - prog.xp);
+            const banner = F.current();
+            const shown = banner && {level: banner.level, gains: banner.gains, text: F.gainsText(banner.gains)};
+            F.reset();
+            return {level, now: prog.level, shown, expected: Game.Combat.levelGains(level + 1)};
+        })();
+    `);
+    const show = JSON.stringify(result);
+    assert(result.now === result.level + 1, 'enough XP should level up: ' + show);
+    assert(result.shown && result.shown.level === result.now, 'levelling up should put up the banner with the new level: ' + show);
+    assert(JSON.stringify(result.shown.gains) === JSON.stringify(result.expected), 'the banner should show what the level gave: ' + show);
+    assert(/\+10 Max HP/.test(result.shown.text) && /Strength/.test(result.shown.text), 'the banner should spell out the gains: ' + show);
+}
+
+module.exports = {testXpFromFishingAndExploring, testLevelUpFanfare};

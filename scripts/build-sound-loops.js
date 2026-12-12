@@ -52,7 +52,8 @@
 // silence between its takes (splashes over the lapping of the water) is cut
 // at the times its `takes` give instead, [start, end] in seconds, each
 // faded out over its last FADE_OUT seconds so it dies away rather than stops.
-// `highpass` (Hz) filters the rumble of handling the mic out of a
+// `fadeIn` (seconds, 2 ms unless given) fades a take in that starts in
+// the middle of a sound. `highpass` (Hz) filters the rumble of handling the mic out of a
 // recording first, so it doesn't count toward a take's loudness.
 //
 // Music is played through, not looped seamlessly, so it's only brought to
@@ -99,10 +100,17 @@ const LOOPS = [
     // Three and a half minutes of insects at night, steady all through. A little
     // lower quality, like the storm: it's long, and it plays under everything.
     {source: 'nightAmbience.flac', out: 'ambience/night.ogg', crossfade: 4, quality: 4},
+    // A minute and a half of the night's other voices, owls among them, over
+    // a quiet bed: layered over the insects (Game.Soundscape.OWLS).
+    {source: 'nightAmbience2.flac', out: 'ambience/owls.ogg', crossfade: 4},
     // A minute of cicadas droning in the heat of the day, steady all through.
     {source: 'cicada.flac', out: 'ambience/cicadas.ogg', crossfade: 3},
     // Two and a half minutes of songbirds; fades in over its first second and out over its last 1.5.
-    {source: 'birds.flac', out: 'ambience/birds.ogg', crossfade: 4, trim: 1.2, trimEnd: 1.6}
+    {source: 'birds.flac', out: 'ambience/birds.ogg', crossfade: 4, trim: 1.2, trimEnd: 1.6},
+    // Three and a half minutes of waves breaking on a shore; fades in over its
+    // first 4 s and out over its last 9. The waves come unevenly, so a long
+    // crossfade. A little lower quality, like the other long loops.
+    {source: 'waves.flac', out: 'ambience/waves.ogg', crossfade: 6, trim: 4, trimEnd: 9, quality: 4}
 ];
 
 // source file -> a piece of music.
@@ -123,7 +131,12 @@ const MUSIC = [
 // source file -> a sound played once, cut at `length` seconds.
 const ONE_SHOTS = [
     // Heel and toe in the first quarter second, then a second of silence.
-    {source: 'footstep.flac', out: 'steps/footstep.ogg', length: 0.3}
+    {source: 'footstep.flac', out: 'steps/footstep.ogg', length: 0.3},
+    // A swell, loudest half a second in, ringing out over four: the world
+    // flashing as a battle opens (Game.Soundscape.battleStart).
+    {source: 'battleStart.flac', out: 'battle/start.ogg', length: 4.43},
+    // A blade whooshing past, loudest a tenth of a second in: a blow missed.
+    {source: 'miss.flac', out: 'battle/miss.ogg', length: 0.7}
 ];
 
 // recording of several takes -> one sound per take, numbered from 1.
@@ -148,7 +161,19 @@ const SPLITS = [
     // Two runs of footsteps on stone stairs, each cut down to its first five
     // steps or so (Game.Soundscape.stairs). It came as an .m4a: lossy already,
     // so it's kept as it is (a FLAC of it would be ten times the size, no better).
-    {source: 'stairs.m4a', out: n => `steps/stairs${n}.ogg`, takes: [[0.18, 1.55], [4.12, 5.45]]}
+    {source: 'stairs.m4a', out: n => `steps/stairs${n}.ogg`, takes: [[0.18, 1.55], [4.12, 5.45]]},
+    // A rumbling wind-up, then a blade ringing off a blade at 0.95 s: the
+    // clang alone, from a tenth of a second before it, is a blow guarded
+    // (Game.Soundscape.combat), landing as the blow does.
+    {source: 'guard.flac', out: () => 'battle/guard.ogg', takes: [[0.85, 1.546]], fadeIn: 0.05},
+    // Three blows landing, the last two close together: each one a blow
+    // (Game.Soundscape.combat 'hit')...
+    {source: 'hit.flac', out: n => `battle/hit${n}.ogg`, takes: [[0, 0.8], [0.8, 1.52], [1.52, 2.75]]},
+    // ...and the last two together, one after the other, a critical.
+    {source: 'hit.flac', out: () => 'battle/critical.ogg', takes: [[0.8, 2.75]]},
+    // A chime swelling for two seconds, then six more of it dying away: cut
+    // at 3.5 s, 40 dB down, and faded (Game.Soundscape.levelUp).
+    {source: 'levelUp.flac', out: () => 'jingles/levelUp.ogg', takes: [[0, 3.5]]}
 ];
 
 function ffmpeg(args, input) {
@@ -225,13 +250,13 @@ function split({channels, rate, samples}, gap) {
  * The takes of a recording cut at the given [start, end] times (seconds),
  * 2 ms faded in and FADE_OUT out.
  */
-function cutTakes({channels, rate, samples}, takes) {
+function cutTakes({channels, rate, samples}, takes, fadeInSeconds = 0.002) {
     const frames = samples.length / channels;
     return takes.map(([start, end]) => {
         const from = Math.round(start * rate), to = Math.min(frames, Math.round(end * rate));
         if (!(to > from)) throw new Error(`take [${start}, ${end}] is empty`);
         const out = samples.slice(from * channels, to * channels);
-        const length = to - from, fadeIn = Math.round(0.002 * rate), fadeOut = Math.round(FADE_OUT * rate);
+        const length = to - from, fadeIn = Math.round(fadeInSeconds * rate), fadeOut = Math.round(FADE_OUT * rate);
         for (let f = 0; f < length; f++) {
             const g = Math.min(1, (f + 1) / fadeIn, (length - f) / fadeOut);
             if (g < 1) for (let c = 0; c < channels; c++) out[f * channels + c] = Math.round(out[f * channels + c] * g);
@@ -384,7 +409,7 @@ for (const shot of ONE_SHOTS) {
 for (const set of SPLITS) {
     let sound = decode(path.join(SOURCE, set.source));
     if (set.highpass) sound = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', `highpass=f=${set.highpass}:poles=2`, '-c:a', 'pcm_s16le', '-f', 'wav', '-'], writeWav(sound)));
-    const takes = set.takes ? cutTakes(sound, set.takes) : split(sound, set.gap);
+    const takes = set.takes ? cutTakes(sound, set.takes, set.fadeIn) : split(sound, set.gap);
     if (!set.takes && takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);
     takes.forEach((take, i) => buildShot(take, `${set.source} #${i + 1}`, set.out(i + 1)));
 }
