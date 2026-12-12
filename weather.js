@@ -1,6 +1,6 @@
 (function() {
     const {clamp} = Game.Util;
-    const {add: addMessage} = Game.MessageSystem;
+    const {addAmbient: addMessage} = Game.MessageSystem;
 
     /**
      * Weather as the game sees it: the bridge between the simulation

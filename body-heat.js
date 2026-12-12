@@ -37,7 +37,7 @@ Game.BodyHeat = (function() {
     'use strict';
     const {inBounds, clamp} = Game.Util;
     const {Tile} = Game;
-    const {add: addMessage} = Game.MessageSystem;
+    const {addAmbient: addMessage} = Game.MessageSystem;
 
     // --- Tunables ---
 

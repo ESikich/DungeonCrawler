@@ -53,6 +53,7 @@ const {
     testBumpingStartsABattleAndWinningIt,
     testMonstersStartBattlesAndStrikeFirst,
     testGuardRunAndSpeed,
+    testBattleHungerAndEffects,
     testItemsInBattle,
     testLosingABattle,
     testItemCreation,
@@ -172,6 +173,7 @@ testCombatDamageEvent();
 testBumpingStartsABattleAndWinningIt();
 testMonstersStartBattlesAndStrikeFirst();
 testGuardRunAndSpeed();
+testBattleHungerAndEffects();
 testItemsInBattle();
 testLosingABattle();
 testItemCreation();

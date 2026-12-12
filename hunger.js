@@ -15,7 +15,7 @@
 
 Game.Hunger = (function() {
     'use strict';
-    const {add: addMessage} = Game.MessageSystem;
+    const {addAmbient: addMessage} = Game.MessageSystem;
 
     // --- Tunables ---
 

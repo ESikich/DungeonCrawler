@@ -13,6 +13,10 @@ Game.MessageSystem = {
         }
     },
     
+    addAmbient(text) {
+        if (!Game.Battle?.current()) Game.MessageSystem.add(text);
+    },
+
     update() {
         const now = Date.now();
         Game.world.messages = Game.world.messages.filter(function(m) { 

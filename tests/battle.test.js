@@ -71,6 +71,28 @@ function testBumpingStartsABattleAndWinningIt() {
     assert(result.logClear, "what the battle told shouldn't be left in the play area's log: " + show);
 }
 
+function testBattleHungerAndEffects() {
+    const result = run(`
+        (function() {
+            ${ARENA}
+            Game.Hunger.setLevel(59.999, true);
+            Game.Effects.add(player, 'accuracy', 1, {amount: 2});
+            B.begin(goblin, 'player');
+            B.opening();
+            const beats = B.act({type: 'guard'});
+            return {
+                hunger: Game.Hunger.tag(),
+                lines: beats.map(b => b.text),
+                messages: Game.world.messages.map(m => m.text)
+            };
+        })();
+    `);
+    assert(result.hunger === 'HUNGRY', 'battle time should still advance hunger');
+    assert(!result.lines.concat(result.messages).some(text => text.includes("You're hungry!")),
+        'crossing a hunger threshold in combat should stay quiet');
+    assert(result.lines.includes('Your focus softens.'), 'an expiring combat effect should still be announced');
+}
+
 function testMonstersStartBattlesAndStrikeFirst() {
     const result = run(`
         (function() {
@@ -237,6 +259,7 @@ function testLosingABattle() {
 }
 
 module.exports = {
+    testBattleHungerAndEffects,
     testBumpingStartsABattleAndWinningIt,
     testMonstersStartBattlesAndStrikeFirst,
     testGuardRunAndSpeed,

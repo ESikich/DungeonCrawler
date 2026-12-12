@@ -858,9 +858,31 @@
         const desc = Game.ECS.getComponent(eid, 'descriptor') || {};
         const prog = Game.ECS.getComponent(eid, 'progress') || {level: 1, xp: 0, next: 1};
         const max = heroMaxHp();
-        const b = HERO_BOX;
-        const x = b.x + (1 - enter) * 380;
         ctx.save();
+        ctx.font = Game.font(14);
+        const tags = [];
+        const addTag = (text, color) => { if (text) tags.push({text, color}); };
+        for (const tag of [Game.Hunger.tag(), Game.Tiredness.tag(), Game.BodyHeat.tag(), Game.BodyHeat.wetTag()]) {
+            addTag(tag, '#ffd097');
+        }
+        if (s.battle.guarding || s.beat && (s.beat.kind === 'guard' || s.beat.guarded)) addTag('GUARD', '#bfe3ff');
+        for (const label of Game.Effects.labels(eid, true)) addTag(label, '#bfe3ff');
+
+        // Keep each label and its duration together. Grow upward so the command window stays clear.
+        let offset = 0, row = 0;
+        for (const tag of tags) {
+            const width = ctx.measureText(tag.text).width;
+            if (offset && offset + width > HERO_BOX.w - 28) {
+                row++;
+                offset = 0;
+            }
+            tag.x = offset;
+            tag.row = row;
+            offset += width + 14;
+        }
+        const extra = tags.length ? 12 + row * 18 : 0;
+        const b = {...HERO_BOX, y: HERO_BOX.y - extra, h: HERO_BOX.h + extra};
+        const x = b.x + (1 - enter) * 380;
         ctx.globalAlpha = enter;
         windowBox(ctx, x, b.y, b.w, b.h);
         // The portrait, framed.
@@ -902,12 +924,10 @@
         ctx.fillRect(tx + 28, b.y + 97, tw - 28, 6);
         ctx.fillStyle = '#4ab0ff';
         ctx.fillRect(tx + 28, b.y + 97, Math.round((tw - 28) * clamp(prog.xp / Math.max(1, prog.next), 0, 1)), 6);
-        // What's on the hero: guarding, potions.
-        const tags = (s.battle.guarding ? ['GUARD'] : []).concat(Game.Effects.labels(eid, true).map(l => l.replace(/ \(\d+t\)$/, '')));
-        if (tags.length) {
-            ctx.font = Game.font(12);
-            ctx.fillStyle = '#bfe3ff';
-            ctx.fillText(fitText(ctx, tags.join('  '), tw), tx, b.y + 120);
+        ctx.font = Game.font(14);
+        for (const tag of tags) {
+            ctx.fillStyle = tag.color;
+            ctx.fillText(tag.text, px + tag.x, b.y + 131 + tag.row * 18);
         }
         ctx.restore();
     }
