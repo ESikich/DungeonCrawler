@@ -45,7 +45,13 @@ class CRTShader {
     `;
 
     const fragmentShaderSource = `
+      // highp where there is one: a phone's mediump (16-bit) can't count
+      // hundreds of scanlines down the screen without them breaking up.
+      #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+      #else
       precision mediump float;
+      #endif
       varying vec2 vTextureCoord;
       uniform sampler2D uSampler;
       uniform float uTime;
@@ -58,6 +64,7 @@ class CRTShader {
       uniform float uSaturation;
       uniform vec2 uTexel;     // one source pixel, in texture coordinates
       uniform float uBlur;     // Gaussian sigma in source pixels (0 = sharp)
+      uniform float uScanLines; // scanlines from top to bottom (see scanlineCount)
 
       // The game picture softened like a CRT's beam: a 5x5 Gaussian around uv.
       vec4 softened(vec2 uv) {
@@ -103,10 +110,13 @@ class CRTShader {
         float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));
         color.rgb = mix(vec3(gray), color.rgb, uSaturation);
 
-        // scanlines
+        // scanlines: a slight dimming plus a faint phosphor-green band,
+        // each line a whole number of screen pixels tall.
         if (uScanlines) {
-          float scanline = sin(uv.y * 800.0) * 0.04;
-          color.rgb -= scanline;
+          float s = sin(uv.y * uScanLines * 6.2831853);
+          float band = smoothstep(-0.4, 0.4, s);   // near square, edges smoothed
+          color.rgb -= s * 0.04;
+          color.rgb = mix(color.rgb, vec3(0.0, 1.0, 0.255), 0.1 * band);
         }
 
         // glow: a little of the softened picture added back
@@ -154,6 +164,7 @@ class CRTShader {
         uSaturation: this.gl.getUniformLocation(this.shaderProgram, 'uSaturation'),
         uTexel: this.gl.getUniformLocation(this.shaderProgram, 'uTexel'),
         uBlur: this.gl.getUniformLocation(this.shaderProgram, 'uBlur'),
+        uScanLines: this.gl.getUniformLocation(this.shaderProgram, 'uScanLines'),
       },
     };
   }
@@ -218,8 +229,34 @@ class CRTShader {
     this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.NEAREST);
   }
 
+  // The shader canvas drawn at the screen's own pixels, so nothing rescales
+  // it (a stretched canvas gives uneven scanlines). Capped for huge screens.
+  fitToScreen() {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = this.canvas.clientWidth, cssH = this.canvas.clientHeight;
+    if (!cssW || !cssH) return;
+    let w = cssW * dpr, h = cssH * dpr;
+    const cap = Math.min(1, Math.sqrt(CRTShader.MAX_PIXELS / (w * h)));
+    w = Math.round(w * cap); h = Math.round(h * cap);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    this.scanLines = CRTShader.scanlineCount(cssH, dpr);
+  }
+
+  // How many scanlines fit the screen: about a 240-line set's worth, but
+  // each at least 2.5 CSS px tall so they stay visible on dense phone
+  // screens, and a whole number of device pixels so every line matches.
+  static scanlineCount(cssHeight, dpr) {
+    const device = cssHeight * dpr;
+    const period = Math.max(3, Math.round(Math.max(device / 240, 2.5 * dpr)));
+    return device / period;
+  }
+
   render(sourceCanvas) {
     if (!this.gl || !this.shaderProgram) return;
+    this.fitToScreen();
 
     // Update texture with source canvas
     this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
@@ -250,6 +287,7 @@ class CRTShader {
     // The blur is set in CSS pixels on screen; turn that into source pixels.
     const shown = this.canvas.clientWidth || sourceCanvas.width;
     this.gl.uniform1f(this.programInfo.uniformLocations.uBlur, this.settings.blur * sourceCanvas.width / shown);
+    this.gl.uniform1f(this.programInfo.uniformLocations.uScanLines, this.scanLines || 240);
 
     // Texture binding
     this.gl.activeTexture(this.gl.TEXTURE0);
@@ -271,6 +309,9 @@ class CRTShader {
   }
 }
 
+// The most pixels the shader canvas gets (about 2560 x 1440).
+CRTShader.MAX_PIXELS = 3.7e6;
+
 // Initialize CRT effects when the page loads
 window.addEventListener('load', function () {
   const gameCanvas   = document.getElementById('gameCanvas');
@@ -280,6 +321,7 @@ window.addEventListener('load', function () {
   function useCssCrtCurve() {
     shaderCanvas.style.display = 'none';
     if (crtScreen) {
+      crtScreen.classList.remove('webgl-crt');
       crtScreen.classList.add('css-crt-curve');
     }
   }
@@ -302,6 +344,8 @@ window.addEventListener('load', function () {
   (function renderCRT() {
     if (!crtShader && !start()) return;
     shaderCanvas.style.display = 'block';
+    // The shader draws the scanlines; the CSS ones are the fallback's.
+    if (crtScreen) crtScreen.classList.add('webgl-crt');
     if (Game.state) crtShader.setOutdoors(Game.Areas.outdoors());
     // The softening, as set in the dev panel (Game.Display).
     if (Game.Display) crtShader.settings.blur = Game.Display.settings.blur;

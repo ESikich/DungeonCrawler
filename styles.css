@@ -156,6 +156,10 @@ body::before {
   z-index: 10;
 }
 
+/* With the WebGL shader running, it draws the scanlines itself, sized to
+   the screen's pixels (crt-shader.js). */
+.crt-screen.webgl-crt::before { display: none; }
+
 /* Curvature/edge shading overlay */
 .crt-screen::after {
   content: '';
@@ -217,6 +221,8 @@ canvas {
   pointer-events: none;
   z-index: 5;
   transform-origin: center center;
+  /* Drawn at screen pixels; smooth if a huge screen's cap rescales it. */
+  image-rendering: auto;
 }
 
 #noiseCanvas {
