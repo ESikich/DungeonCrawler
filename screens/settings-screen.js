@@ -2,8 +2,9 @@
  *  Settings: sections, each a list of rows, all kept between visits.
  *    SOUND       a volume each for music, ambient sounds (rain) and sound
  *                effects (see Game.Sound)
- *    CONTROLS    the layout: auto, keyboard or touch (see Game.Layout),
- *                and under it what auto takes this device to be
+ *    CONTROLS    the layout: auto, keyboard or touch (see Game.Layout;
+ *                a phone or tablet has no keyboard), and under it what
+ *                auto takes this device to be
  *
  *  In a game they're a page of the menu (see screens/menu-screen.js); from
  *  the start screen, O (Select on the handheld) opens them on a panel of
@@ -23,7 +24,12 @@ Game.Settings = (function() {
         get: () => Sound.settings[channel],
         set: value => Sound.set(channel, value)
     });
-    const choice = (label, options, get, set, note) => ({label, options, get, set, note});
+    // (options may be a function, for options that depend on the device.)
+    const choice = (label, options, get, set, note) => ({
+        label, get, set, note,
+        get options() { return typeof options === 'function' ? options() : options; }
+    });
+    const LAYOUT_LABELS = {auto: 'Auto', keyboard: 'Keyboard', touch: 'Touch'};
     const DEVICE_NOTES = {
         mobile: 'A phone or tablet: Auto uses touch (until a key is pressed).',
         touchscreen: 'A computer with a touchscreen: Auto uses the keyboard.',
@@ -36,7 +42,7 @@ Game.Settings = (function() {
             volume('Sound effects', 'sfx')
         ]},
         {title: 'CONTROLS', rows: [
-            choice('Layout', [['auto', 'Auto'], ['keyboard', 'Keyboard'], ['touch', 'Touch']],
+            choice('Layout', () => Game.Layout.modes().map(m => [m, LAYOUT_LABELS[m]]),
                 () => Game.Layout.mode(), mode => Game.Layout.set(mode), () => DEVICE_NOTES[Game.Layout.device()])
         ]}
     ];

@@ -275,8 +275,13 @@ Game.Layout = (() => {
         for (const name in queries) p[name] = queries[name].matches;
         return classify(p);
     }
+    // The modes this device offers: a phone or tablet has no Keyboard (Auto
+    // already follows a real keyboard there), and one saved before is taken
+    // as Auto, so it can't be stuck without the handheld.
+    const modes = () => device() === 'mobile' ? MODES.filter(m => m !== 'keyboard') : MODES;
+    const current = () => modes().includes(mode) ? mode : 'auto';
     let used = null;   // the last input used: 'touch', or 'keys' (a keyboard or mouse)
-    const handheld = () => mode !== 'auto' ? mode === 'touch' : autoHandheld(device(), used);
+    const handheld = () => current() !== 'auto' ? current() === 'touch' : autoHandheld(device(), used);
     const sync = () => { if (browser) document.documentElement.classList.toggle('touch-layout', handheld()); };
     const use = kind => {
         if (used === kind) return;
@@ -297,12 +302,12 @@ Game.Layout = (() => {
     }
 
     return {
-        MODES, handheld, device, classify, autoHandheld,
-        mode: () => mode,
+        MODES, modes, handheld, device, classify, autoHandheld,
+        mode: current,
 
-        /** Lay the controls out for 'auto', 'keyboard' or 'touch', and keep it. */
+        /** Lay the controls out for 'auto', 'keyboard' or 'touch' (one of modes()), and keep it. */
         set(next) {
-            if (!MODES.includes(next)) return;
+            if (!modes().includes(next)) return;
             mode = next;
             if (storage) storage.setItem(KEY, mode);
             sync();
