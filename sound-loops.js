@@ -41,5 +41,9 @@ Game.SoundLoops = {
     "assets/sound/ambience/waves.ogg": {
         "frames": 8797950,
         "rate": 44100
+    },
+    "assets/sound/ambience/surf.ogg": {
+        "frames": 3759790,
+        "rate": 44100
     }
 };

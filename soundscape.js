@@ -23,7 +23,7 @@
  *  it takes over from the rain loops, which fade out under it. It's fetched
  *  the first time a storm brews, not with the rain: it's the big one.
  *
- *  A campfire crackling: the nearest one burning, loudest beside it and
+ *  Campfires crackling together, loudest beside them and
  *  fading out by FIRE_HEAR tiles away, more muffled the farther it is, from
  *  its side of the screen, and quieter once it burns low. Fetched the first
  *  time a fire is lit within earshot. In the cottage it's the hearth, while
@@ -64,7 +64,7 @@
  *  different each time (pitch and loudness), so a walk doesn't tick like a
  *  clock. Which sound depends on what's underfoot (stepSurface: cave,
  *  sand, water, ice, bridge, grass; snow once the ground holds snow), by
- *  STEP_SOUNDS: a splash in the water (one of five takes, never the same
+ *  STEP_SOUNDS: a footstep layered with a splash in water (one of five takes, never the same
  *  twice running), the chains and poles of a bridge jangling (one of two),
  *  the one footstep everywhere else. Seen from the hero's
  *  position changing by one tile (as Game.Walk sees a step to animate),
@@ -204,15 +204,16 @@ Game.Soundscape = (function() {
     const BIRD_SPRING = [59, 99];   // day of the year (0: Jan 1): arriving from Mar 1, all back by Apr 10
     const BIRD_FALL = [287, 333];   // ...leaving from Oct 15, all gone by Nov 30
 
-    // Waves on the shore: the nearest open water on the screen (not frozen
-    // over), full within WAVES_NEAR tiles, fading to nothing by its `hear`;
+    // Waves on the shore: the open water on the screen (not frozen
+    // over), each tile contributing most within WAVES_NEAR and fading to nothing by its `hear`;
     // from where the water lies around you (pan). The ocean breaks; a lake
     // only laps: quieter, heard less far, and duller (cutoff).
     const WAVES = {name: 'waves', url: 'assets/sound/ambience/waves.ogg'};
+    const SURF = {name: 'surf', url: 'assets/sound/ambience/surf.ogg'};
     const WAVES_NEAR = 1.5;      // tiles
     const WAVES_KIND = {
-        ocean: {gain: 0.2, hear: 14, cutoff: OPEN},
-        water: {gain: 0.1, hear: 8, cutoff: 2500}
+        ocean: {loop: SURF, gain: 0.2, hear: 10.5, cutoff: OPEN},
+        water: {loop: WAVES, gain: 0.1, hear: 6, cutoff: 2500}
     };
     const WAVES_PAN = 0.7;       // the farthest to one side they go
     const WAVES_FISHING = 0.5;   // while fishing, this share: under the splashes of the fish
@@ -229,7 +230,7 @@ Game.Soundscape = (function() {
     };
     // A step's loudness. Every step's file is levelled alike (STEP_LEVEL in the
     // build), so one gain makes a step on any surface, or down the stairs, as loud as the next...
-    const STEP_GAIN = 0.9;
+    const STEP_GAIN = 0.72;
     const STEP_GAIN_VARY = 0.2;  // ...give or take this share of it
     const STEP_PITCH_VARY = 0.07; // a step's speed (and pitch), 1 give or take this
     let lastPos = null;          // where the hero was last frame: {x, y, grid}
@@ -338,8 +339,8 @@ Game.Soundscape = (function() {
         },
 
         /**
-         * The campfire as heard: {gain, pan, cutoff} for the nearest fire
-         * burning within FIRE_HEAR tiles of the player (gain 0 when there's none);
+         * The campfire mix: {gain, pan, cutoff} for fires burning within
+         * FIRE_HEAR tiles of the player (gain 0 when there's none);
          * in the cottage, its hearth while lit.
          */
         campfire() {
@@ -347,20 +348,19 @@ Game.Soundscape = (function() {
             if (!Game.world || !Game.world.playerEid || !Game.Screens || !Game.Screens.has('game')) return silent;
             const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
             if (!pos) return silent;
-            let best = null, bestD = Infinity;
+            const mix = new Game.Sound.TileAmbience(FIRE_NEAR, FIRE_HEAR);
             const fires = Game.Areas.where() === 'cottage' ? [Game.Cottage.litHearth()].filter(Boolean)
                 : Game.Campfire.fires().filter(f => Game.Campfire.minutesLeft(f) > 0);
             for (const f of fires) {
                 const d = Math.hypot(f.x - pos.x, f.y - pos.y);
-                if (d < bestD) { best = f; bestD = d; }
+                const strength = !f.eid ? HEARTH : Game.Campfire.burningLow(f) ? FIRE_LOW : 1;
+                mix.add(d, clamp((f.x - pos.x) / FIRE_PAN, -0.8, 0.8), strength, f.eid ? 0 : HEARTH_ROOM);
             }
-            if (!best || (best.eid && bestD >= FIRE_HEAR)) return silent;
-            let near = 1 - smooth((bestD - FIRE_NEAR) / (FIRE_HEAR - FIRE_NEAR));
-            if (!best.eid) near = Math.max(HEARTH_ROOM, near);
+            if (!mix.gain) return silent;
             return {
-                gain: near * CAMPFIRE.gain * (!best.eid ? HEARTH : Game.Campfire.burningLow(best) ? FIRE_LOW : 1),
-                pan: clamp((best.x - pos.x) / FIRE_PAN, -0.8, 0.8),
-                cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, near)
+                gain: mix.gain * CAMPFIRE.gain,
+                pan: mix.pan,
+                cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, mix.proximity)
             };
         },
 
@@ -421,8 +421,11 @@ Game.Soundscape = (function() {
         /** The waves heard at `pos` on `grid` (see waves()). */
         wavesAt(grid, pos) {
             const silent = {gain: 0, pan: 0, cutoff: OPEN};
-            const reach = Math.max(...Object.values(WAVES_KIND).map(k => k.hear));
-            let best = 0, bestKind = null, sumW = 0, sumX = 0;
+            const reach = Math.ceil(Math.max(...Object.values(WAVES_KIND).map(k => k.hear)));
+            const mixes = {};
+            for (const [name, kind] of Object.entries(WAVES_KIND)) {
+                mixes[name] = new Game.Sound.TileAmbience(WAVES_NEAR, kind.hear, 4);
+            }
             for (let y = Math.max(0, pos.y - reach); y <= Math.min(grid.length - 1, pos.y + reach); y++) {
                 const row = grid[y];
                 for (let x = Math.max(0, pos.x - reach); x <= Math.min(row.length - 1, pos.x + reach); x++) {
@@ -431,15 +434,18 @@ Game.Soundscape = (function() {
                     if (!kind || Tile.isIce(tile)) continue;
                     const d = Math.hypot(x - pos.x, y - pos.y);
                     if (d >= kind.hear) continue;
-                    const near = 1 - smooth((d - WAVES_NEAR) / (kind.hear - WAVES_NEAR));
-                    if (near * kind.gain > best) { best = near * kind.gain; bestKind = kind; }
-                    const w = 1 / (1 + d * d);
-                    sumW += w;
-                    sumX += w * (x - pos.x) / Math.max(1, d);
+                    mixes[tile.kind].add(d, WAVES_PAN * (x - pos.x) / Math.max(1, d));
                 }
             }
-            if (!bestKind) return silent;
-            return {gain: best, pan: clamp(sumX / sumW, -1, 1) * WAVES_PAN, cutoff: bestKind.cutoff};
+            const layers = {};
+            let loudest = silent;
+            for (const [name, kind] of Object.entries(WAVES_KIND)) {
+                const mix = mixes[name];
+                const layer = {loop: kind.loop, gain: kind.gain * mix.gain, pan: mix.pan, cutoff: kind.cutoff};
+                layers[kind.loop.name] = layer;
+                if (layer.gain > loudest.gain) loudest = layer;
+            }
+            return {...loudest, layers};
         },
 
         /** Play a door, any but the last one played; returns its url. */
@@ -619,7 +625,13 @@ Game.Soundscape = (function() {
             }
             const surface = this.stepTaken();
             if (surface) {
-                playTake(this.stepSound(surface), STEP_GAIN * (1 + STEP_GAIN_VARY * (Math.random() * 2 - 1)), STEP_PITCH_VARY);
+                let gain = STEP_GAIN * (1 + STEP_GAIN_VARY * (Math.random() * 2 - 1));
+                if (surface === 'water') {
+                    // The default mix plays the tread at half the splash level.
+                    gain *= 0.425;
+                    playTake(STEP_SOUNDS.default, gain, STEP_PITCH_VARY);
+                }
+                playTake(this.stepSound(surface), gain, STEP_PITCH_VARY);
             }
             const rain = this.rain(), storm = this.storm();
             if (rain > 0) for (const loop of RAIN) Game.Sound.loop(loop.name, loop.url, 'ambient');
@@ -648,9 +660,12 @@ Game.Soundscape = (function() {
                 Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff, highpass});
             }
             const waves = this.waves();
-            if (waves.gain > 0) Game.Sound.loop(WAVES.name, WAVES.url, 'ambient');
-            const wavesGain = waves.gain * (this.fishing() ? WAVES_FISHING : 1);
-            Game.Sound.level(WAVES.name, wavesGain, {pan: waves.pan, cutoff: waves.cutoff, ease: ease(0.8)});
+            const fishingGain = this.fishing() ? WAVES_FISHING : 1;
+            for (const loop of [SURF, WAVES]) {
+                const layer = waves.layers?.[loop.name];
+                if (layer?.gain) Game.Sound.loop(loop.name, loop.url, 'ambient');
+                Game.Sound.level(loop.name, (layer?.gain || 0) * fishingGain, {pan: layer?.pan, cutoff: layer?.cutoff, ease: ease(0.8)});
+            }
             const fire = this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: ease(0.6)});

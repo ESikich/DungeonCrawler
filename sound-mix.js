@@ -3,13 +3,14 @@ Game.SoundMix = {
   "channels": {
     "ambient": 1,
     "sfx": 1,
-    "music": 1
+    "music": 0.85
   },
   "sounds": {
     "assets/sound/ambience/birds.ogg": 1,
     "assets/sound/ambience/cicadas.ogg": 1,
     "assets/sound/ambience/night.ogg": 1,
     "assets/sound/ambience/owls.ogg": 1,
+    "assets/sound/ambience/surf.ogg": 1,
     "assets/sound/ambience/waves.ogg": 1,
     "assets/sound/camp/campfire.ogg": 1,
     "assets/sound/weather/drizzle.ogg": 1,
@@ -53,9 +54,9 @@ Game.SoundMix = {
     "assets/sound/fishing/reel1.ogg": 1,
     "assets/sound/fishing/reel2.ogg": 1,
     "assets/sound/jingles/levelUp.ogg": 1,
-    "assets/sound/steps/bridge1.ogg": 1,
-    "assets/sound/steps/bridge2.ogg": 1,
-    "assets/sound/steps/footstep.ogg": 1,
+    "assets/sound/steps/bridge1.ogg": 0.6375,
+    "assets/sound/steps/bridge2.ogg": 0.6375,
+    "assets/sound/steps/footstep.ogg": 0.5,
     "assets/sound/steps/stairs1.ogg": 1,
     "assets/sound/steps/stairs2.ogg": 1,
     "assets/sound/steps/water1.ogg": 1,

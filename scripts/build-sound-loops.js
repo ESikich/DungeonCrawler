@@ -118,7 +118,8 @@ const LOOPS = [
     // Three and a half minutes of waves breaking on a shore; fades in over its
     // first 4 s and out over its last 9. The waves come unevenly, so a long
     // crossfade. A little lower quality, like the other long loops.
-    {source: 'waves.flac', out: 'ambience/waves.ogg', crossfade: 6, trim: 4, trimEnd: 9, quality: 4}
+    {source: 'waves.flac', out: 'ambience/waves.ogg', crossfade: 6, trim: 4, trimEnd: 9, quality: 4},
+    {source: 'surf.aiff', out: 'ambience/surf.ogg', crossfade: 6, quality: 4}
 ];
 
 // source file -> a piece of music.
@@ -177,7 +178,7 @@ const SPLITS = [
     // only its two loudest steps, where the metal jangles like chains (at
     // 1.7 s, ringing again at 1.9; and at 11.2 s), each up to just before the
     // next step (Game.Soundscape.STEP_SOUNDS.bridge). An MP3: kept as it is.
-    {source: 'footstepsBridge.mp3', out: n => `steps/bridge${n}.ogg`, takes: [[1.66, 2.38], [11.16, 11.62]], step: true},
+    {source: 'footstepsBridge.mp3', out: n => `steps/bridge${n}.ogg`, takes: [[1.66, 2.38], [11.16, 11.62]], step: true, width: 0.375},
     // A rumbling wind-up, then a blade ringing off a blade at 0.95 s: the
     // clang alone, from a tenth of a second before it, is a blow guarded
     // (Game.Soundscape.combat), landing as the blow does.
@@ -433,6 +434,7 @@ for (const shot of ONE_SHOTS) {
 
 for (const set of SPLITS) {
     let sound = decode(path.join(SOURCE, set.source));
+    if (set.width !== undefined) sound = narrow(sound, set.width);
     if (set.highpass) sound = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', `highpass=f=${set.highpass}:poles=2`, '-c:a', 'pcm_s16le', '-f', 'wav', '-'], writeWav(sound)));
     const takes = set.takes ? cutTakes(sound, set.takes, set.fadeIn) : split(sound, set.gap);
     if (!set.takes && takes.length !== set.count) throw new Error(`${set.source}: found ${takes.length} takes, expected ${set.count}`);

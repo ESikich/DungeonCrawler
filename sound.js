@@ -308,8 +308,34 @@ Game.Sound = (function() {
         }, fade * 1000 + 300);
     }
 
+    // Accumulate the energy of audible tiles for one ambience loop before applying its channel gain.
+    class TileAmbience {
+        constructor(near, reach, fullTiles = 1) {
+            this.near = near;
+            this.reach = reach;
+            this.fullTiles = fullTiles;
+            this.energy = 0;
+            this.panSum = 0;
+            this.proximitySum = 0;
+        }
+
+        add(distance, pan, strength = 1, floor = 0) {
+            const t = Math.min(1, Math.max(0, (distance - this.near) / (this.reach - this.near)));
+            const proximity = 1 - t * t * (3 - 2 * t);
+            const weight = Math.max(floor, proximity * this.near / Math.max(this.near, distance));
+            const energy = (weight * strength) ** 2;
+            this.energy += energy;
+            this.panSum += energy * pan;
+            this.proximitySum += energy * Math.max(floor, proximity);
+        }
+
+        get gain() { return Math.min(1, Math.sqrt(this.energy / this.fullTiles)); }
+        get pan() { return this.energy ? this.panSum / this.energy : 0; }
+        get proximity() { return this.energy ? this.proximitySum / this.energy : 0; }
+    }
+
     return {
-        CHANNELS, DEFAULTS, settings,
+        CHANNELS, DEFAULTS, settings, TileAmbience,
 
         /** Apply a development mix while the current scene keeps playing. */
         applyMix(mix) {
