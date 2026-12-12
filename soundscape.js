@@ -182,6 +182,7 @@ Game.Soundscape = (function() {
     const FIRE_PAN = 6;          // tiles to one side for the sound to be as far that way as it goes
     const OPEN = 20000;
     const COTTAGE_GAIN = 0.24;
+    const COTTAGE_HIGHPASS = 100; // Hz, trims exterior rumble inside the cottage
     const COTTAGE_CUTOFF = 1600; // Hz, for exterior ambience heard through the walls
     function hearsOutdoors() {
         return Game.Areas.outdoors() || Game.Areas.where() === 'cottage';
@@ -635,15 +636,16 @@ Game.Soundscape = (function() {
             Game.Sound.reverb(place === 'dungeon' ? DUNGEON_REVERB : 0, {ease: REVERB_EASE});
             const level = inside ? COTTAGE_GAIN : 1;
             const cutoff = inside ? COTTAGE_CUTOFF : OPEN;
+            const highpass = inside ? COTTAGE_HIGHPASS : 0;
             const mix = this.mix(rain, storm);
             // The rain and the storm follow the weather as it is (it comes on
             // and lets up gradually by itself): no ease of their own.
-            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: 0, cutoff}));
-            Game.Sound.level(STORM.name, mix.storm*level, {ease: 0, cutoff});
+            mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: 0, cutoff, highpass}));
+            Game.Sound.level(STORM.name, mix.storm*level, {ease: 0, cutoff, highpass});
             const wildlife = this.wildlife(rain);
             for (const [loop, gain] of [[NIGHT, wildlife.night], [OWLS, wildlife.owls], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
                 if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
-                Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff});
+                Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff, highpass});
             }
             const waves = this.waves();
             if (waves.gain > 0) Game.Sound.loop(WAVES.name, WAVES.url, 'ambient');
@@ -654,7 +656,7 @@ Game.Soundscape = (function() {
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: ease(0.6)});
             // In the cottage the music goes on, through the walls as the
             // weather's heard (until there's music of its own for indoors).
-            Game.Sound.muffleMusic(level, cutoff);
+            Game.Sound.muffleMusic(level, cutoff, highpass);
             const music = this.musicWanted(rain), now = Game.Sound.music();
             const grid = Game.world && Game.world.grid;
             if (this.fishing()) fishedOn = grid;

@@ -14,7 +14,7 @@
  *
  *    loop(name, url, channel)   a named loop, made (and fetched) the first
  *                               time it's asked for; it starts silent
- *    level(name, gain, {cutoff, pan, ease})
+ *    level(name, gain, {cutoff, highpass, pan, ease})
  *                               fade it to `gain` (0-1) over about `ease`
  *                               seconds, through a low-pass filter at
  *                               `cutoff` Hz if given (a muffled, farther
@@ -46,7 +46,7 @@
  *    stopMusic({fade, afterCurrent})
  *                               fade the music out over `fade` seconds, or
  *                               let the song playing now finish
- *    muffleMusic(gain, cutoff)  hear the music quieter and through a
+ *    muffleMusic(gain, cutoff, highpass)  hear the music quieter and through a
  *                               low-pass (e.g. indoors), at once
  *    reverb(wet, {ease})        how much of the sound effects echo, as in a
  *                               stone room (0 none: outdoors), fading there
@@ -85,7 +85,7 @@ Game.Sound = (function() {
     const preloads = new Set(); // urls to fetch as soon as sound can start
     let musicWanted = null;    // what should be playing, even before sound can start (see Music, below)
     let track = null;          // what is playing
-    const muffle = {gain: 1, cutoff: OPEN, nodes: null};   // the music as heard (e.g. through the cottage walls)
+    const muffle = {gain: 1, cutoff: OPEN, highpass: 0, nodes: null};   // the music as heard (e.g. through the cottage walls)
     const echo = {wet: 0, node: null};   // the sound effects' reverb: how much, and its level once made
 
     // The echo of a stone room: REVERB_TIME seconds of noise dying away
@@ -128,6 +128,14 @@ Game.Sound = (function() {
         return trim;
     }
 
+    function highpassNode(hz) {
+        const node = audio.createBiquadFilter();
+        node.type = 'highpass';
+        node.frequency.value = hz;
+        node.Q.value = -3.01; // No resonant peak at the cottage cutoff.
+        return node;
+    }
+
     function start() {
         if (audio || !AudioContextClass) return;
         audio = new AudioContextClass();
@@ -136,14 +144,15 @@ Game.Sound = (function() {
             buses[channel].gain.value = busGain(channel);
             buses[channel].connect(audio.destination);
         }
-        // All the music goes through one low-pass and level on its way to the music channel.
+        // All the music goes through the scene filters and level on its way to the music channel.
         const filter = audio.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.value = muffle.cutoff;
         const level = audio.createGain();
         level.gain.value = muffle.gain;
-        filter.connect(level).connect(buses.music);
-        muffle.nodes = {filter, level};
+        const highpass = highpassNode(muffle.highpass);
+        filter.connect(highpass).connect(level).connect(buses.music);
+        muffle.nodes = {filter, highpass, level};
         // The sound effects, as they are and also through the echo, at its level.
         const convolver = audio.createConvolver();
         convolver.buffer = impulse();
@@ -202,12 +211,13 @@ Game.Sound = (function() {
             const gain = audio.createGain();
             gain.gain.value = 0;
             const panner = audio.createStereoPanner ? audio.createStereoPanner() : null;
-            let chain = recordingTrim(loop.url, source).connect(filter).connect(gain);
+            const highpass = highpassNode(loop.highpass);
+            let chain = recordingTrim(loop.url, source).connect(filter).connect(highpass).connect(gain);
             if (panner) { panner.pan.value = loop.pan; chain = chain.connect(panner); }
             chain.connect(buses[loop.channel]);
             // Start partway round, so a loop doesn't always open on the same sound.
             source.start(0, Math.random() * (source.loopEnd || buffer.duration));
-            loop.nodes = {source, filter, gain, panner};
+            loop.nodes = {source, filter, highpass, gain, panner};
             applyLoop(loop);
         });
     }
@@ -217,6 +227,7 @@ Game.Sound = (function() {
         const t = audio.currentTime, tc = Math.max(0.01, loop.ease / 3);   // ~95% of the way in `ease` seconds
         loop.nodes.gain.gain.setTargetAtTime(loop.gain, t, tc);
         loop.nodes.filter.frequency.setTargetAtTime(loop.cutoff, t, tc);
+        loop.nodes.highpass.frequency.setTargetAtTime(loop.highpass, t, tc);
         if (loop.nodes.panner) loop.nodes.panner.pan.setTargetAtTime(loop.pan, t, tc);
     }
 
@@ -330,18 +341,18 @@ Game.Sound = (function() {
         /** Make the loop `name` playing `url` on `channel` (once; later calls do nothing). It starts silent. */
         loop(name, url, channel = 'ambient') {
             if (loops[name]) return;
-            loops[name] = {url, channel, gain: 0, cutoff: OPEN, pan: 0, ease: 1, nodes: null, loading: false};
+            loops[name] = {url, channel, gain: 0, cutoff: OPEN, highpass: 0, pan: 0, ease: 1, nodes: null, loading: false};
             if (audio) startLoop(loops[name]);
         },
 
         /** Fade the loop `name` to `gain` (0-1); see the top of the file. */
-        level(name, gain, {cutoff = OPEN, pan = 0, ease = 1} = {}) {
+        level(name, gain, {cutoff = OPEN, highpass = 0, pan = 0, ease = 1} = {}) {
             const loop = loops[name];
             if (!loop) return;
             // Each frame asks again: only pass on a real change (not the ease
             // alone, which would restart a quick change slowly partway there).
-            if (Math.abs(loop.gain - gain) < 0.002 && Math.abs(loop.cutoff - cutoff) < 1 && Math.abs(loop.pan - pan) < 0.005) return;
-            Object.assign(loop, {gain, cutoff, pan, ease});
+            if (Math.abs(loop.gain - gain) < 0.002 && Math.abs(loop.cutoff - cutoff) < 1 && loop.highpass === highpass && Math.abs(loop.pan - pan) < 0.005) return;
+            Object.assign(loop, {gain, cutoff, highpass, pan, ease});
             applyLoop(loop);
         },
 
@@ -390,13 +401,14 @@ Game.Sound = (function() {
          * Hear the music at `gain` (0-1) through a low-pass at `cutoff` Hz
          * (e.g. from inside the cottage), at once; muffleMusic(1) for as it is.
          */
-        muffleMusic(gain, cutoff = OPEN) {
-            if (muffle.gain === gain && muffle.cutoff === cutoff) return;
-            Object.assign(muffle, {gain, cutoff});
+        muffleMusic(gain, cutoff = OPEN, highpass = 0) {
+            if (muffle.gain === gain && muffle.cutoff === cutoff && muffle.highpass === highpass) return;
+            Object.assign(muffle, {gain, cutoff, highpass});
             if (!muffle.nodes) return;
             const t = audio.currentTime;
             muffle.nodes.level.gain.setTargetAtTime(gain, t, 0.01);
             muffle.nodes.filter.frequency.setTargetAtTime(cutoff, t, 0.01);
+            muffle.nodes.highpass.frequency.setTargetAtTime(highpass, t, 0.01);
         },
 
         /** How much of the sound effects echo (0-1), fading there over about `ease` seconds. */
