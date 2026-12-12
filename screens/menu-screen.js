@@ -84,7 +84,8 @@
     // The paper doll: column and row of each gear slot.
     const DOLL = {head: [1, 0], hands: [0, 1], body: [1, 1], legs: [1, 2], feet: [1, 3]};
     const GEAR_X = 28, GEAR_Y = 100, PACK_X = 210, PACK_Y = 100;
-    const gearPos = slot => ({x: GEAR_X + DOLL[slot][0] * (GEAR_CELL + GEAR_GAP), y: GEAR_Y + DOLL[slot][1] * (GEAR_CELL + GEAR_GAP)});
+    const GEAR_LABEL_H = 16;
+    const gearPos = slot => ({x: GEAR_X + DOLL[slot][0] * (GEAR_CELL + GEAR_GAP), y: GEAR_Y + DOLL[slot][1] * (GEAR_CELL + GEAR_LABEL_H + GEAR_GAP)});
     const packPos = i => ({x: PACK_X + (i % PACK_COLS) * (PACK_CELL + PACK_GAP), y: PACK_Y + Math.floor(i / PACK_COLS) * (PACK_CELL + PACK_GAP)});
 
     function inventory() {
@@ -946,9 +947,8 @@
         renderPack(screen);
     }
 
-    // A square slot: what's in it (its sprite, or its glyph), or the
-    // slot's name faintly when empty; outlined bright under the cursor.
-    function slot(x, y, size, item, label, selected) {
+    // A square slot with the item's sprite or glyph, outlined under the cursor.
+    function slot(x, y, size, item, selected) {
         ctx.fillStyle = selected ? 'rgba(70,70,140,0.9)' : 'rgba(0,0,0,0.35)';
         ctx.fillRect(x, y, size, size);
         ctx.strokeStyle = selected ? '#ffe066' : item ? '#667' : '#3a3a55';
@@ -982,11 +982,6 @@
                 ctx.fillText(String(count), x + size - 3, y + size - 3);
                 ctx.restore();
             }
-        } else if (label) {
-            ctx.save();
-            ctx.textBaseline = 'middle';
-            text(label, x + size / 2, y + size / 2, '#4a4a66', 11, 'center');
-            ctx.restore();
         }
     }
 
@@ -996,7 +991,8 @@
         const c = screen.cursor;
         for (const name of Object.keys(DOLL)) {
             const p = gearPos(name);
-            slot(p.x, p.y, GEAR_CELL, Items.wornIn(inv, name), name.toUpperCase(), c.area === 'gear' && c.slot === name);
+            slot(p.x, p.y, GEAR_CELL, Items.wornIn(inv, name), c.area === 'gear' && c.slot === name);
+            text(name.toUpperCase(), p.x + GEAR_CELL / 2, p.y + GEAR_CELL + 2, '#ccd', 12, 'center');
         }
     }
 
@@ -1008,9 +1004,9 @@
         const c = screen.cursor;
         for (let i = 0; i < cap; i++) {
             const p = packPos(i);
-            slot(p.x, p.y, PACK_CELL, items[i], '', c.area === 'pack' && c.cell === i);
+            slot(p.x, p.y, PACK_CELL, items[i], c.area === 'pack' && c.cell === i);
         }
-        const bottom = Math.max(gearPos('feet').y + GEAR_CELL, packPos(Math.max(0, cap - 1)).y + PACK_CELL);
+        const bottom = Math.max(gearPos('feet').y + GEAR_CELL + GEAR_LABEL_H, packPos(Math.max(0, cap - 1)).y + PACK_CELL);
         divider(bottom + 16);
         renderDetail(screen, GEAR_X, bottom + 32, PAGE_W - GEAR_X * 2);
     }
@@ -1024,7 +1020,7 @@
             return;
         }
         const item = picked.item;
-        const name = Items.nameWithCount(item) + (item.worn ? '  (worn)' : '') + (Items.stackLimit(item) > 1 ? '  (stacks to ' + Items.stackLimit(item) + ')' : '');
+        const name = Items.nameWithCount(item) + (Items.stackLimit(item) > 1 ? '  (stacks to ' + Items.stackLimit(item) + ')' : '');
         text(name, x, y, Game.Draw.rarityColor(item.rarity), 20);
         ctx.font = font(16);
         const notice = screen.notice && screen.notice.index === picked.index ? screen.notice.text : null;
@@ -1061,7 +1057,7 @@
     function renderPole(x, y) {
         const pole = Game.Fishing.pole();
         heading('POLE', x, y);
-        slot(x, y + 22, 46, pole, '', false);
+        slot(x, y + 22, 46, pole, false);
         text(pole ? pole.name : 'Fishing Pole', x + 62, y + 26, '#fff', 17);
         text(Game.controlHint('Press F beside water to fish.', 'Press A beside water to fish.'), x + 62, y + 50, '#8f8', 15);
     }
