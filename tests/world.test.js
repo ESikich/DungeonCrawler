@@ -28,15 +28,19 @@ function testGeneratedDungeon() {
 
 function testOverworldSeedChangesBetweenGames() {
     const result = run(`
-        const firstSeed = Game.world.overworldSeed;
-        Game.Controller.initGame();
-        const secondSeed = Game.world.overworldSeed;
-        ({firstSeed, secondSeed});
+        (() => {
+            const seeds = new Set([Game.world.overworldSeed]);
+            // Several new games can legitimately select the same fallback seed.
+            for (let i=0; i<10 && seeds.size===1; i++) {
+                Game.Controller.initGame();
+                seeds.add(Game.world.overworldSeed);
+            }
+            return [...seeds];
+        })()
     `);
 
-    assert(Number.isInteger(result.firstSeed), 'overworld seed should be an integer');
-    assert(Number.isInteger(result.secondSeed), 'new overworld seed should be an integer');
-    assert(result.firstSeed !== result.secondSeed, 'overworld seed should change between new games');
+    assert(result.every(Number.isInteger), 'overworld seeds should be integers');
+    assert(result.length > 1, 'new games should explore different worlds');
 }
 
 function testStartIsNeverStranded() {
@@ -163,20 +167,23 @@ function testOverworldMapToggle() {
             const savedCurrentSection = Game.Places.overworld(Game.world.overworldSection).grid === Game.world.grid;
             // Stand-in screens to pan across (put back below, so later tests
             // don't walk into copies of this one).
+            const base = Game.world.overworldSection;
             const realSections = {};
             for (let sx = 1; sx <= 7; sx++) {
-                realSections['ow:' + sx + ',0'] = Game.world.places['ow:' + sx + ',0'];
-                Game.world.places['ow:' + sx + ',0'] = {grid: Game.world.grid.map(row => row.slice()), section: {x: sx, y: 0}};
+                const section = {x:base.x+sx,y:base.y};
+                const key = Game.Places.overworldKey(section);
+                realSections[key] = Game.world.places[key];
+                Game.world.places[key] = {grid: Game.world.grid.map(row => row.slice()), section};
             }
             map.pan(1, 0);
-            const pannedEast = map.view.x === 1 && map.view.y === 0;
+            const pannedEast = map.view.x === base.x+1 && map.view.y === base.y;
             const startedSmoothPan = !!map.transition &&
-                map.transition.from.x === 0 &&
-                map.transition.to.x === 1;
+                map.transition.from.x === base.x &&
+                map.transition.to.x === base.x+1;
             map.pan(10, 0);
-            const clampedEast = map.view.x === 2;
+            const clampedEast = map.view.x === base.x+2;
             map.pan(-10, 0);
-            const clampedWest = map.view.x === 0;
+            const clampedWest = map.view.x === base.x;
 
             map.input('Escape', {key: 'Escape', preventDefault() {}});
             const closed = Game.Screens.is('game');
@@ -1213,22 +1220,36 @@ function testStarterCottage() {
         Game.Controller.initGame();
         const outside = Game.world.grid;
         const p = Game.ECS.getComponent(Game.world.playerEid,'position');
-        const start = {...p};
+        const door = cottageDoor(), cave = Game.Dungeons.entranceHere();
+        const wallGap = Math.max(Math.abs(door.x-cave.x)-1,door.y-2-cave.y,cave.y-door.y);
+        const spawnGap = Math.max(Math.abs(door.x-p.x)-1,door.y-2-p.y,p.y-door.y);
+        const steps = [[door.x,door.y+1,0]];
+        const distances = new Map([[door.x+','+(door.y+1),0]]);
+        for (const [x,y,d] of steps) {
+            for (const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+                const nx=x+dx, ny=y+dy, tile=outside[ny]?.[nx], key=nx+','+ny;
+                if (!tile?.walkable || ['cottageDoor','dungeonEntrance'].includes(tile.kind) || distances.has(key)) continue;
+                distances.set(key,d+1);
+                steps.push([nx,ny,d+1]);
+            }
+        }
+        const spawnWalk = distances.get(p.x+','+p.y);
+        const spaced = wallGap >= 7 && spawnGap >= 4 && spawnWalk >= 5 && spawnWalk <= 9 &&
+            distances.get(cave.x+','+(cave.y+1)) >= 13;
+        const bridge = steps.some(([x,y]) => outside[y][x].kind === 'bridge' &&
+            Game.OverworldGen.validBridge(outside,x,y));
         const move = (dx,dy) => Game.Controller.handleMove(dx,dy);
-        move(1,0);
-        move(0,-1);
-        const blocked = p.x === start.x+1 && p.y === start.y;
-        move(1,0);
+        Object.assign(p,{x:door.x,y:door.y+1});
         move(0,-1);
         const inside = Game.world.grid;
         const entered = Game.Areas.where() === 'cottage';
         const hasHearth = Game.Places.live().layout.furniture.filter(([kind])=>kind === 'wall-fireplace').length === 1;
         move(0,1);
-        const exited = Game.world.grid === outside && p.x === start.x+2 && p.y === start.y;
+        const exited = Game.world.grid === outside && p.x === door.x && p.y === door.y+1;
         move(0,-1);
         const revisited = entered && Game.world.grid === inside;
         Game.Controller.initGame();
-        return {blocked,entered,hasHearth,exited,revisited};
+        return {spaced,bridge,entered,hasHearth,exited,revisited};
     })()`);
     assert(Object.values(result).every(Boolean),'starter cottage wall, entrance, exit and revisit: '+JSON.stringify(result));
 }

@@ -18,12 +18,33 @@
  *  ========================= */
 
 (function() {
-    const {inBounds, randomSeed} = Game.Util;
+    const {inBounds} = Game.Util;
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    // Worlds rolled for a start that isn't cut off before carving a way out.
-    const MAX_START_ATTEMPTS = 25;
+    function findStart() {
+        const gen = Game.OverworldGen;
+        for (let radius = 1; radius <= 7; radius++) {
+            for (let y = -radius; y <= radius; y++) {
+                for (let x = -radius; x <= radius; x++) {
+                    if (Math.max(Math.abs(x),Math.abs(y)) !== radius) continue;
+                    const section = {x,y};
+                    if (!gen.sectionHasDungeon(section)) continue;
+                    const {grid,entrance} = gen.generateOverworldSection(section);
+                    if (!entrance || !grid.some(row => row.some(tile => tile.kind === 'bridge'))) continue;
+                    gen.matchOverworldSeams(grid,section);
+                    const bridges = [];
+                    grid.forEach((row,by) => row.forEach((tile,bx) => {
+                        if (tile.kind === 'bridge' && gen.validBridge(grid,bx,by)) bridges.push({x:bx,y:by});
+                    }));
+                    if (!bridges.length) continue;
+                    const site = Game.Cottage.findSite(grid,entrance,bridges,section);
+                    if (site) return site;
+                }
+            }
+        }
+        return null;
+    }
 
     // XP for finding somewhere new (Game.Places' 'place.discovered'), under a
     // monster's (3-20 a kill): a new overworld screen, or going into a dungeon
@@ -110,24 +131,19 @@
         },
 
         /**
-         * A new world's start screen made live (see OverworldGen.generateStart).
+         * Find a generated starting section and make it live.
          * Returns where the player starts, {x, y}.
          */
         newOverworld() {
-            // Reroll the world until the start isn't cut off (an island in a
-            // lake, say); the last try carves a way out instead.
-            let start = null;
-            for (let attempt = 1; ; attempt++) {
-                start = Game.OverworldGen.generateStart();
-                if (start.playable) break;
-                if (attempt === MAX_START_ATTEMPTS) {
-                    Game.OverworldGen.carveStartEscapePath(start.grid, start.spawn);
-                    break;
-                }
-                Game.world.overworldSeed = randomSeed();
+            const seed = typeof location !== 'undefined' && new URLSearchParams(location.search).get('seed');
+            if (seed && /^\d+$/.test(seed)) Game.world.overworldSeed = Number(seed);
+            let start = findStart();
+            if (!start) {
+                Game.world.overworldSeed = 2;
+                start = findStart();
             }
-            const section = {x: 0, y: 0};
-            Game.Cottage.place(start.grid,start.spawn);
+            if (!start) throw new Error('No playable starting section found.');
+            const section = start.section;
             Game.Places.add(Game.Places.overworldKey(section), {grid: start.grid, section, visited: true});
             Game.Dungeons.remember(section, start.entrance);
             Game.Places.showOverworld(section);

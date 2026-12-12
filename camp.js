@@ -222,6 +222,9 @@ Game.Camp = (function() {
         if (Game.Hunger.stage().from >= 60) addMessage('You wake up hungry. Find something to eat!');
         const chilled = Game.BodyHeat.wakeNote();
         if (chilled) addMessage(chilled);
+        if (kind === 'night' && Game.Areas.where() === 'cottage' && !Game.state.fishingPoleGiven) {
+            Game.Places.live().fishingGearDue = true;
+        }
         if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
     }
 
@@ -268,8 +271,12 @@ Game.Camp = (function() {
         if (!pos) return null;
         const spot = shoreSpotNear(pos.x, pos.y, playerEid);
         if (!spot) return null;   // nowhere fitting: try again another night
-        Game.state.fishingPoleGiven = true;
         sleep.fishingPoleLeft = true;
+        return leaveFishingGear(spot);
+    }
+
+    function leaveFishingGear(spot) {
+        Game.state.fishingPoleGiven = true;
         Game.Items.create('tackleBox', spot.x, spot.y);
         return Game.Items.create('fishingPole', spot.x, spot.y);
     }
@@ -351,7 +358,8 @@ Game.Camp = (function() {
         healWhileSleeping,
         wakeUp,
         placeStartBedroll,
-        deliverFishingPole
+        deliverFishingPole,
+        leaveFishingGear
     };
 })();
 

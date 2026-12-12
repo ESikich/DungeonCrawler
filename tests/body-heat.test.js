@@ -342,7 +342,9 @@ function testHearthWarmth() {
     const result = run(`(function() {
         Game.Controller.initGame();
         const move = (dx, dy) => Game.Controller.handleMove(dx, dy);
-        move(1, 0); move(0, -1); move(1, 0); move(0, -1);
+        const door = cottageDoor();
+        Object.assign(Game.ECS.getComponent(Game.world.playerEid,'position'), {x:door.x,y:door.y+1});
+        move(0,-1);
         const inside = Game.Areas.where() === 'cottage';
         const hearth = Game.Places.live().layout.furniture.find(([kind]) => kind === 'wall-fireplace' || kind === 'fireplace');
         const left = Math.floor(hearth[1]), row = Math.round(hearth[2]);

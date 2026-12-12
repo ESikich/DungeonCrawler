@@ -60,6 +60,11 @@ for (const script of smokeScripts) {
 }
 
 run(`
+    globalThis.cottageDoor = () => {
+        const grid = Game.world.grid;
+        const y = grid.findIndex(row => row.some(tile => tile.kind === 'cottageDoor'));
+        return {x:grid[y].findIndex(tile => tile.kind === 'cottageDoor'),y};
+    };
     globalThis.fakeRenderer = {
         init() { return true; },
         render() {}

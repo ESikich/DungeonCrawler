@@ -347,12 +347,13 @@ function testBedroll() {
             const near = pos && Math.abs(pos.x - p.x) + Math.abs(pos.y - p.y) <= 6;
             const onWalkable = pos && Game.world.grid[pos.y][pos.x].walkable;
 
+            const homeSection = Game.world.overworldSection;
             // It stays on the first screen when the player travels away and back.
             Game.Places.save();
-            Game.Places.showOverworld({x: 1, y: 0});
+            Game.Places.showOverworld({x: homeSection.x+1, y: homeSection.y});
             const awayCount = bedrolls().length;
             Game.Places.save();
-            Game.Places.showOverworld({x: 0, y: 0});
+            Game.Places.showOverworld(homeSection);
             const backCount = bedrolls().length;
 
             // Pick it up and sleep with it.
@@ -493,9 +494,9 @@ function testBedroll() {
 
             // Picked up, it's gone from the screen for good.
             Game.Places.save();
-            Game.Places.showOverworld({x: 1, y: 0});
+            Game.Places.showOverworld({x: homeSection.x+1, y: homeSection.y});
             Game.Places.save();
-            Game.Places.showOverworld({x: 0, y: 0});
+            Game.Places.showOverworld(homeSection);
             const leftBehind = bedrolls().length;
 
             return {startCount: start.length, near, onWalkable, awayCount, backCount, index, notice,

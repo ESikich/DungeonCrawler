@@ -206,7 +206,9 @@ function testHearthSound() {
         const move = (dx, dy) => Game.Controller.handleMove(dx, dy);
         const music = () => (SS.musicWanted(0) || {}).key || null;
         const musicOutside = music();
-        move(1, 0); move(0, -1); move(1, 0); move(0, -1);
+        const door = cottageDoor();
+        Object.assign(Game.ECS.getComponent(Game.world.playerEid,'position'), {x:door.x,y:door.y+1});
+        move(0,-1);
         const inside = Game.Areas.where() === 'cottage';
         const musicInside = music();
         const room = Game.Cottage.climate();

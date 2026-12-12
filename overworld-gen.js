@@ -1390,8 +1390,8 @@ Game.OverworldGen = (function() {
     /**
      * The world's start screen, for its seed: {grid, spawn, entrance,
      * playable}. playable is false if the start is cut off (an island in a
-     * lake, say): Game.Areas.newOverworld rerolls the seed, or carves a way
-     * out (carveStartEscapePath) when it runs out of tries.
+     * lake, say). Game.Areas.newOverworld chooses a playable start with a
+     * natural shoreline near the cottage.
      */
     function generateStart() {
         const start = buildStartSection();
@@ -1437,6 +1437,7 @@ Game.OverworldGen = (function() {
         seamKind,
         seamOutcome,
         MIN_START_LAND_TILES,
+        validBridge: onGrid(bridgeTileHasValidSpan),
         startAreaReach: onGrid(startAreaReach),
         startAreaIsPlayable: onGrid(startAreaIsPlayable),
         carveStartEscapePath: onGrid(carveStartEscapePath)

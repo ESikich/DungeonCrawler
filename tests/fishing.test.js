@@ -2,12 +2,55 @@
 const {run, assert} = require('./harness');
 
 function testFishingPoleDelivery() {
+    const cottage = run(`(() => {
+        Game.Controller.initGame();
+        const eid = Game.world.playerEid;
+        const pos = Game.ECS.getComponent(eid,'position');
+        const grid = Game.world.grid;
+        const home = Game.Places.get(Game.Cottage.key);
+        const dry = grid.map(row => row.map(() => Game.Tile.grass()));
+        const rejectsDry = !Game.Cottage.findSite(dry,Game.Dungeons.entranceHere(),[],home.section);
+        const generated = Game.OverworldGen.generateOverworldSection(home.section).grid;
+        Game.OverworldGen.matchOverworldSeams(generated,home.section);
+        const sameWater = grid.every((row,y) => row.every((tile,x) =>
+            Game.Tile.isWater(tile) === Game.Tile.isWater(generated[y][x])));
+        const originalBank = generated[home.bank.y][home.bank.x];
+        const naturalBank = originalBank.kind === 'sand' || Game.Tile.isGrass(originalBank);
+        const door = cottageDoor();
+        function sleepInBed(hour) {
+            Game.Cottage.enter(door.x,door.y);
+            const [,bx,by] = home.layout.furniture.find(([kind]) => kind === 'bed');
+            for (const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,2]]) {
+                pos.x = Math.floor(bx)+dx;
+                pos.y = Math.round(by)+dy;
+                if (home.grid[pos.y]?.[pos.x]?.walkable && Game.Cottage.besideBed(eid)) break;
+            }
+            Game.state.timeMinutes = hour * 60;
+            if (!Game.Camp.useBed(eid)) throw new Error('Could not use cottage bed');
+            const sleep = Game.state.sleep;
+            const woke = Game.Clock.updateSleep(sleep.startMs + sleep.durationMs);
+            Game.Camp.wakeUp(woke,eid,sleep);
+            Game.Cottage.leave();
+        }
+        sleepInBed(12);
+        const nap = !Game.state.fishingPoleGiven;
+        sleepInBed(23);
+        sleepInBed(23);
+        Object.assign(pos,home.bank);
+        const items = Game.ECS.getEntitiesAt(pos.x,pos.y).map(e => Game.ECS.getComponent(e,'item')?.name);
+        Game.Items.pickupAt(pos.x,pos.y);
+        return {rejectsDry,sameWater,naturalBank,nap,fishable:Game.Fishing.canFish(eid),
+            pole:items.filter(name => name === 'Fishing Pole').length === 1,
+            tackle:items.filter(name => name === 'Tackle Box').length === 1};
+    })()`);
+    assert(Object.values(cottage).every(Boolean),'cottage fishing shore and first overnight delivery: '+JSON.stringify(cottage));
     const result = run(`
         (function() {
             Game.Controller.initGame();
             const grid = Game.world.grid;
             const eid = Game.world.playerEid;
             const p = Game.ECS.getComponent(eid, 'position');
+            Object.assign(p,{x:12,y:8});
             // A clean camp: grass all round, a pond to the east with a sand shore.
             for (let y = p.y - 7; y <= p.y + 7; y++) {
                 for (let x = p.x - 7; x <= p.x + 7; x++) {
