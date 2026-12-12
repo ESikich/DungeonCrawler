@@ -76,12 +76,12 @@
         /**
          * A band across the middle of the screen while something takes a
          * while (the clock visibly running): `title` with dots, a bar filled
-         * to `share` in `color`, the clock and `detail` under it, and `hint`
+         * to `share` in `color`, an optional clock and `detail` under it, and `hint`
          * if given (a note, not keys: those go on the controls line, see
          * Game.HUD).
          * Centred on `y` (the middle of the play area if not given).
          */
-        progressBand(ctx, {title, share, detail, hint, color, y}) {
+        progressBand(ctx, {title, share, detail, hint, color, y, showClock = true}) {
             const canvas = ctx.canvas;
             const playHeight = Game.HUD.getBounds(canvas.width, canvas.height).y;
             y = y ?? playHeight / 2;
@@ -109,7 +109,7 @@
             ctx.strokeRect(bx, by, bw, 12);
             ctx.font = Game.font(18);
             ctx.fillStyle = '#ffe6aa';
-            ctx.fillText(Game.Clock.text() + '   ' + detail, canvas.width / 2, y + 26);
+            ctx.fillText(showClock ? Game.Clock.text() + '   ' + detail : detail, canvas.width / 2, y + 26);
             ctx.font = Game.font(16);
             ctx.fillStyle = '#9ab';
             if (hint) ctx.fillText(hint, canvas.width / 2, y + 48);
