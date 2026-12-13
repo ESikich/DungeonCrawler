@@ -527,13 +527,12 @@ Game.Shadows = (function() {
         return cached;
     }
 
-    // The shadows of every caster at rest (no sway) are kept on their own
-    // layer, rebuilt only when the light (whole game minutes), the grid, its
-    // place on screen or its casters change. Each frame copies it and redraws
-    // just the patches under trees whose canopy is swayed off rest: idle sway
-    // rounds to no shift, so that is only the trees a gust is passing.
-    let restCanvas = null;
-    let restCtx = null;
+    // Casters start at rest on a shared alpha layer. Its geometry is
+    // rebuilt only when the light (whole game minutes), the grid, its
+    // place on screen or its casters change. Between rebuilds wind updates
+    // repaint only the portions swept by moving canopies.
+    let casterCanvas = null;
+    let casterCtx = null;
     let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters, canvases}
     const SHADOW_REDRAW_SHARE = 0.75;   // past this share of casters to redraw, redraw them all
 
@@ -672,15 +671,15 @@ Game.Shadows = (function() {
         }
         prepareAhead(used);
 
-        if (!restCanvas) {
-            restCanvas = document.createElement('canvas');
-            restCtx = restCanvas.getContext('2d');
+        if (!casterCanvas) {
+            casterCanvas = document.createElement('canvas');
+            casterCtx = casterCanvas.getContext('2d');
         }
-        if (restCanvas.width !== W || restCanvas.height !== H) {
-            restCanvas.width = W;
-            restCanvas.height = H;
+        if (casterCanvas.width !== W || casterCanvas.height !== H) {
+            casterCanvas.width = W;
+            casterCanvas.height = H;
         }
-        const g = restCtx;
+        const g = casterCtx;
         g.save();
         g.clearRect(0, 0, W, H);
         g.beginPath();
@@ -720,29 +719,34 @@ Game.Shadows = (function() {
             shadowCanvas.width = W;
             shadowCanvas.height = H;
         }
+        // Keep the raw shadow layer between frames. Only casters whose
+        // rounded displacement changed expose pixels that need repainting.
+        // During fractional screen slides, the grid clip has partially
+        // covered edge pixels. Start those frames from rest to avoid blending
+        // into the same edge repeatedly.
+        const retainSway = Number.isInteger(originX) && Number.isInteger(originY);
         const g = shadowCtx;
         g.save();
         g.globalCompositeOperation = 'copy';
-        g.drawImage(restCanvas, 0, 0);
-
-        // A tree's canopy (and so most of its shadow) sways with the wind.
-        // The patches it covers at rest and swayed are cleared and redrawn,
-        // with every caster that reaches into them (1 px spare for smoothing).
+        if (!retainSway) g.drawImage(casterCanvas, 0, 0);
         const casters = rest.casters;
         const seconds = animationSeconds();
         const shift = Game.Wind.MAX_SHIFT * 0.8;
         const dirty = [];
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const c of casters) {
+            const previous = retainSway ? c.sway : 0;
             c.sway = c.tx >= 0 && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
-            if (!c.sway) continue;
-            const x0 = Math.floor(c.x + Math.min(0, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
-            const x1 = Math.ceil(c.x + c.w + Math.max(0, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
+            if (c.sway === previous) continue;
+            const x0 = Math.floor(c.x + Math.min(previous, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
+            const x1 = Math.ceil(c.x + c.w + Math.max(previous, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
             dirty.push(x0, y0, x1, y1);
             minX = Math.min(minX, x0); minY = Math.min(minY, y0);
             maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
         }
         if (dirty.length) {
+            const layer = retainSway ? casterCtx : shadowCtx;
+            layer.save();
             const redraw = [];
             for (const c of casters) {
                 const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
@@ -756,27 +760,27 @@ Game.Shadows = (function() {
                 }
             }
             const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
-            g.globalCompositeOperation = 'source-over';
-            g.beginPath();
-            g.rect(originX, originY, cols * T, rows * T);
-            g.clip();
+            layer.globalCompositeOperation = 'source-over';
+            layer.beginPath();
+            layer.rect(originX, originY, cols * T, rows * T);
+            layer.clip();
             if (!all) {
-                g.beginPath();
-                for (let i = 0; i < dirty.length; i += 4) g.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
-                g.clip();
+                layer.beginPath();
+                for (let i = 0; i < dirty.length; i += 4) layer.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
+                layer.clip();
             }
-            g.clearRect(0, 0, W, H);   // inside the clip: just the patches
-            g.imageSmoothingEnabled = true;
-            for (const c of all ? casters : redraw) g.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
+            layer.clearRect(0, 0, W, H);   // inside the clip: just the patches
+            layer.imageSmoothingEnabled = true;
+            for (const c of all ? casters : redraw) layer.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
+            layer.restore();
         }
-        g.restore();
 
         // Light blocked (alpha a) -> light multiplier 1 - k·a per channel,
         // blue-leaning as skylight fills shadows: colour the shadow
         // 1 - k·(1 - tint) where it is, then put white behind it, which
         // gives colour·a + white·(1 - a). Both are plain alpha blends.
         const k = SHADOW_OPACITY * light.strength;
-        g.save();
+        if (retainSway) g.drawImage(casterCanvas, 0, 0);
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = `rgb(${SHADOW_TINT.map(t => 255 - Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);

@@ -942,10 +942,24 @@ Game.Renderer = (function() {
             }
             if (timed) t = P.lap('render.leaves', t);
             const seconds = animationSeconds();
+            const matrix = ctx.getTransform();
+            // The handheld canvas clips much of the grid. Skip hidden tree
+            // art before looking up its seasonal sprite or evaluating the wind.
+            // A crown can lean beyond its tile, so include that overhang.
+            const size = Game.config.TILE_SIZE;
+            let firstX = 0, lastX = cols, firstY = 0, lastY = rows;
+            if (matrix.a > 0 && matrix.d > 0 && !matrix.b && !matrix.c) {
+                const margin = Math.ceil(Game.Wind.MAX_SHIFT) + 1;
+                firstX = Math.floor((-matrix.e / matrix.a - left - margin) / size);
+                lastX = Math.ceil(((ctx.canvas.width - matrix.e) / matrix.a - left + margin) / size);
+                firstY = Math.floor((-matrix.f / matrix.d - top - 1) / size);
+                lastY = Math.ceil(((ctx.canvas.height - matrix.f) / matrix.d - top + 1) / size);
+            }
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
                     if (!Game.Shadows.isCaster(tile.kind)) continue;
+                    if (tile.kind === 'tree' && (x < firstX || x >= lastX || y < firstY || y >= lastY)) continue;
                     renderCaster(tile, x, y,
                         left + x * Game.config.TILE_SIZE,
                         top + y * Game.config.TILE_SIZE,
