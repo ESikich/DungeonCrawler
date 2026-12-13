@@ -1,6 +1,6 @@
 """Plot the slowest walking rAF callback in each --profile-route capture.
 
-Usage: python scripts/route-flamechart.py before.cpuprofile after.cpuprofile output.svg
+Usage: python scripts/route-flamechart.py before.cpuprofile after.cpuprofile output.svg [walk|slide]
 Uses the sibling Chrome trace to align route markers and callback boundaries.
 """
 import bisect
@@ -11,7 +11,7 @@ from html import escape
 from pathlib import Path
 
 
-def capture(path):
+def capture(path, phase='walk'):
     marks, callbacks = [], []
     # Chrome's streamed JSON has one event per line. Large traces stay on disk.
     with path.with_suffix('.trace.json').open(encoding='utf-8') as stream:
@@ -26,12 +26,12 @@ def capture(path):
     marks.sort()
     times = [mark[0] for mark in marks]
 
-    def walking(callback):
+    def in_phase(callback):
         _, ts, tid = callback
         index = bisect.bisect_right(times, ts) - 1
-        return index >= 0 and marks[index][1].endswith('/walk') and marks[index][2] == tid
+        return index >= 0 and marks[index][1].endswith('/' + phase) and marks[index][2] == tid
 
-    duration, start, _ = max(filter(walking, callbacks))
+    duration, start, _ = max(filter(in_phase, callbacks))
     profile = json.loads(path.read_text(encoding='utf-8'))
     nodes = {node['id']: node for node in profile['nodes']}
     parents = {child: node['id'] for node in nodes.values() for child in node.get('children', [])}
@@ -66,8 +66,8 @@ def capture(path):
     return duration, rows, marks[bisect.bisect_right(times, start) - 1][1]
 
 
-def plot(paths, output):
-    captures = [capture(path) for path in paths]
+def plot(paths, output, phase='walk'):
+    captures = [capture(path, phase) for path in paths]
     width = 1160
     limit = max(16667, *(duration for duration, _, _ in captures))
     scale = (width - 60) / limit
@@ -99,5 +99,5 @@ def plot(paths, output):
 
 
 if __name__ == '__main__':
-    before, after, target = map(Path, sys.argv[1:])
-    plot([before, after], target)
+    before, after, target = map(Path, sys.argv[1:4])
+    plot([before, after], target, sys.argv[4] if len(sys.argv) > 4 else 'walk')

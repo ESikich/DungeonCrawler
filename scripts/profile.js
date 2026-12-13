@@ -18,6 +18,7 @@
  *   --sleep-weather  compare rendered sleep and morning with weather preparation on/off
  *   --profile-route  capture a CPU profile and trace of the active sleep/weather route
  *   --route-layers   compare the active route with shadows or cloud masks disabled
+ *   --cloud-bench    compare JS, Wasm and world-space cloud caching on the active route
  *   --camera-sweep   walk the area with the Pixel viewport and handheld camera at vsync
  *   --desktop-layout use the normal desktop view on that same route
  *   --measure-shadow-changes  write the summer scene's pixel-change schedule to --label.json
@@ -252,6 +253,11 @@ function costTable(results) {
             await sleep(100);
         }
         await sleep(2000);
+        if (opt('cloud-bench', false)) {
+            fs.mkdirSync(outDir, {recursive: true});
+            await require('./profile-clouds').run(evaluate, path.join(outDir,label+'.json'));
+            return;
+        }
         if (opt('measure-shadow-changes', false)) {
             await evaluate(require('./profile-shadow-day') + '\n;0');
             await evaluate("Game.Perf.setupScene('day'); 0");

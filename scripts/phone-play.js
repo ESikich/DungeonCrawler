@@ -9,6 +9,7 @@
  *   --sleep-weather  compare rendered sleep and morning with weather preparation on/off
  *   --profile-route  capture a CPU profile and trace of the active sleep/weather route
  *   --route-layers   compare the active route with shadows or cloud masks disabled
+ *   --cloud-bench    compare JS, Wasm and world-space cloud caching on the active route
  *   --camera-sweep   profile a continuous walk covering the entire seeded area
  *   --port N         local port for the phone's DevTools (default 9223)
  *   --serial S       adb device (default: adb's only device)
@@ -394,7 +395,7 @@ async function play(cdp, run, stamp) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const env = await cdp.eval(`({userAgent: navigator.userAgent, dpr: devicePixelRatio, viewport: innerWidth + 'x' + innerHeight})`);
     console.log(`${tab.url} | ${env.viewport} @${env.dpr}x`);
-    if (opt('sleep-weather', false) || opt('profile-route', false) || opt('route-layers', false) || opt('camera-sweep', false)) {
+    if (opt('sleep-weather', false) || opt('profile-route', false) || opt('route-layers', false) || opt('camera-sweep', false) || opt('cloud-bench', false)) {
         try {
             await cdp.send('Page.reload', {ignoreCache: true});
             await sleep(3000);
@@ -408,6 +409,10 @@ async function play(cdp, run, stamp) {
                 if (await cdp.eval(LAYOUT) !== start.layout) throw new Error('Handheld layout changed');
                 return {layout: start.layout, thermal: {before: start.thermal, after: thermal()}};
             };
+            if (opt('cloud-bench', false)) {
+                await require('./profile-clouds').run(expr=>cdp.eval(expr),path.join(outDir,label+'-'+stamp+'.json'),before,after);
+                return;
+            }
             if (opt('profile-route', false) || opt('camera-sweep', false)) {
                 const start = await before();
                 const prefix = path.join(outDir, label + '-' + stamp);
