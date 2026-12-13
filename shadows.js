@@ -238,14 +238,47 @@ Game.Shadows = (function() {
     // grow with sigma (box widths whose variances add up to sigma squared).
     const BOX_BLUR_FROM = 3;
     let blurTemp = new Float32Array(0);
+    // Rendering can start with JS while the optional accelerator loads.
+    let blurWasm = null;
+    if (typeof window !== 'undefined' && typeof fetch === 'function' && typeof WebAssembly !== 'undefined') {
+        fetch('assets/shadow-blur.wasm').then(response => {
+            if (!response.ok) throw new Error('Shadow blur unavailable');
+            return response.arrayBuffer();
+        }).then(bytes => WebAssembly.instantiate(bytes)).then(({instance}) => {
+            blurWasm = instance.exports;
+        }).catch(() => {}); // The JS implementation handles blocked or unavailable Wasm.
+    }
+
     function gaussianBlur(buf, w, h, sigma) {
-        if (blurTemp.length < w * h) blurTemp = new Float32Array(w * h);
+        const size = w * h;
+        const base = 65536; // reserve the first Wasm page for module data
+        const scratch = base + size * 4, weights = scratch + size * 4;
+        const r = Math.ceil(sigma * 3);
+        let cells;
+        if (blurWasm) {
+            const memory = blurWasm.memory;
+            const missing = weights + (2 * r + 1) * 4 - memory.buffer.byteLength;
+            try {
+                if (missing > 0) memory.grow(Math.ceil(missing / 65536));
+                cells = new Float32Array(memory.buffer, base, size);
+                cells.set(buf);
+            } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+                blurWasm = null;
+            }
+        }
+        if (!cells && blurTemp.length < size) blurTemp = new Float32Array(size);
         const tmp = blurTemp;
         if (sigma >= BOX_BLUR_FROM) {
             let narrow = Math.floor(Math.sqrt(4 * sigma * sigma + 1));
             if (narrow % 2 === 0) narrow--;
             const wide = narrow + 2;
             const narrowPasses = Math.round((12 * sigma * sigma - 3 * narrow * narrow - 12 * narrow - 9) / (-4 * narrow - 4));
+            if (cells) {
+                blurWasm.boxes(base, scratch, w, h, narrow, narrowPasses);
+                buf.set(cells);
+                return;
+            }
             for (let i = 0; i < 3; i++) {
                 const r = ((i < narrowPasses ? narrow : wide) - 1) / 2;
                 boxPass(buf, tmp, w, h, r, 1, w);     // along rows
@@ -253,11 +286,15 @@ Game.Shadows = (function() {
             }
             return;
         }
-        const r = Math.ceil(sigma * 3);
-        const kernel = new Float32Array(2 * r + 1);
+        const kernel = cells ? new Float32Array(blurWasm.memory.buffer, weights, 2 * r + 1) : new Float32Array(2 * r + 1);
         let sum = 0;
         for (let i = -r; i <= r; i++) sum += kernel[i + r] = Math.exp(-i * i / (2 * sigma * sigma));
         for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
+        if (cells) {
+            blurWasm.gaussian(base, scratch, weights, w, h, r);
+            buf.set(cells);
+            return;
+        }
         for (let y = 0; y < h; y++) {
             const row = y * w;
             for (let x = 0; x < w; x++) {
