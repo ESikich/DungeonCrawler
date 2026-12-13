@@ -72,7 +72,7 @@ function testStateResetsToFresh() {
     assert(result.screensAfterReset === 'start', 'resetAll() should go back to the start screen (got ' + result.screensAfterReset + ')');
     assert(result.entitiesAfterReset === 0, 'resetAll() should leave no entities behind (got ' + result.entitiesAfterReset + ')');
     assert(JSON.stringify(result.afterRestart) === JSON.stringify(result.fresh), 'resetGame() should start from freshState()');
-    assert(result.restart.screens === 'game' && result.restart.player && result.restart.entities > 1,
+    assert(result.restart.screens === 'game' && result.restart.player && result.restart.entities >= 1,
         'resetGame() should go straight into a new game (got ' + JSON.stringify(result.restart) + ')');
     assert(result.fresh.tackle && result.fresh.tackle.bait.worm > 0, 'a fresh state should carry the starter tackle box');
     assert(result.sameObject, 'resets should keep the same Game.state object');

@@ -301,44 +301,12 @@ function testMonsterCreation() {
     assert(result.hasAi, 'Game.Monsters.createFromData should create an AI entity');
 }
 
-function testStartBedrollReachable() {
-    const result = run(`
-        (function() {
-            const stuck = [];
-            const seeds = new Set();
-            for (let i = 0; i < 40; i++) {
-                Game.Controller.initGame();
-                seeds.add(Game.world.overworldSeed);
-                const grid = Game.world.grid;
-                const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-                const roll = Game.ECS.getEntitiesWith(['item', 'position'])
-                    .find(e => Game.ECS.getComponent(e, 'item').effect === 'sleep');
-                const b = Game.ECS.getComponent(roll, 'position');
-                const seen = new Set([p.x + ',' + p.y]);
-                const queue = [[p.x, p.y]];
-                let found = false;
-                while (queue.length && !found) {
-                    const [x, y] = queue.shift();
-                    if (x === b.x && y === b.y) { found = true; break; }
-                    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
-                        if (!Game.Util.inBounds(nx, ny) || seen.has(k) || !grid[ny][nx].walkable) continue;
-                        seen.add(k); queue.push([nx, ny]);
-                    }
-                }
-                if (!found) stuck.push(Game.world.overworldSeed);
-            }
-            return {stuck, worlds: seeds.size};
-        })();
-    `);
-    assert(result.worlds > 10, 'the reachability check should cover many worlds (got ' + result.worlds + ')');
-    assert(result.stuck.length === 0, 'the start bedroll should always be reachable (stuck in worlds ' + result.stuck + ')');
-}
-
 function testBedroll() {
     const result = run(`
         (function() {
             Game.Controller.initGame();
+            const spawn = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            Game.Items.create('bedroll', spawn.x, spawn.y);
             const bedrolls = () => Game.ECS.getEntitiesWith(['item', 'position'])
                 .filter(eid => Game.ECS.getComponent(eid, 'item').effect === 'sleep');
             const start = bedrolls();
@@ -517,7 +485,7 @@ function testBedroll() {
     assert(result.near && result.onWalkable, 'the bedroll should lie on open ground near the spawn');
     assert(result.awayCount === 0 && result.backCount === 1, 'ground items should stay on their own screen');
     assert(result.index >= 0, 'the bedroll should be picked up into the inventory');
-    assert(result.notice.mode === 'notice' && /Bedroll/.test(result.notice.title) && result.notice.pageCount === 1
+    assert(result.notice.mode === 'notice' && /Sleeping Bag/.test(result.notice.title) && result.notice.pageCount === 1
         && result.notice.mentionsNight && result.notice.mentionsStorm,
         'picking up the bedroll should open one notice about sleeping at night and storms');
     assert(!result.notice.again, 'the bedroll notice should only show the first time');
@@ -677,6 +645,5 @@ module.exports = {
     testEffectsAddUpAndWearOff,
     testMonsterCreation,
     testGlowSurvivesLeavingAPlace,
-    testStartBedrollReachable,
     testBedroll
 };

@@ -66,6 +66,14 @@ function testAngler() {
             // The first talk is his introduction, a page at a time; the last is said over his menu.
             const screen = Game.Screens.find('angler');
             const enter = () => screen.input('Enter', {key: 'Enter', preventDefault() {}});
+            out.offer = screen?.mode === 'offer' && /sleeping bag/.test(screen.say) && screen.rows().length === 2;
+            if (screen) {
+                screen.input('ArrowDown', {preventDefault() {}});
+                enter();
+                out.declined = screen.mode === 'intro' && /close to home/.test(screen.say)
+                    && screen.rows().length === 0;
+                enter();
+            }
             out.intro = !!screen && screen.mode === 'intro' && screen.say === A.INTRO[0] && /Nils/.test(screen.say);
             out.met = A.state().met;
             if (screen) for (let i = 1; i < A.INTRO.length; i++) enter();
@@ -210,6 +218,7 @@ function testAngler() {
         'Old Nils should stand on dry land at the water\'s edge a few steps from the player: ' + JSON.stringify(r));
     assert(r.talking && r.stayed && r.nilsStayed, 'walking into Nils should open the talk without moving either of you: ' + JSON.stringify(r));
     assert(r.waits && r.waitsOnlyThere, 'until you have met him, Nils should wait at the first shore, and not be at others: ' + JSON.stringify(r));
+    assert(r.offer && r.declined, 'Nils continues the conversation after the sleeping bag offer');
     assert(r.intro && r.met && r.afterIntro, 'the first talk should be his introduction, ending at his menu with a hope to see you around: ' + JSON.stringify(r));
     assert(r.tipCount === 4 && r.namesRig && r.water && r.allText, 'a talk should give the best rig and spot, the water, one more, and back to fishing: ' + JSON.stringify(r));
     assert(r.inOrder && r.backToFishing, 'asking should go through the four, then keep sending you back to fishing: ' + JSON.stringify(r));

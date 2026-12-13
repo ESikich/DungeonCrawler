@@ -262,15 +262,13 @@ function testHunger() {
             Game.Campfire.update();
             out.burnedOut = Game.Campfire.fires().length === 0 && /burns out/.test(last());
 
-            // --- Old Nils: a sandwich, and a spare tinderbox while you have none ---
+            // --- Old Nils: a sandwich, with the tinderbox reserved for the dragon ---
             Game.Controller.initGame();
             findPlayer();
             Game.state.playerGold = 100;
             out.sellsTinderbox = Game.Angler.stock().some(s => s.id === 'tinderbox');
             out.boughtTinderbox = Game.Angler.buy('tinderbox').ok && inv.items.some(it => it.effect === 'fire');
-            out.tinderboxNotice = Game.Screens.name() === 'notice' && Game.state.noticesSeen.Tinderbox === true;
             if (Game.Screens.find('notice')) Game.Screens.close('notice');
-            out.noSpareTinderbox = !Game.Angler.stock().some(s => s.id === 'tinderbox');
             out.boughtSandwich = Game.Angler.buy('sandwich').ok;
             const sandwich = inv.items.find(it => it.id === 'sandwich');
             H.setLevel(50, true);
@@ -348,54 +346,68 @@ function testHunger() {
     assert(result.rainBurned === 15, `in the rain a fire should burn 3x as fast: ${show}`);
     assert(result.burnedOut, `a fire should burn out and say so: ${show}`);
 
-    assert(result.sellsTinderbox && result.boughtTinderbox && result.noSpareTinderbox, `Nils should sell a tinderbox while you have none: ${show}`);
-    assert(result.tinderboxNotice, `buying the tinderbox should explain how it works: ${show}`);
+    assert(!result.sellsTinderbox && !result.boughtTinderbox, 'the tinderbox is a dragon reward');
     assert(result.boughtSandwich && result.sandwichAte, `Nils's sandwich should take 30 off: ${show}`);
 }
 
-// The first dungeon floor of the game has a tinderbox on it: once, away
-// from where the player arrives, and not if they already carry one.
-function testFirstDungeonTinderbox() {
-    const result = run(`
-        (function() {
-            const prog = Game.ECS.getComponent(Game.world.playerEid, 'progress');
-            prog.level = Math.max(prog.level, 2);
-            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-            const carried = inv.items.filter(it => it.effect === 'fire');
-            inv.items = inv.items.filter(it => it.effect !== 'fire');
-            const out = {};
+function testDragonRewards() {
+    const rewards = run(`(() => {
+        Game.Controller.initGame();
+        const results = [];
+        for (let i = 0; i < 6; i++) {
+            Game.Places.showOverworld({x: i, y: 0});
+            Game.ECS.getComponent(Game.world.playerEid, 'progress').level = 1;
             Game.Dungeons.enter();
-            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
-            const level = {grid: Game.world.grid, rooms: Game.Places.get(Game.Places.floorKey(-1)).rooms};
-            const boxes = () => Game.ECS.getEntitiesWith(['item']).filter(e => Game.ECS.getComponent(e, 'item').effect === 'fire');
-            for (const e of boxes()) Game.ECS.destroyEntity(e);
-
-            Game.state.firstTinderboxLeft = false;
-            const spot = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y);
-            const found = boxes();
-            const arrival = level.rooms.find(r => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height);
-            out.placed = !!spot && found.length === 1;
-            out.onFloor = !!spot && Game.world.grid[spot.y][spot.x].kind === 'floor' && !(spot.x === p.x && spot.y === p.y);
-            out.awayFromArrival = !!spot && (level.rooms.length < 2 || !arrival
-                || !(spot.x >= arrival.x && spot.x < arrival.x + arrival.width && spot.y >= arrival.y && spot.y < arrival.y + arrival.height));
-            out.once = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y) === null && boxes().length === 1;
-            for (const e of boxes()) Game.ECS.destroyEntity(e);
-
-            Game.state.firstTinderboxLeft = false;
-            inv.items.push(Object.assign(Game.Items.dataFor('tinderbox'), {id: 'tinderbox'}));
-            out.notWhenCarried = Game.Dungeons.leaveFirstTinderbox(level, p.x, p.y) === null && boxes().length === 0
-                && Game.state.firstTinderboxLeft === true;
-
+            const dragon = Game.ECS.getEntitiesWith(['breath'])[0];
+            const pos = Game.ECS.getComponent(dragon, 'position');
+            Game.Combat.kill(dragon, Game.world.playerEid);
+            const items = Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => Game.ECS.getComponent(e, 'item'));
+            results.push(items.filter(it => it?.kind === 'gear').map(it => it.name));
             Game.Dungeons.exit();
-            inv.items = inv.items.filter(it => it.effect !== 'fire').concat(carried);
-            return out;
-        })();
-    `);
-    const show = JSON.stringify(result);
-    assert(result.placed && result.onFloor, `the first dungeon floor should get a tinderbox on open floor: ${show}`);
-    assert(result.awayFromArrival, `the tinderbox should be in another room than the one the player arrives in: ${show}`);
-    assert(result.once, `only one tinderbox should ever be left: ${show}`);
-    assert(result.notWhenCarried, `no tinderbox should be left for a player who already has one: ${show}`);
+        }
+        return results;
+    })()`);
+    assert(JSON.stringify(rewards) === JSON.stringify([['Fishing Pole'], ['Tinderbox'],
+        ['Stringer'], ['Tackle Box'], [], []]), 'dragon rewards follow defeat order: ' + JSON.stringify(rewards));
 }
 
-module.exports = {testHunger, testFirstDungeonTinderbox};
+function testOpeningDungeonGold() {
+    const totals = run(`(() => {
+        const spawn = Game.Monsters.spawnAvoiding;
+        const roll = Game.Util.randInt;
+        const random = Math.random;
+        const totals = [];
+        try {
+            for (const guarded of [true, false]) {
+                Game.Controller.initGame();
+                Game.Monsters.spawnAvoiding = (x, y) => {
+                    if (guarded) Game.Monsters.createFromData(Game.Monsters.dataFor('rat'), x + 1, y);
+                };
+                Game.Util.randInt = (min, max) => min;
+                Game.Dungeons.enter();
+                Game.Dungeons.exit();
+                Game.Dungeons.enter();
+                // Fail every ordinary loot roll. Collect only what the inhabitants carried.
+                Math.random = () => 0.9999;
+                const hero = Game.world.playerEid;
+                for (const eid of Game.ECS.getEntitiesWith(['ai'])) {
+                    const pos = Game.ECS.getComponent(eid, 'position');
+                    Game.Combat.kill(eid, hero);
+                    Game.Items.pickupAt(pos.x, pos.y);
+                }
+                totals.push(Game.Angler.buy('bedroll').ok);
+                Math.random = random;
+                Game.Util.randInt = roll;
+            }
+        } finally {
+            Math.random = random;
+            Game.Util.randInt = roll;
+            Game.Monsters.spawnAvoiding = spawn;
+            Game.Controller.initGame();
+        }
+        return totals;
+    })()`);
+    assert(totals.every(Boolean), 'clearing the opening dungeon must pay for the sleeping bag even on the lowest rolls');
+}
+
+module.exports = {testHunger, testDragonRewards, testOpeningDungeonGold};

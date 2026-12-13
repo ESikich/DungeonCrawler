@@ -324,7 +324,7 @@ Game.Angler = (function() {
             if (pressed > 1.5) tips.push("You've been pounding that water. Fish wise up. Walk down the shore a ways; it'll come back in a few hours.");
         }
         if (!T.owned()) {
-            tips.push("Fishing a bare hook? That's a hard way to do it. I've got a spare tackle box I'd let go.");
+            tips.push("Short on gold? Dig worms on grass or net minnows by the shallows. Use them from your pack, then bring me the fillets.");
         } else {
             const rig = T.current();
             const left = rig && rig.bait ? T.state().bait[rig.bait] || 0 : null;
@@ -430,8 +430,8 @@ Game.Angler = (function() {
         `Casting is easy. Get your pole out (press ${Game.controlHint('F', 'A')}) down here at the water, pick a spot with the ${Game.controlHint('arrow keys', 'stick')} and press ${Game.controlHint('Enter', 'A')}. Then wait. When a fish bites, a marker sweeps across a bar: strike with ${Game.controlHint('Space', 'A')} while it's in the green. Too soon or too late and it spits the hook.`,
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
-        `Your tackle box changes what you catch: press ${Game.controlHint('T', 'Select')} while you're aiming. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.`,
-        "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets. Cook them over a fire and eat them to fill up and heal (I sell tinderboxes), or sell them to me. And don't fish one spot to death. Walk the shore.",
+        `Use bait or a lure from your pack to tie it on. Once you earn the tackle box, press ${Game.controlHint('T', 'Select')} while you're aiming. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.`,
+        "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets. Cook them over a fire and eat them to fill up and heal, or sell them to me. And don't fish one spot to death. Walk the shore.",
         "I move around, so I won't be at every shore. But I hope to see you around. Now, what can I do for you?"
     ];
 
@@ -470,8 +470,8 @@ Game.Angler = (function() {
     // --- The shop ---
 
     // What he sells: live bait by the half dozen (leeches only when the water's
-    // warm enough to find them), lures one at a time, a spare tackle box or
-    // tinderbox or waders while you have none, coffee, and a sandwich.
+    // warm enough to find them), lures one at a time,
+    // waders while you have none, coffee, and a sandwich.
     const STOCK = [
         {id: 'worm', bait: 'worm', qty: 6, price: 4, name: 'Worms (6)', desc: 'Fat nightcrawlers. Panfish, perch, bullheads: everything eats a worm.'},
         {id: 'leech', bait: 'leech', qty: 6, price: 9, name: 'Leeches (6)', desc: 'Ribbon leeches, a walleye and smallmouth favourite.'},
@@ -481,9 +481,8 @@ Game.Angler = (function() {
         {id: 'spoon', lure: 'spoon', price: 12, name: 'Spoon', desc: 'A wobbling spoon: pike, lake trout and salmon.'},
         {id: 'crankbait', lure: 'crankbait', price: 15, name: 'Crankbait', desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
         {id: 'topwater', lure: 'topwater', price: 18, name: 'Topwater plug', desc: 'For calm, warm evenings. Bass and pike blow up on it.'},
-        {id: 'tackleBox', item: 'tackleBox', price: 25, name: 'Tackle box', desc: 'His spare: hooks, bobbers, sinkers, two jigs, a spinner and some worms.'},
+        {id: 'bedroll', item: 'bedroll', price: Game.Items.dataFor('bedroll').price, name: 'Sleeping Bag', desc: 'Roll it out to camp overnight, nap, or shelter from a storm.'},
         {id: 'waders', item: 'waders', price: 30, name: 'Waders', desc: 'His old chest waders. Walk the shallows and stay dry, but they\'re heavy going.'},
-        {id: 'tinderbox', item: 'tinderbox', price: 10, name: 'Tinderbox', desc: 'Flint, steel and dry tinder, for a campfire to cook your catch.'},
         {id: 'tipUp', item: 'tipUp', price: 12, name: 'Tip-up', desc: 'For the ice: set it with a minnow and watch for the flag. Pike and walleye love them.'},
         {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'},
         {id: 'sandwich', item: 'sandwich', price: 5, name: 'Sandwich', desc: 'Ham and cheese on rye, from his cooler. Fills you up.'}
@@ -498,21 +497,21 @@ Game.Angler = (function() {
     /** What's for sale now: each with {id, name, desc, price, ok, why, have} (have: how many you've got). */
     function stock() {
         const T = Game.Tackle;
-        const ts = T.state();
         const water = Game.Fishing.environment().water.lake;
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         const gold = Game.state.playerGold || 0;
         const out = [];
         for (const s of STOCK) {
-            if (s.item === 'tackleBox' && T.owned()) continue;
-            if (s.item === 'tinderbox' && inv && inv.items.some(it => it.effect === 'fire')) continue;
+            if (s.item === 'bedroll' && inv?.items.some(it => it.effect === 'sleep')) continue;
             if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
             if (s.item === 'tipUp' && tipUpsOwned(inv) >= Game.TipUps.MAX_OUT) continue;
             let ok = true, why = '';
             if (s.bait === 'leech' && water < 50) { ok = false; why = 'none till the water warms'; }
+            else if ((s.bait || s.lure) && !T.owned() && Game.Items.roomFor(inv,
+                T.supply(s.bait ? 'bait' : 'lure', s.bait || s.lure)) < (s.qty || 1)) { ok = false; why = 'your pack is full'; }
             else if (s.item && Game.Items.roomFor(inv, Game.Items.dataFor(s.item)) < 1) { ok = false; why = 'your pack is full'; }
             else if (gold < s.price) { ok = false; why = 'not enough gold'; }
-            const have = s.bait ? ts.bait[s.bait] || 0 : s.lure ? ts.lures[s.lure] || 0
+            const have = s.bait ? T.count('bait', s.bait) : s.lure ? T.count('lure', s.lure)
                 : inv ? inv.items.filter(it => it.id === s.item).reduce((n, it) => n + Game.Items.countOf(it), 0) : 0;
             out.push({id: s.id, name: s.name, desc: s.desc, price: s.price, ok, why, have});
         }
@@ -520,7 +519,7 @@ Game.Angler = (function() {
     }
 
     /** Buy `id` from his stock. Returns {ok, say}: what he says to it. */
-    function buy(id) {
+    function buy(id, showNotice = true) {
         const s = STOCK.find(x => x.id === id);
         const row = stock().find(x => x.id === id);
         if (!s || !row) return {ok: false, say: "Don't have any of that."};
@@ -531,15 +530,15 @@ Game.Angler = (function() {
         }
         const T = Game.Tackle;
         if (s.bait) {
-            T.state().bait[s.bait] = (T.state().bait[s.bait] || 0) + s.qty;
+            T.change('bait', s.bait, s.qty);
         } else if (s.lure) {
-            T.addLure(s.lure);
+            T.change('lure', s.lure, 1);
         } else {
             const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
             const data = JSON.parse(JSON.stringify(Game.Items.dataFor(s.item)));
             data.id = s.item;
             Game.Items.addToPack(inv, data);   // (onto a stack of the same, if there's one)
-            Game.Items.showNotice(data);   // how it works, the first time (the tinderbox)
+            if (showNotice) Game.Items.showNotice(data);
         }
         Game.state.playerGold -= s.price;
         addMessage('You buy ' + s.name.replace(/ \(\d+\)$/, '').toLowerCase() + ' from ' + NAME + ' for ' + s.price + ' gold.');
@@ -547,7 +546,7 @@ Game.Angler = (function() {
             : s.lure ? 'Good choice. Try not to leave it in the rocks.'
             : s.item === 'thermos' ? 'Careful, it\'s hot.'
             : s.item === 'sandwich' ? 'Made it this morning. Ham and cheese, nothing fancy.'
-            : s.item === 'tinderbox' ? 'Keep it dry and it\'ll never let you down.'
+            : s.item === 'bedroll' ? 'Find a spot by the water before dark.'
             : s.item === 'waders' ? 'Mind you don\'t go in over the top. They fill up quick.'
             : s.item === 'tipUp' ? 'Watch for the flag. When it\'s up, run!'
             : 'Take care of it. It\'s caught a lot of fish.';

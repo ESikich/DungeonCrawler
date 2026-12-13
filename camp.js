@@ -3,8 +3,7 @@
  *  tree or rock; shelter under a tree from a storm; nap under a tree when
  *  sleepy; in the forest it keeps the rain and lightning off, see
  *  bedrollShelters), collapsing from tiredness (Game.Tiredness), healing while asleep
- *  (less when hungry, see Game.Hunger), waking up, the warning that night is coming, and what turns up around
- *  camp (the start bedroll, the first night's fishing pole). The clock
+ *  (less when hungry, see Game.Hunger), waking up and the warning that night is coming. The clock
  *  side of sleeping is Game.Clock.
  *  ========================= */
 
@@ -231,91 +230,6 @@ Game.Camp = (function() {
         if (Game.Hunger.stage().from >= 60) addMessage('You wake up hungry. Find something to eat!');
         const chilled = Game.BodyHeat.wakeNote();
         if (chilled) addMessage(chilled);
-        if (kind === 'night' && Game.Areas.where() === 'cottage' && !Game.state.fishingPoleGiven) {
-            Game.Places.live().fishingGearDue = true;
-        }
-        if (sleep && sleep.fishingPoleLeft) addMessage('Something is lying on the shore nearby...');
-    }
-
-    /**
-     * Put the bedroll on the ground a couple of steps from the start spawn, off
-     * the trail to the dungeon (which runs straight up from the spawn), on a
-     * tile the player can walk to: found by walking out from the spawn, so a
-     * walkable pocket boxed in by rocks or trees is never chosen.
-     */
-    function placeStartBedroll(spawn) {
-        const grid = Game.world.grid;
-        const steps = new Map([[spawn.x + ',' + spawn.y, 0]]);
-        const queue = [{x: spawn.x, y: spawn.y, d: 0}];
-        let best = null;
-        while (queue.length) {
-            const {x, y, d} = queue.shift();
-            if (d > 0 && x !== spawn.x && grid[y][x].kind !== 'dungeonEntrance') {
-                const score = Math.abs(d - 2) * 10 + (x < spawn.x ? 1 : 0);  // 2 steps away, east first
-                if (!best || score < best.score) best = {x, y, score};
-            }
-            if (d >= 6) continue;
-            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
-                if (!inBounds(nx, ny) || steps.has(k) || !grid[ny][nx].walkable) continue;
-                steps.set(k, d + 1);
-                queue.push({x: nx, y: ny, d: d + 1});
-            }
-        }
-        if (!best) best = {x: spawn.x, y: Math.max(0, spawn.y - 1)};
-        return Game.Items.create('bedroll', best.x, best.y);
-    }
-
-    /**
-     * The first time the player sleeps through a night, a fishing pole (with a
-     * tackle box) turns up on the shore near their camp, halfway through the night (call after each
-     * Game.Clock.updateSleep with the sleep it was given). Returns its entity on
-     * the step it's left, else null.
-     */
-    function deliverFishingPole(sleep, playerEid) {
-        if (!sleep || sleep.kind !== 'night' || Game.state.fishingPoleGiven) return null;
-        if (!Game.Areas.outdoors()) return null;
-        if (Game.Clock.totalMinutes() < (sleep.from + sleep.to) / 2) return null;
-        const pos = Game.ECS.getComponent(playerEid, 'position');
-        if (!pos) return null;
-        const spot = shoreSpotNear(pos.x, pos.y, playerEid);
-        if (!spot) return null;   // nowhere fitting: try again another night
-        sleep.fishingPoleLeft = true;
-        return leaveFishingGear(spot);
-    }
-
-    function leaveFishingGear(spot) {
-        Game.state.fishingPoleGiven = true;
-        Game.Items.create('tackleBox', spot.x, spot.y);
-        return Game.Items.create('fishingPole', spot.x, spot.y);
-    }
-
-    /**
-     * Open ground beside water a few steps from (x, y), for leaving something
-     * on the shore: sand first, then in sight of the player, then about 3 steps
-     * away. Null if there's none within 6 steps.
-     */
-    function shoreSpotNear(x, y, playerEid) {
-        const grid = Game.world.grid;
-        const vision = Game.ECS.getComponent(playerEid, 'vision');
-        const R = 6;
-        let best = null;
-        for (let ty = y - R; ty <= y + R; ty++) {
-            for (let tx = x - R; tx <= x + R; tx++) {
-                if (!inBounds(tx, ty) || (tx === x && ty === y)) continue;
-                const tile = grid[ty][tx];
-                if (!tile.walkable) continue;
-                const sand = tile.kind === 'sand';
-                if (!sand && !Tile.isGrass(tile)) continue;
-                if (!campSiteAt(tx, ty).water) continue;
-                if (Game.ECS.getEntitiesAt(tx, ty).length) continue;
-                const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));
-                const seen = !vision || !vision.visible || vision.visible.has(tx + ',' + ty);
-                const score = (sand ? 0 : 100) + (seen ? 0 : 50) + Math.abs(d - 3) * 5 + Math.abs(tx - x) + Math.abs(ty - y);
-                if (!best || score < best.score) best = {x: tx, y: ty, score};
-            }
-        }
-        return best;
     }
 
     /**
@@ -365,10 +279,7 @@ Game.Camp = (function() {
         campHint,
         sleepHealing,
         healWhileSleeping,
-        wakeUp,
-        placeStartBedroll,
-        deliverFishingPole,
-        leaveFishingGear
+        wakeUp
     };
 })();
 

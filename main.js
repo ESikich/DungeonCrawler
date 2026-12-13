@@ -43,7 +43,7 @@ Game.Controller = (function() {
     function newRun() {
         const spawn = Game.Areas.newOverworld();
         Game.world.playerEid = createPlayer(spawn.x, spawn.y);
-        Game.Camp.placeStartBedroll(spawn);
+        addMessage('Follow the trail to the dungeon. Defeat its dragon to earn a Fishing Pole.');
 
         const vision = ecs.getComponent(Game.world.playerEid, 'vision');
         vision.radius = 8;

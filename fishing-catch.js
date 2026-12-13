@@ -94,7 +94,7 @@ Object.assign(Game.Fishing, (function() {
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         if (!inv) return false;
         const newKinds = new Set(species.filter(id => !filletsInBag(inv, id)));
-        return Game.Items.packItems(inv).length + newKinds.size <= inv.capacity;
+        return Game.Items.packItems(inv).filter(it => it.kind !== 'catch').length + newKinds.size <= inv.capacity;
     }
 
     /** Whether there's room for one more fish of species `id`, with what's marked to clean on the stringer. */
@@ -234,11 +234,12 @@ Object.assign(Game.Fishing, (function() {
         const wait = perHour > 0 ? -Math.log(Math.max(1e-9, rng())) / perHour * 60 : Infinity;
         addMessage(iced ? 'You chip a hole in the ice and drop your line...'
             : rig ? 'You cast your ' + rig.name.toLowerCase() + '...' : 'You cast your line...');
-        const base = {ok: true, x, y, t: env.t, h, rig, retrieve};
+        const maxWait = Game.Fishing.maxWaitFor(rig);
+        const base = {ok: true, x, y, t: env.t, h, rig, retrieve, maxWait};
         // Snags: somewhere in the wait, rocks and weeds may catch the line
         // first (along a retrieve: on one of its tiles, the snaggier the likelier).
         const snagOdds = !rig ? 0 : retrieve ? Game.Fishing.retrieveSnagChance(rig, retrieve) : Game.Tackle.snagChance(rig, h);
-        const before = Math.min(MAX_WAIT, wait);
+        const before = Math.min(maxWait, wait);
         if (snagOdds && rng() < snagOdds) {
             let snagAt = 1 + Math.floor(rng() * before * 0.999), at = null;
             if (retrieve) {
@@ -250,7 +251,7 @@ Object.assign(Game.Fishing, (function() {
                 return Object.assign(base, {snagAt, wait: snagAt, rng, at: tile ? {x: tile.x, y: tile.y, i: at} : null, h: tile ? tile.h : h});
             }
         }
-        if (wait > MAX_WAIT) return Object.assign(base, {wait: Infinity});
+        if (wait > maxWait) return Object.assign(base, {wait: Infinity});
         // Which fish: by its share of the bites.
         const sp = BY_ID[list[pickWeighted(list, s => s.rate, rng)].id];
         if (!retrieve) {
@@ -261,7 +262,7 @@ Object.assign(Game.Fishing, (function() {
         // how long the lure spends there), at the nearest minute it's there.
         const rateOn = tileList => (tileList.find(s => s.id === sp.id) || {rate: 0}).rate;
         const at = pickWeighted(retrieve.tiles, (tile, i) => tile.w * rateOn(along.perTile[i]), rng);
-        const minute = Game.Fishing.minuteOnTile(retrieve, at, Math.max(1, wait), MAX_WAIT);
+        const minute = Game.Fishing.minuteOnTile(retrieve, at, Math.max(1, wait), maxWait);
         if (minute === null) return Object.assign(base, {wait: Infinity});
         const tile = retrieve.tiles[at];
         const lure = Game.Fishing.lureAt(retrieve, minute);   // where it is when it's hit
@@ -310,11 +311,11 @@ Object.assign(Game.Fishing, (function() {
         plan.baitNote = plan.rig ? Game.Tackle.spendBait(plan.rig) : '';
     }
 
-    /** A cast that waited MAX_WAIT minutes for nothing (the clock already ran). */
+    /** A cast that reached its wait limit for nothing (the clock already ran). */
     function noBite(plan) {
-        pressPlan(plan, 0.1);
-        addMessage(MAX_WAIT + ' minutes pass without a bite.');
-        return {ok: true, waited: MAX_WAIT, bite: false};
+        pressPlan(plan, 0.1 * plan.maxWait / MAX_WAIT);
+        addMessage(plan.maxWait + ' minutes pass without a bite.');
+        return {ok: true, waited: plan.maxWait, bite: false};
     }
 
     /**
@@ -352,7 +353,7 @@ Object.assign(Game.Fishing, (function() {
         // of everything on the stringer) can rule out keeping.
         const rule = Game.FishingRules.verdict(sp.id, size.inches, Game.Astro.date(Game.Clock.day()), Game.FishingRules.todaysTally());
         const inv = Game.ECS.getComponent(eid, 'inventory');
-        const bagFull = !inv || !canStoreFillets(sp.id);
+        const bagFull = !hasStringer() && Game.Items.packFull(inv);
         const mustRelease = !rule.keep ? 'You have to let it go: ' + rule.why + '.'
             : bagFull ? 'Your bag is full, so you have to let it go.' : null;
         const pending = {
@@ -379,7 +380,7 @@ Object.assign(Game.Fishing, (function() {
             return snagged(plan);
         }
         if (plan.wait === Infinity) {
-            Game.Clock.advance(MAX_WAIT);
+            Game.Clock.advance(plan.maxWait);
             return noBite(plan);
         }
         Game.Clock.advance(plan.wait);
@@ -434,7 +435,7 @@ Object.assign(Game.Fishing, (function() {
         const plan = planCast(x, y, rng, rig);
         if (!plan.ok) return plan;
         return {ok: true, phase: 'wait', plan, waited: 0, carry: 0,
-            until: plan.wait === Infinity ? MAX_WAIT : plan.wait};
+            until: plan.wait === Infinity ? plan.maxWait : plan.wait};
     }
 
     /** The cast `f` is over: phase 'done', with what happened in f.result (its `catch` when a fish was landed). */
@@ -536,12 +537,16 @@ Object.assign(Game.Fishing, (function() {
         c.decided = true;
         const sp = BY_ID[c.species];
         let kept = false;
-        if (keep && !c.mustRelease) {
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        if (keep && !c.mustRelease && (hasStringer() || !Game.Items.packFull(inv))) {
             if (!Game.state.stringer) Game.state.stringer = {fish: [], row: 0};
-            Game.state.stringer.fish.push({species: sp.id, size: c.size, choice: 'clean'});
+            const fish = {species: sp.id, size: c.size, choice: canStoreFillets(sp.id) ? 'clean' : 'release'};
+            if (hasStringer()) Game.state.stringer.fish.push(fish);
+            else inv.items.push({...fish, kind: 'catch', effect: 'manageCatch', name: sp.name, sprite: 'fish.' + sp.id,
+                reusable: true, desc: 'Fresh catch. Put the pole away to clean or release it.'});
             Game.FishingRules.count(sp.id, c.size.inches, Game.FishingRules.todaysTally());
             kept = true;
-            addMessage('You put the ' + sp.name + ' on your stringer.');
+            addMessage('You put the ' + sp.name + (hasStringer() ? ' on your stringer.' : ' in your pack.'));
         } else {
             addMessage('You let the ' + sp.name + ' go.');
         }
@@ -576,7 +581,7 @@ Object.assign(Game.Fishing, (function() {
         ];
         const held = stringerFish();
         if (held.length) {
-            lines.push('On your stringer: ' + held.length + ' (' + stringerMinutes(held) + ' min to clean).');
+            lines.push((hasStringer() ? 'On your stringer: ' : 'In your pack: ') + held.length + ' (' + stringerMinutes(held) + ' min to clean).');
         }
         if (c.mustRelease) lines.push('', ...wrapText(c.mustRelease, 44));
         return {species: sp.id, title: 'You caught a ' + sp.name + '!', lines, canKeep: !c.mustRelease, choice: c.choice, meter: sizeMeter(sp, c.size.inches),
@@ -585,8 +590,19 @@ Object.assign(Game.Fishing, (function() {
 
     // --- The stringer: kept fish, alive until you're done fishing ---
 
+    function hasStringer() {
+        return Game.ECS.getComponent(Game.world.playerEid, 'inventory')?.items.some(it => it.effect === 'stringer');
+    }
+
     function stringerFish() {
-        return Game.state.stringer ? Game.state.stringer.fish : [];
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        return (Game.state.stringer?.fish || []).concat(inv?.items.filter(it => it.kind === 'catch') || []);
+    }
+
+    function removeCatch(fish) {
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        const list = inv.items.includes(fish) ? inv.items : Game.state.stringer.fish;
+        list.splice(list.indexOf(fish), 1);
     }
 
     function stringerMinutes(fish) {
@@ -600,7 +616,7 @@ Object.assign(Game.Fishing, (function() {
      */
     function markStringer(row, choice) {
         const s = Game.state.stringer;
-        const f = s && s.fish[row];
+        const f = s && stringerFish()[row];
         if (!f) return false;
         const want = choice || (f.choice === 'clean' ? 'release' : 'clean');
         if (want === f.choice) return false;
@@ -646,13 +662,13 @@ Object.assign(Game.Fishing, (function() {
         for (const f of fish) {
             if (f.choice === 'clean' && filletsFit(toClean.map(x => x.species).concat(f.species))) toClean.push(f);
         }
+        for (const f of fish) if (!toClean.includes(f)) removeCatch(f);
         const goBack = fish.length - toClean.length;
         if (goBack) addMessage('You let ' + goBack + ' fish go.');
         if (!toClean.length) {
             Game.state.stringer = null;
             return null;
         }
-        s.fish = toClean;
         s.row = 0;
         return {carry: 0, cleaned: 0, minutes: 0};
     }
@@ -684,7 +700,7 @@ Object.assign(Game.Fishing, (function() {
             c.minutes += step;
             now.fish.cleaned = now.done + step;
             if (now.fish.cleaned < now.needed) continue;
-            stringerFish().shift();
+            removeCatch(now.fish);
             addFillets(inv, fishItem(now.species, now.fish.size));   // (room was checked in startCleaning)
             c.cleaned++;
             addMessage('You clean the ' + now.species.name.toLowerCase() + ' (' + now.needed + ' min).');
@@ -769,7 +785,7 @@ Object.assign(Game.Fishing, (function() {
         RAW_SICK_CHANCE, RAW_SICK_HP,
         weightText, cleanMinutes, fishItem, addFillets, cookFillets, eatFillets, inRange, startTarget,
         cast, hooksetFor, startCast, updateFishing, setHook, reelIn, decide, catchCard,
-        stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning,
+        hasStringer, stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning,
         pole, usePole
     };
 })());
@@ -812,6 +828,18 @@ Object.assign(Game.Fishing, (function() {
 
     // Beside water, the fishing pole takes you down to the shore (see
     // Game.Areas.enterShore); at the shore, it aims a cast.
+    Game.Events.on('item.pickedUp', ({item}) => {
+        if (item.effect !== 'stringer' || !Game.state.stringer) return;
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        Game.state.stringer.fish = Game.Fishing.stringerFish();
+        inv.items = inv.items.filter(it => it.kind !== 'catch');
+    });
+
+    Game.Items.registerEffect('manageCatch', () => {
+        Game.Events.emit('fishing.reviewCatch');
+        return true;
+    });
+
     Game.Items.registerEffect('fish', (item, playerEid) => {
         if (!Game.Areas.outdoors()) {
             addMessage('Stand right next to WATER to fish!');

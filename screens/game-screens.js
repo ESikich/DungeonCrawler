@@ -404,7 +404,6 @@
             Game.Tiredness.restWhileSleeping(sleep);
             Game.BodyHeat.whileSleeping(sleep);
             Game.Hunger.whileSleeping(sleep);
-            Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
                 Screens.close(this);
@@ -599,6 +598,9 @@
         ctx.font = Game.font(48);
         ctx.fillStyle = 'white';
         ctx.fillText('DUNGEON DURGON', W * 0.42, H * 0.17);
+
+        ctx.font = Game.font(20);
+        ctx.fillText('Defeat dungeon dragons to earn your gear.', W / 2, H * 0.65);
 
         const handheld = Game.handheld();
         if (screen.saved || screen.loading) {

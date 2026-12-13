@@ -565,8 +565,7 @@ Game.Items = (function() {
     const pickupHandlers = {};
 
     /**
-     * Items of kind `kind` don't take an inventory slot: picking one up calls
-     * handler(item), which keeps it (and says so), and it's gone from the ground.
+     * A handler may store the item itself, or return false for normal pack pickup.
      */
     function registerPickup(kind, handler) {
         if (pickupHandlers[kind]) throw new Error('Item pickup already registered: ' + kind);
@@ -574,16 +573,17 @@ Game.Items = (function() {
     }
 
     // --- The pack: worn gear (waders) is on the player, not in the pack, and
-    // the fishing pole and tackle box (fishingGear) are kept on the menu's fishing page ---
+    // fishing storage keeps the pole off the pack page once the player has a tackle box ---
 
     /** Whether `item` takes a pack slot. */
-    function takesSlot(item) {
+    function takesSlot(item, inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory')) {
+        if (item.effect === 'fish') return !inv?.items.some(it => it.effect === 'tackle');
         return !item.worn && !item.fishingGear;
     }
 
     /** The items in `inv` that take a pack slot: all but the gear being worn, and the fishing gear. */
     function packItems(inv) {
-        return inv ? inv.items.filter(takesSlot) : [];
+        return inv ? inv.items.filter(item => takesSlot(item, inv)) : [];
     }
 
     /** Whether `inv` has no free pack slot. */
@@ -613,7 +613,7 @@ Game.Items = (function() {
     /** How many of `item` `inv` has room for: what its stacks still hold, and the free slots. */
     function roomFor(inv, item) {
         if (!inv) return 0;
-        if (item.fishingGear) return Infinity;
+        if (!takesSlot(item, inv)) return Infinity;
         const limit = stackLimit(item);
         let room = (inv.capacity - packItems(inv).length) * limit;
         for (const it of packItems(inv)) if (sameKind(it, item)) room += Math.max(0, limit - countOf(it));
@@ -638,7 +638,7 @@ Game.Items = (function() {
                 left -= add;
             }
         }
-        while (left > 0 && (item.fishingGear || !packFull(inv))) {
+        while (left > 0 && (!takesSlot(item, inv) || !packFull(inv))) {
             const copy = JSON.parse(JSON.stringify(item));
             const take = Math.min(left, limit);
             if (take > 1) copy.count = take; else delete copy.count;
@@ -778,6 +778,11 @@ Game.Items = (function() {
         const pos = Game.ECS.getComponent(victimId, 'position');
         if (!loot || !pos) return;
 
+        const dropGold = amount => {
+            const data = {...Game.Items.dataFor('gold'), amount, name: amount + ' Gold'};
+            Game.Items.createFromData(data, pos.x, pos.y);
+        };
+        if (loot.coins) dropGold(loot.coins);
         const floorBonus = Math.abs(Game.state.floor) * 0.05;
 
         for (let i = 0; i < loot.drops.length; i++) {
@@ -787,10 +792,11 @@ Game.Items = (function() {
             if (Math.random() < chance) {
                 if (drop.type === 'gold') {
                     let amount = randInt(drop.amount[0], drop.amount[1]);
-                    amount = Math.floor(amount * (1 + Math.abs(Game.state.floor) * 0.2));
-                    // A copy: the amount goes on this pile, not on the registered gold.
-                    const goldData = Object.assign({}, Game.Items.dataFor('gold'), {amount, name: amount + ' Gold'});
-                    Game.Items.createFromData(goldData, pos.x, pos.y);
+                    if (Game.state.floor < 0) {
+                        const depth = -Game.state.floor;
+                        amount = Math.max(1, Math.floor(amount * (1 + depth * 0.2) / 3));
+                    }
+                    dropGold(amount);
                 } else {
                     Game.Items.create(drop.type, pos.x, pos.y);
                 }
@@ -823,9 +829,8 @@ Game.Items = (function() {
 
                     addMessage('Picked up ' + amount + ' gold! (Total: ' + Game.state.playerGold + ')');
                     Game.ECS.destroyEntity(eid);
-                } else if (pickupHandlers[item.kind]) {
+                } else if (pickupHandlers[item.kind] && pickupHandlers[item.kind](item) !== false) {
                     // Kept somewhere other than the inventory (lures go in the tackle box).
-                    pickupHandlers[item.kind](item);
                     Game.ECS.destroyEntity(eid);
                 } else {
                     // Topping up a stack needs no free slot; what doesn't fit stays on the ground.
@@ -901,6 +906,12 @@ Game.Items = (function() {
         const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
         if (!inv || !ppos || index < 0 || index >= inv.items.length) return false;
         const data = inv.items[index];
+        if (data.kind === 'catch') {
+            inv.items.splice(index, 1);
+            if (Game.state.stringer) Game.state.stringer.row = 0;
+            addMessage('You let the ' + data.name + ' go.');
+            return true;
+        }
         data.worn = false;   // worn gear (waders) comes off to be dropped
         Game.Items.createFromData(data, ppos.x, ppos.y);   // (a stack drops as one pile)
         addMessage('Dropped ' + nameWithCount(data) + '.');

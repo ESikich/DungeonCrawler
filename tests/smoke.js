@@ -72,9 +72,9 @@ const {
     testMonsterCreation,
     testGlowSurvivesLeavingAPlace,
     testFallFoliage,
-    testStartBedrollReachable,
     testBedroll,
     testFishingPoleDelivery,
+    testFishingStorageRewards,
     testShoreChunks,
     testWaterFeatures,
     testLakeIce,
@@ -89,7 +89,8 @@ const {
     testSitAndWait,
     testAngler,
     testHunger,
-    testFirstDungeonTinderbox,
+    testDragonRewards,
+    testOpeningDungeonGold,
     testBodyHeat,
     testHearthWarmth,
     testWaders,
@@ -201,8 +202,8 @@ testEffectsAddUpAndWearOff();
 testBedroll();
 testTiredness();
 testSitAndWait();
-testStartBedrollReachable();
 testFishingPoleDelivery();
+testFishingStorageRewards();
 testShoreChunks();
 testWaterFeatures();
 testLakeIce();
@@ -215,7 +216,8 @@ testCanFish();
 testTackle();
 testAngler();
 testHunger();
-testFirstDungeonTinderbox();
+testDragonRewards();
+testOpeningDungeonGold();
 testBodyHeat();
 testHearthWarmth();
 testWaders();

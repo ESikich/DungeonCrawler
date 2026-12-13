@@ -49,7 +49,7 @@
             if (step) this.moveAim(step[0], step[1]);
             else if (Keys.isConfirm(key, e)) this.confirm();
             else if (key === 'Escape') this.cancel();
-            else if (Keys.is(key, 't') && Game.Tackle.owned()) Screens.open('tackle');
+            else if (Keys.is(key, 't')) Screens.open('tackle');
             else if (Keys.is(key, 'l')) Screens.open('log');
         },
 
@@ -57,8 +57,8 @@
         controls(handheld) {
             const tackle = Game.Tackle.owned();
             return handheld
-                ? ['STICK AIM', 'A CAST', 'B PUT AWAY'].concat(tackle ? ['SELECT TACKLE'] : [])
-                : ['ARROWS AIM', 'ENTER CAST', 'ESC PUT AWAY'].concat(tackle ? ['T TACKLE'] : [], ['L LOG']);
+                ? ['STICK AIM', 'A CAST', 'B PUT AWAY'].concat(tackle ? 'SELECT TACKLE' : 'SELECT GATHER BAIT')
+                : ['ARROWS AIM', 'ENTER CAST', 'ESC PUT AWAY'].concat(tackle ? 'T TACKLE' : 'T GATHER BAIT', 'L LOG');
         },
 
         /** Move the aim a tile, within range of the player (for what's tied on). */
@@ -343,21 +343,24 @@
 
     // --- Done fishing: clean or let go each fish on the stringer (Game.state.stringer) ---
 
+    Game.Events.on('fishing.reviewCatch', () => Screens.open('stringer'));
+
     Screens.define('stringer', {
         input(key, e) {
             e.preventDefault();
             const s = Game.state.stringer;
-            if (!s || !s.fish.length) { this.done(); return; }
+            const fish = Game.Fishing.stringerFish();
+            if (!s || !fish.length) { this.done(); return; }
             const F = Game.Fishing;
             const step = Keys.direction(key);
             if (step && step[1] !== 0) {
-                s.row = (s.row + s.fish.length + step[1]) % s.fish.length;
+                s.row = (s.row + fish.length + step[1]) % fish.length;
             } else if (step || Keys.isSpace(e)) {
                 F.markStringer(s.row);
             } else if (Keys.is(key, 'c')) {
-                s.fish.forEach((f, i) => F.markStringer(i, 'clean'));
+                fish.forEach((f, i) => F.markStringer(i, 'clean'));
             } else if (Keys.is(key, 'r')) {
-                s.fish.forEach((f, i) => F.markStringer(i, 'release'));
+                fish.forEach((f, i) => F.markStringer(i, 'release'));
             } else if (key === 'Enter') {
                 this.done();
             } else if (key === 'Escape') {
@@ -369,11 +372,12 @@
         // the next one down; Start is done, Select goes back to fishing.
         control(button) {
             const s = Game.state.stringer;
-            if (!s || !s.fish.length) { this.done(); return true; }
+            const fish = Game.Fishing.stringerFish();
+            if (!s || !fish.length) { this.done(); return true; }
             if (button === 'A' || button === 'B') {
                 const want = button === 'A' ? 'clean' : 'release';
                 Game.Fishing.markStringer(s.row, want);
-                if (s.fish[s.row].choice === want) s.row = Math.min(s.row + 1, s.fish.length - 1);   // (no room for the fillets: stays)
+                if (fish[s.row].choice === want) s.row = Math.min(s.row + 1, fish.length - 1);   // (no room for the fillets: stays)
             } else if (button === 'Start') this.done();
             else Screens.close(this);
             return true;
@@ -520,13 +524,22 @@
             this.tipAt = 0;
             this.pages = Game.Angler.intro();
             if (this.pages) {
-                this.mode = 'intro';
-                this.page = 0;
-                this.say = this.pages[0];
+                const bag = Game.Angler.stock().find(row => row.id === 'bedroll');
+                if (bag) {
+                    this.mode = 'offer';
+                    this.say = "You don't have a sleeping bag!? Once it's dark, find a tree or a rock right by the water. Stand beside it and use the bag from your pack. You'll sleep till dawn. Rest eases fatigue and helps your wounds heal. Want my spare for " + bag.price + " gold?";
+                } else this.startIntro();
             } else {
                 this.mode = 'menu';
                 this.say = Game.Angler.greeting();
             }
+        },
+
+        startIntro() {
+            this.mode = 'intro';
+            this.page = 0;
+            this.sel = 0;
+            this.say = this.pages[0];
         },
 
         /** On through his introduction; its last page is said over the menu. */
@@ -540,10 +553,12 @@
         leave() {
             addMessage(Game.Angler.NAME + ': "' + Game.Angler.farewell() + '"');
             Screens.close(this);
+            if (this.boughtBag) Game.Items.showNotice(Game.Items.dataFor('bedroll'));
         },
 
         rows() {
             if (this.mode === 'intro') return [];
+            if (this.mode === 'offer') return [{id: 'yes', name: 'Yes'}, {id: 'no', name: 'No'}];
             if (this.mode === 'buy') return Game.Angler.stock();
             if (this.mode === 'sell') {
                 const fish = Game.Angler.sellable();
@@ -574,6 +589,7 @@
         },
 
         back() {
+            if (this.mode === 'offer') { this.pick({id: 'no'}); return; }
             if (this.mode === 'menu') { this.leave(); return; }
             this.sel = ANGLER_MENU.findIndex(m => m.id === this.mode);
             this.mode = 'menu';
@@ -582,6 +598,19 @@
 
         pick(row) {
             const A = Game.Angler;
+            if (this.mode === 'offer') {
+                if (!row) return;
+                if (row.id === 'yes') {
+                    const sale = A.buy('bedroll', false);
+                    this.boughtBag = sale.ok;
+                    this.say = sale.ok ? "Thank God. You'll die out here without one." : sale.say;
+                } else {
+                    this.say = "Are you sure? I guess you're close to home.";
+                }
+                this.pages.unshift(this.say);
+                this.startIntro();
+                return;
+            }
             if (this.mode === 'menu') {
                 if (!row) return;
                 if (row.id === 'tip') this.nextTip();
@@ -736,9 +765,8 @@
         let lines = [[Game.Fishing.describeSpot(h), '#def']];
         const rig = Game.Tackle.current();
         if (rig) {
-            const s = Game.Tackle.state();
-            const count = rig.bait ? ' (' + (s.bait[rig.bait] || 0) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
-                : rig.lure ? ' (' + (s.lures[rig.lure] || 0) + ')' : '';
+            const count = rig.bait ? ' (' + Game.Tackle.count('bait', rig.bait) + ' ' + Game.Tackle.BAIT[rig.bait].name.toLowerCase() + ')'
+                : rig.lure ? ' (' + Game.Tackle.count('lure', rig.lure) + ')' : '';
             lines.push(['Rig: ' + rig.name + count, '#ffe6aa']);
         }
         ctx.font = Game.font(18);
@@ -759,7 +787,7 @@
         ctx.restore();
     }
 
-    // The catch log: every species, with how many caught and the biggest.
+    // Recorded species, with how many caught and the biggest.
     function renderFishLogOverlay(gameState) {
         const log = gameState.fishLog || {};
         const species = Game.Fishing.SPECIES;
@@ -783,10 +811,6 @@
         ctx.font = Game.font(28);
         ctx.fillText('Catch Log', panelX + 22, panelY + 16);
         ctx.font = Game.font(18);
-        ctx.fillStyle = '#9ab';
-        ctx.textAlign = 'right';
-        ctx.fillText(caught.length + ' of ' + species.length + ' kinds', panelX + panelWidth - 22, panelY + 24);
-        ctx.textAlign = 'left';
         const cols = {name: panelX + 24, count: panelX + 220, best: panelX + 320, when: panelX + 560};
         if (!caught.length) {
             ctx.fillStyle = '#bcd';
@@ -1088,7 +1112,7 @@
             ctx.font = Game.font(18);
             ctx.fillStyle = '#cde';
             ctx.fillText('Waiting for a bite' + dots, mid, y0 + 20, textW);
-            const share = Math.min(1, (f.waited + f.carry) / Game.Fishing.MAX_WAIT);
+            const share = Math.min(1, (f.waited + f.carry) / f.plan.maxWait);
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(barX, barY + 4, barW, 8);
             ctx.fillStyle = 'rgba(120,190,255,0.6)';
@@ -1159,7 +1183,7 @@
         ctx.fillText(card.title, panelX + 24, panelY + 40);
         ctx.font = Game.font(18);
         ctx.fillStyle = '#bcd';
-        ctx.fillText('Your stringer: clean each fish to keep it, or let it go.', panelX + 24, panelY + 78);
+        ctx.fillText('Clean each fish to keep the fillets, or let it go.', panelX + 24, panelY + 78);
         // Column heads.
         const cx = {name: panelX + 40, size: panelX + 240, time: panelX + 455, choice: panelX + 550};
         let y = panelY + 110;
@@ -1236,10 +1260,10 @@
         ctx.font = Game.font(16);
         ctx.fillStyle = '#bcd';
         ctx.fillText('Live bait:  ' + card.bait, panelX + 24, panelY + 64, panelWidth - 48);
-        ctx.fillText('Lures:      ' + card.lures.replace('Topwater plugs', 'Topwater').replace(/   /g, '  '), panelX + 24, panelY + 84, panelWidth - 48);
+        if (rigs) ctx.fillText('Lures:      ' + card.lures.replace('Topwater plugs', 'Topwater').replace(/   /g, '  '), panelX + 24, panelY + 84, panelWidth - 48);
         let y = panelY + 116;
         card.rows.forEach((r, i) => {
-            if (i === 0 || i === rigs) {
+            if (rigs && (i === 0 || i === rigs)) {
                 ctx.font = Game.font(16);
                 ctx.fillStyle = '#7bf';
                 ctx.fillText(i === 0 ? 'Rig' : 'Gather bait', panelX + 24, y);
@@ -1273,7 +1297,9 @@
         if (sel && sel.desc) ctx.fillText(sel.desc, panelX + 24, y + 8, panelWidth - 48);   // squeezed to fit if need be
         ctx.textAlign = 'center';
         ctx.fillStyle = '#9ab';
-        ctx.fillText(Game.controlHint('Up/Down pick   Enter: tie on / gather   Esc: close', 'Stick: pick   A: tie on / gather   B: close'), canvas.width / 2, panelY + panelHeight - 18);
+        const hint = rigs ? Game.controlHint('Up/Down pick   Enter: tie on / gather   Esc: close', 'Stick: pick   A: tie on / gather   B: close')
+            : Game.controlHint('Up/Down pick   Enter: gather   Esc: close', 'Stick: pick   A: gather   B: close');
+        ctx.fillText(hint, canvas.width / 2, panelY + panelHeight - 18);
         ctx.restore();
     }
 
@@ -1283,7 +1309,7 @@
             title: {worm: 'Digging for worms', minnow: 'Netting minnows', leech: 'Looking for leeches'}[g.id] || g.name,
             share: (g.done + g.carry) / g.minutes,
             showClock: false,
-            detail: g.got + ' gathered, ' + (Game.Tackle.state().bait[g.id] || 0) + ' total',
+            detail: g.got + ' gathered, ' + Game.Tackle.count('bait', g.id) + ' total',
             hint: 'Stop any time: you keep what you have',
             color: 'rgba(200,170,90,0.9)'
         });
@@ -1520,6 +1546,7 @@
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
         const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+            : screen.mode === 'offer' ? Game.controlHint('Up/Down pick   Enter: answer   Esc: decline', 'Stick: pick   A: answer   B: decline')
             : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
             : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');
         ctx.fillText(keys, canvas.width / 2, panelY + panelHeight - 22);

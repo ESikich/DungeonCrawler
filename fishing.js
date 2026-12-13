@@ -56,6 +56,10 @@ Game.Fishing = (function() {
     const RATE_SCALE = 0.30;      // overall bites per hour, tuned so a good spot at a good time bites in minutes
     const PRESSURE_HALF_LIFE = 240;   // minutes for a fished-out spot to recover halfway
 
+    function maxWaitFor(rig) {
+        return rig?.method === 'bobber' ? 10 : MAX_WAIT;
+    }
+
     // Habitat keys: the layers of Game.WaterFeatures, and 'open' for bare water.
     // Light: activity at night, dawn, day and dusk (1 = ordinary).
     // temp: comfortable water temperature (°F) and how far from it they stay active.
@@ -541,7 +545,7 @@ Game.Fishing = (function() {
         const perHour = list.reduce((sum, s) => sum + s.rate, 0);
         return {
             spot: describeSpot(h), habitat: h, perHour,
-            biteChance: 1 - Math.exp(-perHour * MAX_WAIT / 60),
+            biteChance: 1 - Math.exp(-perHour * maxWaitFor(rig) / 60),
             species: list.map(s => ({id: s.id, name: s.name, share: s.rate / perHour, rate: s.rate}))
         };
     }
@@ -751,7 +755,7 @@ Game.Fishing = (function() {
     }
 
     return {
-        RANGE, BOTTOM_RANGE, LURE_RANGE, rangeFor, MAX_WAIT, FEET_PER_DEPTH, SPECIES, BY_ID, GUIDE, whenItBites, isWater,
+        RANGE, BOTTOM_RANGE, LURE_RANGE, rangeFor, maxWaitFor, MAX_WAIT, FEET_PER_DEPTH, SPECIES, BY_ID, GUIDE, whenItBites, isWater,
         waterTemp, isIced, icedAt, environment, habitatAt, describeSpot, structureOf, rates, odds,
         retrieveFrom, occupancy, lureAt, minuteOnTile, retrieveRates, retrieveSnagChance, fishesRetrieve,
         pressureHere, pressureAt, addPressure,

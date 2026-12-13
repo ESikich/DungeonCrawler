@@ -279,13 +279,6 @@ Game.Cottage = (() => {
         Game.Places.save();
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
-        if (home.fishingGearDue && !Game.state.fishingPoleGiven) {
-            const bank = home.bank || fishingBank(Game.world.grid,siteRoutes(Game.world.grid,outside));
-            if (!bank) return;
-            Game.Camp.leaveFishingGear(bank);
-            Game.MessageSystem.add('Fresh bootprints lead from the cottage to the water.');
-            delete home.fishingGearDue;
-        }
     }
     return {key,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

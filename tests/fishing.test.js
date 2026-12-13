@@ -33,86 +33,65 @@ function testFishingPoleDelivery() {
             Game.Cottage.leave();
         }
         sleepInBed(12);
-        const nap = !Game.state.fishingPoleGiven;
+        const nap = !Game.ECS.getEntitiesWith(['item']).some(e => Game.ECS.getComponent(e,'item').effect === 'fish');
         sleepInBed(23);
         sleepInBed(23);
         Object.assign(pos,home.bank);
         const items = Game.ECS.getEntitiesAt(pos.x,pos.y).map(e => Game.ECS.getComponent(e,'item')?.name);
         Game.Items.pickupAt(pos.x,pos.y);
-        return {rejectsDry,sameWater,naturalBank,nap,fishable:Game.Fishing.canFish(eid),
-            pole:items.filter(name => name === 'Fishing Pole').length === 1,
-            tackle:items.filter(name => name === 'Tackle Box').length === 1};
+        return {rejectsDry,sameWater,naturalBank,nap,needsPole:!Game.Fishing.canFish(eid),
+            pole: !items.includes('Fishing Pole'), tackle: !items.includes('Tackle Box')};
     })()`);
-    assert(Object.values(cottage).every(Boolean),'cottage fishing shore and first overnight delivery: '+JSON.stringify(cottage));
-    const result = run(`
-        (function() {
-            Game.Controller.initGame();
-            const grid = Game.world.grid;
-            const eid = Game.world.playerEid;
-            const p = Game.ECS.getComponent(eid, 'position');
-            Object.assign(p,{x:12,y:8});
-            // A clean camp: grass all round, a pond to the east with a sand shore.
-            for (let y = p.y - 7; y <= p.y + 7; y++) {
-                for (let x = p.x - 7; x <= p.x + 7; x++) {
-                    if (Game.Util.inBounds(x, y)) grid[y][x] = Game.Tile.grass();
-                }
-            }
-            Game.ECS.getEntitiesWith(['item', 'position']).forEach(e => Game.ECS.destroyEntity(e));
-            for (let y = p.y - 3; y <= p.y + 3; y++) {
-                if (Game.Util.inBounds(p.x + 1, y)) grid[y][p.x + 1] = Game.Tile.water();
-                if (Game.Util.inBounds(p.x + 2, y)) grid[y][p.x + 2] = Game.Tile.water();
-            }
-            grid[p.y - 1][p.x] = Game.Tile.tree();
-            const sandAt = {x: p.x, y: p.y + 3};
-            grid[sandAt.y][sandAt.x] = Game.Tile.sand();
-            Game.Vision.update(eid);
-            const inv = Game.ECS.getComponent(eid, 'inventory');
-            Game.Items.createFromData(Game.Items.dataFor('bedroll'), p.x, p.y);
+    assert(Object.values(cottage).every(Boolean), 'sleeping leaves the natural shore free of dragon rewards');
+}
+
+function testFishingStorageRewards() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const eid = Game.world.playerEid, inv = Game.ECS.getComponent(eid, 'inventory');
+        const p = Game.ECS.getComponent(eid, 'position');
+        const pickup = id => {
+            Game.Items.create(id, p.x, p.y);
             Game.Items.pickupAt(p.x, p.y);
-            Game.Screens.reset('game');
-            const index = inv.items.findIndex(item => item.effect === 'sleep');
-            const poles = () => Game.ECS.getEntitiesWith(['item', 'position'])
-                .filter(e => Game.ECS.getComponent(e, 'item').effect === 'fish');
-
-            Game.Weather.force = 0;
-            Game.state.timeMinutes = 23 * 60;
-            Game.Items.useInventoryItem(index);
-            const sleep = Game.state.sleep, ms = Game.Clock.SLEEP_SECONDS * 1000;
-            Game.Clock.updateSleep(sleep.startMs + ms / 4);
-            const early = Game.Camp.deliverFishingPole(sleep, eid);
-            Game.Clock.updateSleep(sleep.startMs + ms * 0.6);
-            const placed = Game.Camp.deliverFishingPole(sleep, eid);
-            const again = Game.Camp.deliverFishingPole(sleep, eid);
-            const pos = placed !== null ? Game.ECS.getComponent(placed, 'position') : null;
-            // What's left there: the pole and the tackle box (the tinderbox is Old Nils's to sell).
-            const left = pos ? Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => (Game.ECS.getComponent(e, 'item') || {}).name).sort() : [];
-            Game.world.messages = [];
-            const woke = Game.Clock.updateSleep(sleep.startMs + ms);
-            Game.Camp.wakeUp(woke, eid, sleep);
-            const shoreMsg = Game.world.messages.some(m => /shore/.test(m.text));
-
-            // A second night brings no second pole.
-            Game.state.timeMinutes = 23 * 60;
-            Game.Items.useInventoryItem(index);
-            const sleep2 = Game.state.sleep;
-            Game.Clock.updateSleep(sleep2.startMs + ms);
-            Game.Camp.deliverFishingPole(sleep2, eid);
-
-            return {early, placed: placed !== null, again, pos, sandAt,
-                onSand: pos && grid[pos.y][pos.x].kind === 'sand',
-                byWater: pos && Game.Camp.campSiteAt(pos.x, pos.y).water,
-                sprite: pos && Game.ECS.getComponent(placed, 'descriptor').sprite,
-                shoreMsg, count: poles().length, left};
-        })();
-    `);
-    assert(result.early === null, 'the fishing pole should not appear before halfway through the night');
-    assert(result.placed && result.again === null, 'the fishing pole should appear once during the first night');
-    assert(result.onSand && result.byWater, 'the fishing pole should be left on the sand beside water (got ' + JSON.stringify(result.pos) + ')');
-    assert(result.sprite === 'fishing_pole', 'the fishing pole should use its sprite');
-    assert(result.shoreMsg, 'waking up should mention something on the shore');
-    assert(JSON.stringify(result.left) === JSON.stringify(['Fishing Pole', 'Tackle Box']),
-        'the first night should leave the pole and tackle box, and no tinderbox (got ' + JSON.stringify(result.left) + ')');
-    assert(result.count === 1, 'a later night should not leave another fishing pole (got ' + result.count + ')');
+        };
+        Object.assign(p, {x: 12, y: 8});
+        for (let y = p.y - 1; y <= p.y + 1; y++) {
+            for (let x = p.x - 1; x <= p.x + 1; x++) Game.world.grid[y][x] = Game.Tile.grass();
+        }
+        Game.world.grid[p.y][p.x + 1] = Game.Tile.water();
+        const T = Game.Tackle;
+        const gatherLoose = ['worm', 'minnow'].every(id => {
+            const session = T.startGather(id);
+            if (!session) return false;
+            const result = T.updateGather(session, 60, () => 0.99);
+            const stack = inv.items.findIndex(it => it.bait === id);
+            if (stack < 0 || T.count('bait', id) !== result.got) return false;
+            Game.Items.useInventoryItem(stack);
+            const tied = T.current()?.bait === id;
+            inv.items.splice(stack, 1);
+            return tied;
+        });
+        inv.capacity = 4;
+        Game.state.playerGold = 50;
+        pickup('fishingPole');
+        pickup('lureSpinner');
+        Game.Angler.buy('worm');
+        const land = () => Game.Fishing.decide({species: 'bluegill', size: {lb: 0.4, inches: 7}}, true).kept;
+        const slots = () => Game.Items.packItems(inv).length;
+        const packed = land() && slots() === 4 && !land() && Game.Fishing.stringerFish().length === 1;
+        const full = !Game.Angler.buy('spoon').ok && Game.state.playerGold === 46;
+        const worms = inv.items.findIndex(it => it.bait === 'worm');
+        Game.Items.useInventoryItem(worms);
+        Game.Tackle.spendBait(Game.Tackle.current());
+        pickup('stringer');
+        const strung = slots() === 3 && land() && slots() === 3 && Game.Fishing.stringerFish().length === 2;
+        pickup('tackleBox');
+        const stowed = slots() === 0 && Game.Tackle.count('bait', 'worm') === 11
+            && Game.Tackle.count('lure', 'spinner') === 2;
+        Game.Fishing.updateCleaning(Game.Fishing.startCleaning(), 100);
+        return {gatherLoose, packed, full, strung, stowed, fillets: slots() === 1 && Game.Items.packItems(inv)[0].id === 'fillets'};
+    })()`);
+    assert(Object.values(result).every(Boolean), 'dragon fishing storage: ' + JSON.stringify(result));
 }
 
 function testShoreChunks() {
@@ -127,7 +106,7 @@ function testShoreChunks() {
             Game.Items.pickupAt(p.x, p.y);
             Game.Screens.reset('game');
             const index = inv.items.findIndex(item => item.effect === 'fish');
-            const home = {x: p.x, y: p.y};
+            const home = {x: 12, y: 8};
 
             function clearAround(make) {
                 const grid = Game.world.grid;
@@ -409,7 +388,7 @@ function testFishing() {
             Game.Screens.reset('game');
             Game.Screens.input('f', {key: 'f', preventDefault() {}});   // the pole again (F): aim
             out.mode = Game.Screens.name();
-            out.poleNoSlot = Game.Items.packItems(inv).length === 0;
+            out.poleInPack = Game.Items.packItems(inv).length === 1;
             // Fishing gear can be picked up with the pack full.
             const filler = [];
             while (!Game.Items.packFull(inv)) { const rock = {id: 'filler', name: 'Rock'}; filler.push(rock); inv.items.push(rock); }
@@ -419,6 +398,7 @@ function testFishing() {
             if (Game.Screens.is('notice')) Game.Screens.close();   // its "You found..." card
             for (const rock of filler) inv.items.splice(inv.items.indexOf(rock), 1);
             inv.items.splice(inv.items.findIndex(it => it.effect === 'tackle'), 1);
+            inv.items.push(Game.Items.dataFor('stringer'));
             const aim = Game.Screens.find('cast') && Game.Screens.find('cast').target;
             out.aimInRange = !!aim && F.inRange(p.x, p.y, aim.x, aim.y);
             const realSpot = aim && F.habitatAt(Game.world.grid, aim.x, aim.y);
@@ -637,7 +617,7 @@ function testFishing() {
     assert(r.cohoRun > r.cohoSummer * 1.5, 'coho should run in the fall');
     assert(r.mode === 'cast' && r.aimInRange && r.aimOnWater, 'using the pole at the shore should aim at water in range');
     assert(r.boxWhenFull, 'the tackle box should go on the fishing page even with the pack full');
-    assert(r.poleNoSlot, 'the fishing pole should take no pack slot');
+    assert(r.poleInPack, 'the fishing pole should take a pack slot before the tackle box');
     assert(r.aimCapped, 'the aim should stop at ' + 4 + ' tiles');
     assert(r.stringerMode === 'stringer', 'Esc with fish on the stringer should ask what to do with them (got ' + r.stringerMode + ')');
     assert(r.cleaned.cleaningMode === 'cleaning' && r.cleaned.partway.took === Math.min(2, r.cleaned.cleanTime)
@@ -779,6 +759,11 @@ function testTackle() {
             const water = F.startTarget();
             const seq = (values) => { let i = 0; return () => values[i++ % values.length]; };
             T.state().bait.worm = 2;
+            const bobberWait = F.startCast(water.x, water.y, seq([0, 0.99]), T.current());
+            const startMinute = Game.Clock.totalMinutes();
+            F.updateFishing(bobberWait, 10 / F.WAIT_MINUTES_PER_SECOND);
+            out.bobberTimeout = bobberWait.result?.waited === 10 && !bobberWait.result.bite
+                && Game.Clock.totalMinutes() - startMinute === 10;
             const before = T.state().bait.worm;
             // (wait, snag check, species, size x4, landed)
             const r1 = F.cast(water.x, water.y, seq([0.999, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]), T.current());
@@ -932,6 +917,7 @@ function testTackle() {
     assert(r.duskLow > 0.9, 'the dusk moment should be low light (got ' + r.duskLow + ')');
     assert(r.topDusk > 1.5 * r.topNoon, 'topwater should work best in low light: ' + r.topDusk + ' vs ' + r.topNoon);
     assert(r.iceCast === 0 && !r.iceUsable && r.iceJig, 'no casting lures through the ice, but jigging works');
+    assert(r.bobberTimeout, 'a bobber cast without a bite should finish after 10 game minutes');
     assert(r.noBoxRig === null && r.boxRig === 'bobber-worm', 'without a tackle box it is a bare hook; with one, the starter rig');
     assert(r.baitSpent.bite && r.baitSpent.after === r.baitSpent.before - 1, 'a bite should use up a worm: ' + JSON.stringify(r.baitSpent));
     assert(/Only 1 worm left!/.test(r.baitSpent.msg), 'the bite should tell how much bait is left: ' + r.baitSpent.msg);
@@ -1051,6 +1037,7 @@ function testHandheldFishingButtons() {
             Game.Controller.initGame();
             const F = Game.Fishing, S = Game.Screens;
             const eid = Game.world.playerEid, p = Game.ECS.getComponent(eid, 'position');
+            Game.ECS.getComponent(eid, 'inventory').items.push(Game.Items.dataFor('stringer'));
             const g0 = Game.world.grid;
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x - 3; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.grass();
             for (let y = p.y - 3; y <= p.y + 3; y++) for (let x = p.x + 1; x <= p.x + 3; x++) if (Game.Util.inBounds(x, y)) g0[y][x] = Game.Tile.water();
@@ -1390,6 +1377,7 @@ function testCanFish() {
 module.exports = {
     testCanFish,
     testFishingPoleDelivery,
+    testFishingStorageRewards,
     testShoreChunks,
     testWaterFeatures,
     testFishing,

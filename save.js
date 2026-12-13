@@ -186,6 +186,12 @@ Game.Save = (function() {
         Game.resetRun();
         // Fields the save is without keep their fresh values.
         Object.assign(Game.state, core.state);
+        if (core.state.dragonRewardsEarned === undefined && core.state.dragonsDefeated !== undefined) {
+            // Older runs awarded a sleeping bag between the tinderbox and the stringer.
+            const defeats = core.state.dragonsDefeated;
+            Game.state.dragonRewardsEarned = Math.min(4, defeats >= 3 ? defeats - 1 : defeats);
+            delete Game.state.dragonsDefeated;
+        }
         Object.assign(Game.stats, core.stats);
         Object.assign(Game.world, core.world);
         for (const key in saved) {

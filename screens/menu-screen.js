@@ -192,7 +192,7 @@
             }
             if (page !== 'items') {
                 if (step && step[0]) this.turnBy(step[0]);
-                else if (page === 'fishing' && Keys.isConfirm(key, e) && Game.Tackle.owned()) Screens.open('tackle');
+                else if (page === 'fishing' && Keys.isConfirm(key, e)) Screens.open('tackle');
                 return;
             }
             if (step) this.move(step[0], step[1]);
@@ -385,13 +385,13 @@
         let keys;
         if (Game.handheld()) {
             const action = page === 'items' ? 'A: use/wear   '
-                : page === 'fishing' && Game.Tackle.owned() ? 'A: tackle box   '
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'A: tackle box   ' : 'A: gather bait   ')
                 : page === 'settings' ? 'Stick: choose and change   ' : '';
             keys = action + 'Select: next page   B: close';
         } else {
             keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
-                : page === 'items' ? 'Enter: use/wear   D: drop   T: tackle   Q/E: turn   Esc: close'
-                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : '') + 'Left/Right: turn   Esc: close'
+                : page === 'items' ? 'Enter: use/wear   D: drop   ' + (Game.Tackle.owned() ? 'T: tackle   ' : '') + 'Q/E: turn   Esc: close'
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : 'Enter: gather bait   ') + 'Left/Right: turn   Esc: close'
                 : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
                 : page === 'settings' ? 'Up/Down: choose   Left/Right: change   Q/E: turn   Esc: close'
                 : 'Left/Right: turn   Esc: close';
@@ -1047,11 +1047,15 @@
         const x = 28, right = PAGE_W - 28;
         renderPole(x, 70);
         divider(144);
-        renderTackle(x, 154);
-        divider(256);
-        renderStringer(x, 264, right - x);
-        divider(308);
-        renderCatchLog(x, 316, right - x);
+        let catchesY = 154;
+        if (Game.Tackle.owned()) {
+            renderTackle(x, 154);
+            divider(256);
+            catchesY = 264;
+        }
+        renderStringer(x, catchesY, right - x);
+        divider(catchesY + 44);
+        renderCatchLog(x, catchesY + 52, right - x);
     }
 
     // The fishing pole: its slot, and how to fish with it.
@@ -1068,10 +1072,6 @@
     function renderTackle(x, y) {
         const T = Game.Tackle;
         heading('TACKLE BOX', x, y);
-        if (!T.owned()) {
-            text('No tackle box yet.', x, y + 30, '#667', 16);
-            return;
-        }
         const s = T.state();
         const rig = T.current();
         text('On the line: ', x + 140, y - 1, '#aab', 15);
@@ -1119,38 +1119,37 @@
     // What's on the stringer, and what's been kept today against the limits.
     function renderStringer(x, y, w) {
         const F = Game.Fishing;
-        heading('STRINGER', x, y);
+        heading(F.hasStringer() ? 'STRINGER' : 'CATCHES', x, y);
         const fish = F.stringerFish();
         const line = fish.length
             ? fish.map(f => (F.BY_ID[f.species] ? F.BY_ID[f.species].name : f.species) + ' ' + F.weightText(f.size.lb)).join(', ')
-            : 'Nothing on the stringer.';
+            : 'No current catches.';
         text(fit(line, w - 110, 16), x + 110, y - 1, fish.length ? '#dde' : '#667', 16);
         const kept = Game.FishingRules.todaysLimits();
         text(fit('Kept today: ' + (kept.length ? kept.join(', ') : 'none'), w, 15), x, y + 22, '#889', 15);
     }
 
-    // Every kind of fish: how many caught and the best, or ??? for one not caught yet.
+    // Recorded catches, with the count and personal best for each species.
     function renderCatchLog(x, y, w) {
         const F = Game.Fishing;
         const log = Game.state.fishLog || {};
-        const species = F.SPECIES;
-        const known = species.filter(sp => log[sp.id]).length;
-        heading('CATCH LOG  ' + known + '/' + species.length, x, y);
+        const species = F.SPECIES.filter(sp => log[sp.id]);
+        heading('CATCH LOG', x, y);
+        if (!species.length) {
+            text('No catches yet.', x, y + 22, '#889', 15);
+            return;
+        }
         const perCol = Math.ceil(species.length / 2);
         const colW = (w - 24) / 2, rowH = 19;
         species.forEach((sp, i) => {
             const e = log[sp.id];
             const rx = x + Math.floor(i / perCol) * (colW + 24), ry = y + 22 + (i % perCol) * rowH;
-            const icon = e && Game.Draw.sprite('fish.' + sp.id);
+            const icon = Game.Draw.sprite('fish.' + sp.id);
             if (icon) {
                 ctx.save();
                 ctx.imageSmoothingEnabled = false;
                 ctx.drawImage(icon, rx, ry - 1, 18, 18);
                 ctx.restore();
-            }
-            if (!e) {
-                text('???', rx + 24, ry, '#445', 15);
-                return;
             }
             text(fit(sp.name, colW - 150, 15), rx + 24, ry, Game.Draw.rarityColor(sp.rarity), 15);
             text('x' + e.caught, rx + colW - 96, ry, '#aab', 15, 'right');

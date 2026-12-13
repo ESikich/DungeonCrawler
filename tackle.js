@@ -119,22 +119,70 @@ Game.Tackle = (function() {
             lures: {jig: 2, spinner: 1, spoon: 0, crankbait: 0, topwater: 0}, row: 0};
     }
 
-    /** Whether the player has a tackle box (without one, it's a bare hook: the plain odds). */
+    /** Whether the player owns the tackle box. */
     function owned() {
         const inv = Game.world && Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         return !!inv && inv.items.some(it => it.effect === 'tackle');
     }
 
-    /** The rig on the line now, or null without a tackle box. */
+    function inventory() {
+        return Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+    }
+
+    function supply(kind, id) {
+        if (kind === 'bait') return {kind, effect: 'tieLoose', bait: id, name: BAIT[id].name, stack: 99, reusable: true,
+            glyph: '~', color: 'brown', desc: 'Use to bait your fishing line.'};
+        const item = Game.Items.dataFor('lure' + id[0].toUpperCase() + id.slice(1));
+        return {...item, stack: 99, reusable: true};
+    }
+
+    function count(kind, id) {
+        if (owned()) return state()[kind === 'bait' ? 'bait' : 'lures'][id] || 0;
+        return inventory()?.items.filter(it => it[kind] === id).reduce((n, it) => n + Game.Items.countOf(it), 0) || 0;
+    }
+
+    function change(kind, id, amount) {
+        if (!amount) return 0;
+        if (owned()) {
+            const counts = state()[kind === 'bait' ? 'bait' : 'lures'];
+            counts[id] = Math.max(0, (counts[id] || 0) + amount);
+        } else if (amount > 0) {
+            return Game.Items.addToPack(inventory(), {...supply(kind, id), count: amount});
+        } else {
+            const inv = inventory();
+            const index = inv.items.findIndex(it => it[kind] === id);
+            if (index >= 0) Game.Items.takeOne(inv, index);
+        }
+        return amount;
+    }
+
+    function stow(inv) {
+        inv.items = inv.items.filter(it => {
+            if (it.kind !== 'bait' && it.kind !== 'lure') return true;
+            change(it.kind, it[it.kind], Game.Items.countOf(it));
+            return false;
+        });
+    }
+
+    function tieLoose(item) {
+        const rig = RIGS.find(r => r[item.kind] === item[item.kind]);
+        if (!rig) return false;
+        state().looseRig = rig.id;
+        addMessage('On your line: ' + rig.name + '.');
+        return true;
+    }
+
+    /** The rig on the line now, or null for a bare hook. */
     function current() {
-        return owned() ? RIG[state().rig] || RIG['bobber-worm'] : null;
+        if (owned()) return RIG[state().rig] || RIG['bobber-worm'];
+        const rig = RIG[state().looseRig];
+        return rig && usable(rig, false).ok ? rig : null;
     }
 
     /** Whether `rig` can be fished now ({ok} or {ok: false, why}); `iced`: the water's frozen over. */
     function usable(rig, iced) {
-        const s = state();
-        if (rig.lure && !(s.lures[rig.lure] > 0)) return {ok: false, why: 'no ' + LURES[rig.lure].name.toLowerCase()};
-        if (rig.bait && !(s.bait[rig.bait] > 0)) return {ok: false, why: 'no ' + BAIT[rig.bait].name.toLowerCase()};
+        if (rig.lure && !count('lure', rig.lure)) return {ok: false, why: 'no ' + LURES[rig.lure].name.toLowerCase()};
+        if (rig.bait && !count('bait', rig.bait)) return {ok: false, why: 'no ' + BAIT[rig.bait].name.toLowerCase()};
         if (iced && rig.method === 'cast') return {ok: false, why: "can't cast through the ice"};
         return {ok: true};
     }
@@ -212,8 +260,8 @@ Game.Tackle = (function() {
      */
     function spendBait(rig) {
         if (!rig || !rig.bait) return '';
-        const s = state();
-        const left = s.bait[rig.bait] = Math.max(0, (s.bait[rig.bait] || 0) - 1);
+        change('bait', rig.bait, -1);
+        const left = count('bait', rig.bait);
         return baitLeftNote(rig.bait, left);
     }
 
@@ -223,7 +271,7 @@ Game.Tackle = (function() {
      * ' It took your last worm!'
      */
     function baitTakenNote(id) {
-        const one = BAIT[id].one, left = state().bait[id] || 0;
+        const one = BAIT[id].one, left = count('bait', id);
         if (left === 0) return ' It took your last ' + one + '!';
         return left <= 2 ? ' It took your ' + one + ': only ' + left + ' left!' : ' It took your ' + one + ' (' + left + ' left).';
     }
@@ -242,7 +290,7 @@ Game.Tackle = (function() {
         if (rng() < 0.3) return 'Snagged on ' + where + '... you work it free.';
         const note = spendBait(rig);
         if (rig.lure) {
-            state().lures[rig.lure] = Math.max(0, state().lures[rig.lure] - 1);
+            change('lure', rig.lure, -1);
             return 'Snagged on ' + where + '! The line breaks and your ' + LURES[rig.lure].one + ' is gone.' + note;
         }
         return 'Snagged on ' + where + '! You break off the hook' + (rig.bait ? ' and ' + BAIT[rig.bait].one : '') + '.' + note;
@@ -322,7 +370,13 @@ Game.Tackle = (function() {
         const env = Game.Fishing.environment();
         const water = env.water.lake;
         const out = [];
-        const add = (id, ok, why, mean) => out.push({id, name: GATHER[id].name, minutes: GATHER[id].minutes, ok, why: ok ? '' : why, mean: ok ? mean : 0});
+        const add = (id, ok, why, mean) => {
+            if (ok && !owned() && Game.Items.roomFor(inventory(), supply('bait', id)) < 1) {
+                ok = false;
+                why = 'your pack is full';
+            }
+            out.push({id, name: GATHER[id].name, minutes: GATHER[id].minutes, ok, why: ok ? '' : why, mean: ok ? mean : 0});
+        };
         if (!at || !Game.Areas.outdoors()) {
             for (const id of Object.keys(GATHER)) add(id, false, 'only outdoors');
             return out;
@@ -371,14 +425,18 @@ Game.Tackle = (function() {
         const share = g.done / g.minutes;
         const got = g.got;
         const words = {worm: ['worm', 'worms'], minnow: ['minnow', 'minnows'], leech: ['leech', 'leeches']}[g.id];
-        addMessage(got ? 'After ' + g.done + ' minutes you have ' + got + ' more ' + words[got === 1 ? 0 : 1] + ' (' + state().bait[g.id] + ' in all).'
+        addMessage(got ? 'After ' + g.done + ' minutes you have ' + got + ' more ' + words[got === 1 ? 0 : 1] + ' (' + count('bait', g.id) + ' in all).'
             : 'After ' + g.done + ' minutes: not a single ' + words[0] + '.');
         // Wading the shallows, now and then a lure someone lost.
         let lure = null;
         if (g.id !== 'worm' && rng() < LOST_LURE_CHANCE * share) {
             lure = pickLostLure(rng);
-            state().lures[lure]++;
-            addMessage('In the shallows you find a lost ' + LURES[lure].one + '! Into the tackle box it goes.');
+            if (addLure(lure)) addMessage('In the shallows you find a lost ' + LURES[lure].one + '!');
+            else {
+                const at = playerTile();
+                Game.Items.createFromData(supply('lure', lure), at.p.x, at.p.y);
+                addMessage('Your pack is full. The ' + LURES[lure].one + ' lies at your feet.');
+            }
         }
         return {id: g.id, got, lure, minutes: g.done};
     }
@@ -400,9 +458,12 @@ Game.Tackle = (function() {
             g.done += step;
             g.carry -= step;
             const found = poisson(g.mean * step / g.minutes, rng);
-            g.got += found;
-            const bait = state().bait;
-            bait[g.id] = (bait[g.id] || 0) + found;
+            const kept = change('bait', g.id, found);
+            g.got += kept;
+            if (kept < found) {
+                addMessage('Your pack is full.');
+                return finishGather(g, rng);
+            }
         }
         return g.done >= g.minutes ? finishGather(g, rng) : null;
     }
@@ -413,7 +474,7 @@ Game.Tackle = (function() {
     function rows() {
         const iced = Game.Fishing.environment().iced && !openWaterInReach();
         const s = state();
-        const out = RIGS.map(r => {
+        const out = (owned() ? RIGS : []).map(r => {
             const u = usable(r, iced);
             const count = r.bait ? s.bait[r.bait] : r.lure ? s.lures[r.lure] : null;
             return {kind: 'rig', id: r.id, name: r.name, desc: r.desc, ok: u.ok, why: u.why || '', selected: s.rig === r.id, count};
@@ -432,9 +493,9 @@ Game.Tackle = (function() {
         const list = rows();
         const row = Math.max(0, Math.min(s.row || 0, list.length - 1));
         return {
-            title: 'Tackle box', rows: list, row,
-            bait: Object.keys(BAIT).map(k => BAIT[k].name + ' ' + (s.bait[k] || 0)).join('   '),
-            lures: Object.keys(LURES).map(k => LURES[k].name + ' ' + (s.lures[k] || 0)).join('   '),
+            title: owned() ? 'Tackle box' : 'Gather bait', rows: list, row,
+            bait: Object.keys(BAIT).map(k => BAIT[k].name + ' ' + count('bait', k)).join('   '),
+            lures: Object.keys(LURES).map(k => LURES[k].name + ' ' + count('lure', k)).join('   '),
             rig: (RIG[s.rig] || RIGS[0]).name
         };
     }
@@ -446,7 +507,7 @@ Game.Tackle = (function() {
      */
     function choose() {
         const list = rows();
-        const r = list[state().row || 0];
+        const r = list[Math.min(state().row || 0, list.length - 1)];
         if (!r) return null;
         if (!r.ok) {
             addMessage(r.name.replace(/ \(.*/, '') + ': ' + r.why + '.');
@@ -469,13 +530,12 @@ Game.Tackle = (function() {
     /** A found lure (an item of kind 'lure'): into the tackle box. */
     function addLure(id, n = 1) {
         if (!LURES[id]) return false;
-        state().lures[id] = (state().lures[id] || 0) + n;
-        return true;
+        return change('lure', id, n) === n;
     }
 
     return {
         BAIT, LURES, RIGS, RIG, LIKES, GATHER, GATHER_MINUTES_PER_SECOND,
-        state, fresh, owned, current, usable, factor, snagChance, spendBait, baitTakenNote, snag, bestFor,
+        supply, count, change, stow, tieLoose, state, fresh, owned, current, usable, factor, snagChance, spendBait, baitTakenNote, snag, bestFor,
         gatherOptions, startGather, updateGather, finishGather, rows, card, choose, moveRow, addLure
     };
 })();
@@ -486,8 +546,20 @@ Game.Items.registerEffect('tackle', () => {
     return true;
 });
 
-// Lures don't take an inventory slot: picked up, they go in the tackle box.
-Game.Items.registerPickup('lure', item => {
-    Game.Tackle.addLure(item.lure);
-    Game.MessageSystem.add('Picked up a ' + item.name.toLowerCase() + ' for your tackle box.');
+Game.Events.on('item.pickedUp', ({item}) => {
+    if (item.effect === 'tackle') Game.Tackle.stow(Game.ECS.getComponent(Game.world.playerEid, 'inventory'));
 });
+Game.Items.registerEffect('tieLoose', item => Game.Tackle.tieLoose(item));
+
+for (const kind of ['bait', 'lure']) {
+    Game.Items.registerPickup(kind, item => {
+        if (!Game.Tackle.owned()) {
+            // Lures already on the ground in older saves predate loose rigs and stacks.
+            if (!item.effect) Object.assign(item, Game.Tackle.supply(kind, item[kind]));
+            return false;
+        }
+        Game.Tackle.change(kind, item[kind], Game.Items.countOf(item));
+        Game.MessageSystem.add('Stowed ' + item.name.toLowerCase() + ' in your tackle box.');
+        return true;
+    });
+}

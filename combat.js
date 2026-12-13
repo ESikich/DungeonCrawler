@@ -160,6 +160,9 @@ Game.Combat = (function() {
             }
 
             Game.stats.enemiesKilled++;
+            if (Game.ECS.getComponent(victimId, 'descriptor')?.sprite === 'dragon' && vpos) {
+                Game.Dungeons.dragonDefeated(vpos);
+            }
 
             const xv = Game.ECS.getComponent(victimId, 'xpValue');
             if (xv && typeof xv.xp === 'number') {

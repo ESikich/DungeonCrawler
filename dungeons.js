@@ -54,6 +54,20 @@ Game.Dungeons = (function() {
         return Game.world.dungeons[id];
     }
 
+    // Split the opening purse at lair generation so both shares persist with their owners.
+    function stockOpeningLair(dragon) {
+        const price = Game.Items.dataFor('bedroll').price;
+        const guards = Game.ECS.getEntitiesWith(['ai', 'lootTable']).filter(e => e !== dragon);
+        const dragonCoins = Game.Util.randInt(price - 5, price + 4);
+        const loot = Game.ECS.getComponent(dragon, 'lootTable');
+        loot.drops = loot.drops.filter(drop => drop.type !== 'gold');
+        loot.coins = guards.length ? dragonCoins : Math.max(price, dragonCoins);
+        if (loot.coins < price) {
+            const guard = guards[Game.Util.randInt(0, guards.length - 1)];
+            Game.ECS.getComponent(guard, 'lootTable').coins = price - loot.coins;
+        }
+    }
+
     function placeDragon() {
         const dungeon = active();
         if (dungeon.dragonColor || -Game.state.floor !== dungeon.maxDepth) return;
@@ -85,6 +99,7 @@ Game.Dungeons = (function() {
         const color = index ? 'hsl(' + hue + ', 78%, 48%)' : 'crimson';
         const eid = Game.Monsters.createFromData(Game.Monsters.dataFor('dragon'), spot.x, spot.y);
         const desc = Game.ECS.getComponent(eid, 'descriptor');
+        if (dungeon.id === Game.world.firstDungeonId) stockOpeningLair(eid);
         desc.portrait = 'dragonPortrait';
         desc.color = color;
         if (index) desc.tint = color;
@@ -130,34 +145,19 @@ Game.Dungeons = (function() {
         if (!downStairs() && p) Game.DungeonGen.placeStairsFarthestFrom({grid}, p.x, p.y);
     }
 
-    /**
-     * The first dungeon floor of the game gets a tinderbox (Game.Campfire),
-     * once: on open floor in a room other than the one the player arrives in
-     * when there is one, not under the player or anything else. Not if they
-     * already carry one (bought from Old Nils). Returns where it went, or null.
-     */
-    function leaveFirstTinderbox(level, px, py) {
-        if (Game.state.firstTinderboxLeft) return null;
-        Game.state.firstTinderboxLeft = true;
-        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
-        if (inv && inv.items.some(it => it.effect === 'fire')) return null;
-        const open = (x, y) => inBounds(x, y) && level.grid[y][x].kind === 'floor' && !(x === px && y === py)
-            && !Game.ECS.getEntitiesAt(x, y).length;
-        const spotsIn = r => {
-            const spots = [];
-            for (let y = r.y; y < r.y + r.height; y++) {
-                for (let x = r.x; x < r.x + r.width; x++) if (open(x, y)) spots.push({x, y});
-            }
-            return spots;
-        };
-        const arrival = level.rooms.find(r => px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height);
-        const others = level.rooms.filter(r => r !== arrival).map(spotsIn).filter(s => s.length);
-        const choices = others.length ? others : level.rooms.map(spotsIn).filter(s => s.length);
-        if (!choices.length) return null;
-        const spots = choices[Math.floor(Math.random() * choices.length)];
-        const spot = spots[Math.floor(Math.random() * spots.length)];
-        Game.Items.create('tinderbox', spot.x, spot.y);
-        return spot;
+    const dragonRewards = ['fishingPole', 'tinderbox', 'stringer', 'tackleBox'];
+
+    function dragonDefeated(pos) {
+        const dungeon = active();
+        if (!dungeon || dungeon.dragonDefeated) return;
+        dungeon.dragonDefeated = true;
+        const reward = dragonRewards[Game.state.dragonRewardsEarned];
+        if (!reward) return;
+        Game.state.dragonRewardsEarned++;
+        Game.Items.create(reward, pos.x, pos.y);
+        addMessage('The dragon dropped a ' + Game.Items.dataFor(reward).name + '!');
+        const next = dragonRewards[Game.state.dragonRewardsEarned];
+        if (next) addMessage('Defeat a dragon in another dungeon for the ' + Game.Items.dataFor(next).name + '.');
     }
 
     // Keep the place the player is leaving, for a floor or the overworld:
@@ -192,7 +192,6 @@ Game.Dungeons = (function() {
         Game.Places.show(key);
         Game.Monsters.spawnAvoiding(p.x, p.y, level);
         Game.Items.spawnAvoiding(p.x, p.y, level);
-        leaveFirstTinderbox(level, p.x, p.y);
     }
 
     /**
@@ -225,7 +224,7 @@ Game.Dungeons = (function() {
     return {
         active,
         remember,
-        leaveFirstTinderbox,
+        dragonDefeated,
         canDescend,
         downStairs,
         entranceHere,
@@ -240,9 +239,16 @@ Game.Dungeons = (function() {
             const tile = p && inBounds(p.x, p.y) ? Game.world.grid[p.y][p.x] : null;
             const entrance = tile && tile.kind === 'dungeonEntrance' ? {x: p.x, y: p.y} : (entranceHere() || {x: 12, y: 4});
             const dungeon = remember(section, entrance);
+            if (!Game.world.firstDungeonId) {
+                const visited = Object.values(Game.world.dungeons).find(d => Number.isInteger(d.maxDepth));
+                Game.world.firstDungeonId = visited?.id || dungeon.id;
+            }
             if (!Number.isInteger(dungeon.maxDepth)) dungeon.maxDepth = playerLevel();
             Game.world.activeDungeonId = dungeon.id;
-            goToFloor(-1, 'up', 'You enter the dungeon...');
+            const next = dragonRewards[Game.state.dragonRewardsEarned];
+            const hint = dungeon.dragonDefeated ? 'You have defeated the dragon here.'
+                : 'A dragon waits on floor ' + dungeon.maxDepth + (next ? ' with a ' + Game.Items.dataFor(next).name : '') + '.';
+            goToFloor(-1, 'up', hint);
         },
 
         /**

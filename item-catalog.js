@@ -267,7 +267,8 @@
         'bedroll': {
             kind: 'gear',
             spawns: false,
-            name: 'Bedroll',
+            name: 'Sleeping Bag',
+            price: 15,
             glyph: '=',
             color: 'green',
             sprite: 'bedroll',
@@ -276,12 +277,12 @@
             // A general welcome only: the rules (where you can camp, when it
             // works) are learned from the messages when you try to use it.
             notice: {
-                title: 'You found a Bedroll!',
+                title: 'Your Sleeping Bag',
                 lines: [
                     'Nighttime is dangerous out here, and',
                     'storms can be rough too.',
                     '',
-                    'Your bedroll can help! Use it to sleep',
+                    'Your sleeping bag can help! Use it to sleep',
                     'safely through the night, or to rest',
                     'until a storm passes.',
                     '',
@@ -289,14 +290,12 @@
                     'Try it out and see!',
                     '',
                     Game.controlHint('Press I to open your bag, pick the', 'Press Start to open your bag, pick the'),
-                    Game.controlHint('bedroll, and press Enter.', 'bedroll, and press A.')
+                    Game.controlHint('sleeping bag, and press Enter.', 'sleeping bag, and press A.')
                 ]
             },
             effect: 'sleep',
             reusable: true
         },
-        // Left on the shore near the player during their first night's sleep
-        // (see deliverFishingPole).
         'fishingPole': {
             kind: 'gear',
             spawns: false,
@@ -305,13 +304,10 @@
             color: 'brown',
             sprite: 'fishing_pole',
             rarity: 'common',
-            desc: 'A simple pole and line, left on the shore overnight.',
+            desc: 'A simple pole and line for fishing from shore.',
             notice: {
                 title: 'You found a Fishing Pole!',
                 lines: [
-                    'Someone left it on the shore',
-                    'while you were sleeping.',
-                    '',
                     'Stand next to water and press',
                     Game.controlHint('F to head down to the shore. Press', 'A to head down to the shore. Press'),
                     Game.controlHint('F again there to cast: pick a spot', 'A again there to cast: pick a spot'),
@@ -322,7 +318,12 @@
             fishingGear: true,   // kept on the menu's fishing page, not in the pack
             reusable: true
         },
-        // Left beside the fishing pole: rigs, lures and live bait (see Game.Tackle).
+        'stringer': {
+            kind: 'gear', spawns: false, effect: 'stringer', reusable: true, fishingGear: true,
+            name: 'Stringer', glyph: '~', color: 'silver',
+            desc: 'Holds your current catches outside the pack until you clean or release them.',
+            notice: {title: 'You found a Stringer!', lines: ['Your catches now go on the stringer.', 'Only the cleaned fillets take pack space.']}
+        },
         'tackleBox': {
             kind: 'gear',
             spawns: false,
@@ -335,8 +336,8 @@
             notice: {
                 title: 'You found a Tackle Box!',
                 lines: [
-                    'Bobbers, sinkers and hooks, two jigs,',
-                    'a spinner, and a few worms.',
+                    'Your pole, bait and lures now fit here.',
+                    'Inside are jigs, a spinner and worms.',
                     '',
                     'Open it to pick how you fish: a bobber,',
                     'a bottom rig, a jig, or casting lures.',
@@ -354,8 +355,6 @@
             fishingGear: true,   // kept on the menu's fishing page, not in the pack
             reusable: true
         },
-        // Sold by Old Nils (see Game.Angler), and one lies on the first dungeon floor the player
-        // reaches (see Game.Dungeons): for a campfire, to cook the catch on (see Game.Campfire).
         'tinderbox': {
             kind: 'gear',
             spawns: false,
@@ -425,23 +424,23 @@
         // Lures go straight into the tackle box when picked up. Spinners and
         // jigs come in the starter box, so only the others turn up in the dungeons.
         'lureSpoon': {
-            kind: 'lure', lure: 'spoon', sprite: 'lure.spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
+            kind: 'lure', effect: 'tieLoose', stack: 99, reusable: true, lure: 'spoon', sprite: 'lure.spoon', name: 'Spoon', glyph: '&', color: 'gold', rarity: 'rare',
             desc: 'A wobbling metal spoon. Pike, lake trout and salmon love it.'
         },
         'lureCrankbait': {
-            kind: 'lure', lure: 'crankbait', sprite: 'lure.crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
+            kind: 'lure', effect: 'tieLoose', stack: 99, reusable: true, lure: 'crankbait', sprite: 'lure.crankbait', name: 'Crankbait', glyph: '&', color: 'orange', rarity: 'rare',
             desc: 'A diving plug that wiggles like a baitfish.'
         },
         'lureTopwater': {
-            kind: 'lure', lure: 'topwater', sprite: 'lure.topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
+            kind: 'lure', effect: 'tieLoose', stack: 99, reusable: true, lure: 'topwater', sprite: 'lure.topwater', name: 'Topwater Plug', glyph: '&', color: 'yellow', rarity: 'rare',
             desc: 'A surface lure for calm, warm evenings.'
         },
         'lureSpinner': {
-            kind: 'lure', lure: 'spinner', sprite: 'lure.spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare', spawns: false,
+            kind: 'lure', effect: 'tieLoose', stack: 99, reusable: true, lure: 'spinner', sprite: 'lure.spinner', name: 'Spinner', glyph: '&', color: 'silver', rarity: 'rare', spawns: false,
             desc: 'A flashing inline spinner.'
         },
         'lureJig': {
-            kind: 'lure', lure: 'jig', sprite: 'lure.jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
+            kind: 'lure', effect: 'tieLoose', stack: 99, reusable: true, lure: 'jig', sprite: 'lure.jig', name: 'Jig', glyph: '&', color: 'white', rarity: 'rare', spawns: false,
             desc: 'A weighted jig head.'
         },
 

@@ -116,8 +116,7 @@ Game.TipUps = (function() {
 
     /** Bait `tip` (at x, y) with a minnow from the tackle box, and work out its bite from now. */
     function bait(tip, x, y, rng) {
-        const T = Game.Tackle.state();
-        T.bait.minnow = Math.max(0, (T.bait.minnow || 0) - 1);
+        Game.Tackle.change('bait', 'minnow', -1);
         const now = Game.Clock.totalMinutes();
         Object.assign(tip, {setAt: now, baited: true, said: false}, plan(Game.world.grid, x, y, now, rng));
     }
@@ -128,7 +127,7 @@ Game.TipUps = (function() {
     }
 
     function minnowsLeft() {
-        return Game.Tackle.state().bait.minnow || 0;
+        return Game.Tackle.count('bait', 'minnow');
     }
 
     function minnowNote() {
@@ -216,10 +215,14 @@ Game.TipUps = (function() {
         }
         Game.Items.addToPack(inv, data);
         const minnowBack = tip && tip.baited && !flagUp(tip);
-        if (minnowBack) Game.Tackle.state().bait.minnow = minnowsLeft() + 1;
+        const minnowPacked = minnowBack && Game.Tackle.change('bait', 'minnow', 1);
+        if (minnowBack && !minnowPacked) {
+            const pos = Game.ECS.getComponent(eid, 'position');
+            Game.Items.createFromData(Game.Tackle.supply('bait', 'minnow'), pos.x, pos.y);
+        }
         if (tip) forget(tip);
         Game.ECS.destroyEntity(eid);
-        addMessage('You pull up the tip-up' + (minnowBack ? ' and put the minnow back in your bucket.' : '.'));
+        addMessage('You pull up the tip-up' + (minnowPacked ? ' and keep the minnow.' : minnowBack ? '. The minnow is on the ice.' : '.'));
         return true;
     }
 
