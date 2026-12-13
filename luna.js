@@ -91,7 +91,7 @@ Game.Luna = (() => {
         const first = !s.met;
         s.met = true;
         s.day = Game.Clock.day();
-        return first ? "Bring me four whole pelts. One bear, one wolf, one coyote, one bobcat. I'll give you a trail torch for the lot."
+        return first ? "I can trade you a trail torch for four whole pelts. Bring me one each from a bear, a wolf, a coyote and a bobcat."
             : "Good to see you. What can I do for you?";
     }
 
@@ -102,12 +102,12 @@ Game.Luna = (() => {
         const heading = direction && (direction.x ? (direction.x > 0 ? 'east' : 'west')
             : direction.y > 0 ? 'south' : direction.y < 0 ? 'north' : null);
         return [
-            "All right. Before you head on, take a look back at the gap you came through. Can you pick it out? Gets harder about ten steps in.",
-            heading ? "You're headed " + heading + ". This whole patch is one square on your map. Cross it and leave it on the " + heading + " side. You'll come out one square " + heading + " of those trees."
+            "Come stand by me a second. See the gap you came through? Take a good look. Ten steps from here it'll be hard to spot.",
+            heading ? "You're headed " + heading + ". This patch fills one square on your map. If you leave it on the " + heading + " side, you'll come out one square " + heading + " of those trees."
                 : "This whole patch is one square on your map. Pick a heading and cross the patch. The side you leave by is the side you'll come out on.",
-            "Same thing happens every time you go deeper. Walk into a thicket and it opens up around you. Cross it, and you're back in the patch you just left, on the far side of that thicket. Keep going.",
-            "My wife and I carry a trail torch even on trails we know. I want you to have one too. Take a wrong turn near sundown and you'll still be looking for the way out when the wolves find you.",
-            "The torch marks where you came in, even in the thickest patch. Lose your bearings, look for that flame. It'll get you back to the way you know."
+            "It works the same way deeper in. If you step into a thicket, it opens into another patch. Walk across it and you're back in the last patch, just past that thicket.",
+            "My wife and I take a trail torch even when we know the route. Get one before you go much deeper. It's easy to miss a turn at dusk, and that's when the wolves come out.",
+            "The torch marks the spot where you came in. If you get turned around, stop and look for the light. Head back to it and you'll be on familiar ground."
         ];
     }
 
@@ -125,10 +125,10 @@ Game.Luna = (() => {
         const material = key => I.dataFor(key).name;
         if (id === 'pass') {
             if (Game.state.forestPass) return "You're already signed in. Your pass is good whenever you come back.";
-            if (Game.state.playerGold < passPrice) return "It's " + passPrice + " gold for the pass. Come see me when you've got it. I'll be here.";
+            if (Game.state.playerGold < passPrice) return "You'll need the pass before you head in. It's " + passPrice + " gold. Come back when you're ready.";
             Game.state.playerGold -= passPrice;
             Game.state.forestPass = true;
-            return "Here's your pass. You're welcome in the woods anytime. Do me a favor and get a trail torch before you go too deep. Bring me one whole pelt each from a bear, a wolf, a coyote and a bobcat, and I'll give you one.";
+            return "Here's your pass. Come back anytime. If you're heading deep into the woods, take a trail torch. Bring me one whole pelt each from a bear, a wolf, a coyote and a bobcat, and I'll give you one.";
         }
         if (id === 'torch') {
             const s = state();
@@ -137,16 +137,16 @@ Game.Luna = (() => {
             const missing = torchPelts.filter((name, i) => !pelts[i]);
             if (missing.length) {
                 const hides = missing.map(name => 'a ' + name.toLowerCase());
-                return "The torch marks the way back. I still need " + new Intl.ListFormat('en').format(hides) + ". Bring them whole.";
+                return "For the torch, I still need " + new Intl.ListFormat('en').format(hides) + ". Keep those pelts whole for me.";
             }
             for (const pelt of pelts) I.takeOne(inv, inv.items.indexOf(pelt));
             s.trailTorch = true;
-            return "Fine hides. Here's your trail torch. Each time you push into the trees, its light marks the spot you came in.";
+            return "Thanks for keeping these whole. Here's your trail torch. Each time you push into the trees, its light marks the spot you came in.";
         }
         if (id === 'knife') {
-            if (inv.items.some(it => it.effect === 'skinningKnife')) return "The knife you've got will do the job.";
+            if (inv.items.some(it => it.effect === 'skinningKnife')) return "I see you've got a skinning knife. That'll do the job. Save your gold.";
             if (Game.state.playerGold < knife.price) return "I can sell you one for " + knife.price + " gold. Come back when you've got it.";
-            if (!I.addToPack(inv, knife)) return "Your pack looks full. Got room for a knife?";
+            if (!I.addToPack(inv, knife)) return "Your pack's full. Make room for the knife first.";
             Game.state.playerGold -= knife.price;
             return "Here you go. Next time you get a pelt, select it in your pack to use the knife.";
         }
@@ -170,9 +170,9 @@ Game.Luna = (() => {
             }
             if (!I.addToPack(pack, I.dataFor('leatherArmor'))) return "That vest takes up some room. Clear a spot in your pack and I'll make it.";
             inv.items = pack.items;
-            return "Try that on. I left you room across the shoulders.";
+            return "Try it on. Can you lift your arms comfortably? I left a little room in the shoulders.";
         }
-        return "Select a pelt in your pack while you're carrying a skinning knife. Each pelt gives you a piece of leather and a bundle of fur. I use both for armor.";
+        return "Keep your skinning knife handy and select a pelt in your pack. You'll get a piece of leather and a bundle of fur. Set both aside if you'd like me to make you a vest.";
     }
     return {NAME, LOOK, menu, passMenu, passPrice, checkPass, greeting, introduction, trade, arrive, nearby};
 })();

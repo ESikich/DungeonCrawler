@@ -511,7 +511,7 @@
             if (boundary) {
                 this.rows = Game.Luna.passMenu;
                 this.mode = 'menu';
-                this.say = "Hey there. I'm Luna, the park agent. These woods are for everybody. The pass money pays for trail work. Somebody's got to clear the blowdowns and mend the footbridges. It's " + Game.Luna.passPrice + " gold, and you only pay once.";
+                this.say = "Hi, I'm Luna, the park agent. Glad you're here. You'll need a forest pass before you head in. It helps us clear fallen trees and repair the footbridges. It's " + Game.Luna.passPrice + " gold, and you only pay once.";
                 return;
             }
             this.rows = Game.Luna.menu;
