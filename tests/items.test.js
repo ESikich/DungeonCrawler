@@ -610,6 +610,27 @@ function testGoldDropLeavesRegistryAlone() {
     assert(r.same && r.pile, 'a gold drop should make its own pile and leave the registered gold item unchanged: ' + result);
 }
 
+function testSkinningKnife() {
+    const passed = run(`(() => {
+        Game.Controller.initGame();
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        const items = Game.Items;
+        inv.capacity = 3;
+        inv.items = [];
+        items.addToPack(inv, {...items.dataFor('bearPelt'), count: 2});
+        if (items.useInventoryItem(0)) return false;
+        Game.state.playerGold = 18;
+        if (!Game.Angler.buy('skinningKnife').ok || Game.state.playerGold !== 0) return false;
+        if (items.useInventoryItem(0) || inv.items[0].count !== 2 || inv.items.length !== 2) return false;
+        inv.capacity = 4;
+        if (!items.useInventoryItem(1) || items.countOf(inv.items[0]) !== 1) return false;
+        if (!items.useInventoryItem(0) || inv.items.length !== 3) return false;
+        return inv.items[0].effect === 'skinningKnife' &&
+            ['Leather', 'Fur'].every(name => inv.items.find(it => it.name === name)?.count === 2);
+    })()`);
+    assert(passed, 'working a pelt requires the knife and room for both materials, and preserves the knife');
+}
+
 function testItemSpritesExist() {
     const result = run(`JSON.stringify({
         sprites: Object.values(Game.Items.registry).map(d => d.sprite).filter(Boolean),
@@ -634,6 +655,7 @@ function cookedAndFish(species) {
 }
 
 module.exports = {
+    testSkinningKnife,
     testGoldDropLeavesRegistryAlone,
     testItemSpritesExist,
     testSpawnTableFromCatalog,

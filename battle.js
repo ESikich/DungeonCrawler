@@ -88,12 +88,16 @@ Game.Battle = (function() {
     function join(eid) {
         if (!battle || battle.foes.length >= MAX_FOES || battle.foes.some(f => f.eid === eid)) return;
         const desc = Game.ECS.getComponent(eid, 'descriptor') || {};
+        const wildlife = Game.Monsters.wildlifeForBattle(eid);
         const h = health(eid);
         const ai = Game.ECS.getComponent(eid, 'ai');
         if (ai) ai.active = true;
         battle.foes.push({
             eid,
             name: desc.name || 'Monster',
+            portrait: desc.portrait,
+            species: wildlife?.species,
+            level: wildlife?.level,
             sprite: desc.sprite || null,
             tint: desc.tint,
             turnsTaken: 0,
@@ -183,10 +187,27 @@ Game.Battle = (function() {
                 return;
             }
             const exhaling = !!breath && f.turnsTaken > 1 && (f.turnsTaken - 1) % breath.interval === 0;
+            let multiplier = exhaling ? breath.multiplier : 1;
+            let attack = exhaling ? name + ' breathes fire' : name + ' attacks';
+            if (f.species === 'bear') {
+                if (f.turnsTaken % 3 === 1) {
+                    beat(beats, {actor: i, text: name + ' rears up. Guard against its next swipe!'});
+                    return;
+                }
+                if (f.turnsTaken % 3 === 2) {
+                    attack = name + ' swipes with both paws';
+                    multiplier = 2;
+                }
+            } else if (f.species === 'wolf' && alive().some(other => other !== f && other.species === 'wolf')) {
+                attack = name + ' bites from the flank';
+                multiplier = 1.5;
+            } else if (f.species === 'bobcat' && f.turnsTaken === 1 && battle.initiative === 'foes') {
+                attack = name + ' pounces from ambush';
+                multiplier = 1.75;
+            }
             const r = Game.Combat.strike(f.eid, playerEid, {
-                guarding: battle.guarding, multiplier: exhaling ? breath.multiplier : 1
+                guarding: battle.guarding, multiplier
             });
-            const attack = exhaling ? name + ' breathes fire' : name + ' attacks';
             if (r.missed) {
                 beat(beats, {kind: 'miss', breath: exhaling, actor: i, target: 'hero', text: attack + '... you dodge!'});
             } else if (r.warded) {
@@ -195,7 +216,7 @@ Game.Battle = (function() {
                 beat(beats, {
                     kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
                     breath: exhaling,
-                    text: (r.critical ? 'A savage blow! ' : '') + (exhaling ? attack : name + ' hits you') + ' for ' + r.amount + '.'
+                    text: (r.critical ? 'A savage blow! ' : '') + (multiplier !== 1 ? attack : name + ' hits you') + ' for ' + r.amount + '.'
                 });
             }
             if (r.killed) {

@@ -17,7 +17,29 @@
             reusable: true, spawns: false, effect: 'clothing'};
     }
 
+    function pelt(name, color, desc) {
+        return {kind: 'material', name, glyph: '~', color, desc: desc + ' Use with a skinning knife for leather and fur.', effect: 'pelt',
+            stack: 5, rarity: 'common', spawns: false};
+    }
+
     const catalog = {
+        skinningKnife: {
+            kind: 'gear', name: 'Skinning Knife', effect: 'skinningKnife', reusable: true,
+            glyph: '/', color: 'silver', rarity: 'common', spawns: false,
+            desc: 'Use a pelt to work it into leather and fur, or use the knife to work the first pelt in your pack.'
+        },
+        leather: {
+            kind: 'material', name: 'Leather', effect: 'material', glyph: '~', color: 'sienna',
+            desc: 'A supple piece of hide.', stack: 10, rarity: 'common', spawns: false
+        },
+        fur: {
+            kind: 'material', name: 'Fur', effect: 'material', glyph: '~', color: 'tan',
+            desc: 'A bundle of soft fur.', stack: 10, rarity: 'common', spawns: false
+        },
+        bearPelt: pelt('Bear Pelt', 'sienna', 'A heavy hide with a thick coat of brown fur.'),
+        wolfPelt: pelt('Wolf Pelt', 'silver', 'Long silver guard hairs cover the dense underfur.'),
+        coyotePelt: pelt('Coyote Pelt', 'tan', 'A light, sandy pelt with a dark stripe down the back.'),
+        bobcatPelt: pelt('Bobcat Pelt', 'peru', 'Soft tawny fur flecked with dark spots.'),
         travelHood: clothing('head', 'Faded Hood', 'travelHood', 'H', 'A soft purple hood, faded along the folds.'),
         travelCape: clothing('body', 'Travel Cape', 'travelCape', 'C', 'An ochre cape tied at the throat over a plain shirt.'),
         handWraps: clothing('hands', 'Cloth Wraps', 'handWraps', 'W', 'Short strips of cloth that leave your fingers free.'),
@@ -445,6 +467,11 @@
         },
 
         // === FOOD (see Game.Hunger) ===
+        gameMeat: {
+            kind: 'food', name: 'Game Meat', glyph: '%', color: 'salmon',
+            desc: 'A portion of game meat. Reduces hunger by 20.',
+            effect: 'food', fill: 20, stack: 5, rarity: 'common', spawns: false
+        },
         'ration': {
             kind: 'food',
             name: 'Trail Ration',

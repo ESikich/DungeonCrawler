@@ -57,6 +57,8 @@ const {
     testMonstersStartBattlesAndStrikeFirst,
     testFourEnemiesReachPlayerTogether,
     testDragonBreath,
+    testNightWildlife,
+    testSkinningKnife,
     testGuardRunAndSpeed,
     testBattleHungerAndEffects,
     testItemsInBattle,
@@ -187,6 +189,8 @@ testBumpingStartsABattleAndWinningIt();
 testMonstersStartBattlesAndStrikeFirst();
 testFourEnemiesReachPlayerTogether();
 testDragonBreath();
+testNightWildlife();
+testSkinningKnife();
 testGuardRunAndSpeed();
 testBattleHungerAndEffects();
 testItemsInBattle();

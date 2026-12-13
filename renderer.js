@@ -553,6 +553,10 @@ Game.Renderer = (function() {
             loadTileImage('skeletonWarrior', 'assets/sprites/monsters/skeletonWarrior.png');
             loadTileImage('giantSpider', 'assets/sprites/monsters/giantSpider.png');
             loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
+            for (const species of ['bear', 'wolf', 'coyote', 'bobcat']) {
+                loadTileImage(species, 'assets/sprites/monsters/' + species + '.png');
+                loadTileImage(species + 'Portrait', 'assets/sprites/portraits/' + species + '.png');
+            }
             loadTileImage('dragon', 'assets/sprites/monsters/dragon.png');
             loadTileImage('dragonPortrait', 'assets/sprites/portraits/dragon.png');
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');

@@ -855,11 +855,18 @@
             ctx.font = Game.font(20);
             ctx.textAlign = 'left';
             ctx.fillStyle = down ? '#8890b0' : '#fff';
-            ctx.fillText(fitText(ctx, f.name, w - 28), x + 14, y + 25);
+            const portrait = f.portrait && Game.Draw.sprite(f.portrait, f.tint);
+            const inset = portrait ? 52 : 0;
+            if (portrait) {
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(portrait, x + 6, y + 5, 50, 50);
+            }
+            const label = f.level ? 'Lv ' + f.level + '  ' + f.name : f.name;
+            ctx.fillText(fitText(ctx, label, w - 28 - inset), x + 14 + inset, y + 25);
             ctx.font = Game.font(14);
             ctx.fillStyle = '#ffd34d';
-            ctx.fillText('HP', x + 14, y + 47);
-            hpBar(ctx, x + 46, y + 38, w - 64, 9, (s.shown.foes[i] || 0) / Math.max(1, f.maxHp));
+            ctx.fillText('HP', x + 14 + inset, y + 47);
+            hpBar(ctx, x + 46 + inset, y + 38, w - 64 - inset, 9, (s.shown.foes[i] || 0) / Math.max(1, f.maxHp));
         });
         ctx.restore();
     }

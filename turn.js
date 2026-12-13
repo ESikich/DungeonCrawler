@@ -194,6 +194,7 @@ Game.Turn = (function() {
             const pos = Game.ECS.getComponent(playerEid, 'position');
             const from = pos ? pos.x + ',' + pos.y : null;
             // An exhausted player may nod off and lose this action.
+            Game.Monsters.updateWildlife();
             restedSince();
             const intended = moves.some(m => m.eid === playerEid) ? 'walk' : 'rest';
             if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn(intended))) moves = moves.filter(m => m.eid !== playerEid);
@@ -214,6 +215,7 @@ Game.Turn = (function() {
             }
             speedActions = 0;
 
+            if (changedArea) Game.Monsters.updateWildlife();
             Game.Monsters.processAI();
             processMoves();
             Game.Vision.updateAll();
@@ -224,6 +226,7 @@ Game.Turn = (function() {
 
             changedArea = false;
             passTime(activity);
+            Game.Monsters.updateWildlife();
             return false;
         },
 

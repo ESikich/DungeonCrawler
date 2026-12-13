@@ -54,6 +54,40 @@ Game.Items = (function() {
 
     // Item Effect Handlers - Add new effects here
     const ItemEffects = {
+        material(item) {
+            addMessage(item.desc);
+            return false;
+        },
+
+        skinningKnife(item, playerEid) {
+            const inv = Game.ECS.getComponent(playerEid, 'inventory');
+            const index = inv.items.findIndex(it => it.effect === 'pelt');
+            if (index >= 0) return useInventoryItem(index);
+            addMessage('You need a pelt to work with your skinning knife.');
+            return false;
+        },
+
+        pelt(item, playerEid) {
+            const inv = Game.ECS.getComponent(playerEid, 'inventory');
+            if (!inv.items.some(it => it.effect === 'skinningKnife')) {
+                addMessage('You need a skinning knife to work this pelt. Old Nils sells one.');
+                return false;
+            }
+            const goods = [itemDataFor('leather'), itemDataFor('fur')];
+            const slotsNeeded = goods.filter(good => !inv.items.some(it =>
+                sameKind(it, good) && countOf(it) < stackLimit(good))).length;
+            // useInventoryItem consumes the pelt after this effect succeeds.
+            // Its last piece frees one slot for the finished materials.
+            const pack = {...inv, capacity: inv.capacity + Number(countOf(item) === 1)};
+            if (packItems(pack).length + slotsNeeded > pack.capacity) {
+                addMessage('Make room in your pack for the leather and fur first.');
+                return false;
+            }
+            for (const good of goods) addToPack(pack, good);
+            addMessage('You work the ' + item.name.toLowerCase() + ' into leather and fur.');
+            return true;
+        },
+
         clothing(item) {
             if (!toggleWorn(item)) return false;
             addMessage((item.worn ? 'You put on your ' : 'You take off your ') + item.name.toLowerCase() + '.');
@@ -785,8 +819,11 @@ Game.Items = (function() {
         if (loot.coins) dropGold(loot.coins);
         const floorBonus = Math.abs(Game.state.floor) * 0.05;
 
-        for (let i = 0; i < loot.drops.length; i++) {
-            const drop = loot.drops[i];
+        // Animals already present in older saves have an empty loot table.
+        const wildlife = Game.ECS.getComponent(victimId, 'wildlife');
+        const drops = wildlife && !loot.drops.length
+            ? Game.Monsters.dataFor(wildlife.species).lootTable.drops : loot.drops;
+        for (const drop of drops) {
             const chance = Math.min(drop.chance + floorBonus, drop.maxChance ?? 0.95);
 
             if (Math.random() < chance) {

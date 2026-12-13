@@ -280,6 +280,37 @@ Game.Monsters = (function() {
         MonsterRegistry[id] = monsterData;
     }
 
+    function wildlife(species, name, hp, strength, agility, accuracy, evasion, behavior, glyph, color, xp, meatChance, peltChance) {
+        registerMonster(species, {
+            name, sprite: species, glyph, color, behavior,
+            health: {hp, maxHp: hp}, stats: {strength, agility, accuracy, evasion},
+            wildlife: {species, level: 5}, xpValue: {xp},
+            lootTable: {drops: [
+                {type: 'gameMeat', chance: meatChance},
+                {type: species + 'Pelt', chance: peltChance}
+            ]}
+        });
+    }
+    wildlife('bear', 'Brown Bear', 105, 30, 6, 12, 4, 'chase', 'B', 'brown', 42, 0.90, 0.65);
+    wildlife('wolf', 'Timber Wolf', 82, 21, 13, 10, 7, 'chase', 'w', 'silver', 34, 0.65, 0.50);
+    wildlife('coyote', 'Coyote', 85, 21, 14, 12, 9, 'cautious', 'c', 'tan', 30, 0.45, 0.35);
+    wildlife('bobcat', 'Bobcat', 82, 24, 15, 12, 9, 'chase', 'b', 'peru', 36, 0.50, 0.60);
+
+    function wildlifeForBattle(eid) {
+        const animal = Game.ECS.getComponent(eid, 'wildlife');
+        if (animal && !animal.level) {
+            // Wildlife already on the map in an older save keeps its share of health.
+            const data = MonsterRegistry[animal.species];
+            const health = Game.ECS.getComponent(eid, 'health');
+            health.hp = Math.ceil(health.hp / health.maxHp * data.health.maxHp);
+            health.maxHp = data.health.maxHp;
+            Object.assign(Game.ECS.getComponent(eid, 'stats'), data.stats);
+            Object.assign(Game.ECS.getComponent(eid, 'xpValue'), data.xpValue);
+            animal.level = data.wildlife.level;
+        }
+        return animal;
+    }
+
     // Example of how easy it is to add new monsters:
     registerMonster('skeleton', Object.assign(
         MonsterHelpers.meleeMonster('Skeleton Warrior', 18, 10, 7, 6, 3, 'S', 'white', 10),
@@ -378,6 +409,7 @@ Game.Monsters = (function() {
             name: scaledData.name,
             glyph: scaledData.glyph,
             color: scaledData.color,
+            portrait: scaledData.wildlife ? scaledData.sprite + 'Portrait' : undefined,
             sprite: scaledData.sprite
         });
 
@@ -530,6 +562,53 @@ Game.Monsters = (function() {
         }
     }
 
+    // A place remembers its group even after the player defeats it. Midnight
+    // belongs to the night that started the previous evening.
+    function updateWildlife() {
+        if (!Game.Areas.outdoors() || Game.Battle.current()) return;
+        const place = Game.Places.live();
+        if (!place) return;
+        const night = Game.Clock.isNight()
+            ? Game.Clock.day() - (Game.Clock.minutes() < 720 ? 1 : 0) : null;
+        if ((place.wildlifeNight ?? null) === night) return;
+        for (const eid of Game.ECS.getEntitiesWith(['wildlife'])) Game.ECS.destroyEntity(eid);
+        place.wildlifeNight = night;
+        if (night === null) return;
+
+        const origin = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const sites = [];
+        const queue = [{...origin, steps: 0}];
+        const seen = new Set([origin.x + ',' + origin.y]);
+        for (let i = 0; i < queue.length; i++) {
+            const p = queue[i];
+            const tile = Game.world.grid[p.y][p.x];
+            if (distance(origin, p) >= 4 && (Game.Tile.isGrass(tile) || tile.kind === 'sand')) sites.push(p);
+            if (p.steps === 7) continue;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const x = p.x + dx, y = p.y + dy, key = x + ',' + y;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const next = Game.world.grid[y]?.[x];
+                if (!next?.walkable || Game.Tile.isWater(next) || Game.ECS.getEntitiesAt(x, y).length) continue;
+                queue.push({x, y, steps: p.steps + 1});
+            }
+        }
+        if (!sites.length) {
+            delete place.wildlifeNight; // Try again when the player reaches open ground.
+            return;
+        }
+        const species = pick(['bear', 'wolf', 'coyote', 'bobcat']);
+        const site = pick(sites);
+        createMonsterFromData(MonsterRegistry[species], site.x, site.y);
+        if (species === 'wolf') {
+            const neighbors = sites.filter(p => distance(p, site) === 1);
+            if (neighbors.length) {
+                const mate = pick(neighbors);
+                createMonsterFromData(MonsterRegistry.wolf, mate.x, mate.y);
+            }
+        }
+    }
+
     // One monster turn. (A speed boost is the turn processor's: the player
     // gets two actions for each of these; see Game.Turn.)
     function processMonsterAI() {
@@ -583,6 +662,8 @@ Game.Monsters = (function() {
         scaleForFloor: scaleMonsterForFloor,
         createFromData: createMonsterFromData,
         spawnAvoiding: spawnMonstersModular,
+        updateWildlife,
+        wildlifeForBattle,
         processAI: processMonsterAI
     };
 })();

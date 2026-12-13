@@ -201,6 +201,7 @@ Game.Camp = (function() {
 
     /** When a sleep ends (kind 'night', 'shelter', 'nap' or 'collapse'). */
     function wakeUp(kind, playerEid, sleep) {
+        Game.Monsters.updateWildlife();
         if (kind === 'nap') {
             addMessage(Game.Tiredness.canNap()
                 ? 'You wake up from your nap. Still a little sleepy.'
@@ -245,8 +246,8 @@ Game.Camp = (function() {
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         const hasBedroll = inv && inv.items.some(item => item.effect === 'sleep');
         addMessage(hasBedroll
-            ? 'The sun is getting low! Find a camping spot soon.'
-            : 'The sun is getting low. Night is coming!');
+            ? 'The sun is getting low! Find a camping spot before the predators come out.'
+            : 'The sun is getting low. Predators hunt at night. Run if one catches you!');
     }
 
     /**

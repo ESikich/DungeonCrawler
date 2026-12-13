@@ -184,6 +184,39 @@ function testDragonBreath() {
     assert(result, 'the dragon should warn every third action, then breathe for double damage, halved by Guard');
 }
 
+function testNightWildlife() {
+    const result = run(`(() => {
+        ${ARENA}
+        Game.ECS.destroyEntity(goblin);
+        const wild = () => Game.ECS.getEntitiesWith(['wildlife']);
+        for (const row of Game.world.grid) row.fill(Game.Tile.grass());
+        ppos.x = 8; ppos.y = 6;
+        const random = Math.random;
+        try {
+            Game.state.timeMinutes = 23 * 60;
+            Math.random = () => 0.3; // timber wolves
+            Game.Monsters.updateWildlife();
+            const pack = wild();
+            if (pack.length !== 2) return false;
+            Game.Clock.advance(120);
+            Game.Monsters.updateWildlife();
+            if (wild().join() !== pack.join()) return false;
+            for (const eid of pack) Game.ECS.destroyEntity(eid);
+            Game.Monsters.updateWildlife();
+            if (wild().length) return false;
+            Game.Clock.advance(24 * 60);
+            Game.Monsters.updateWildlife();
+            if (wild().length !== 2) return false;
+            Game.Clock.advance(10 * 60);
+            Game.Monsters.updateWildlife();
+            return wild().length === 0;
+        } finally {
+            Math.random = random;
+        }
+    })()`);
+    assert(result, 'a wolf pair should persist across midnight, repopulate the next night and leave at dawn');
+}
+
 function testGuardRunAndSpeed() {
     const result = run(`
         (function() {
@@ -312,6 +345,7 @@ module.exports = {
     testBattleHungerAndEffects,
     testFourEnemiesReachPlayerTogether,
     testDragonBreath,
+    testNightWildlife,
     testBumpingStartsABattleAndWinningIt,
     testMonstersStartBattlesAndStrikeFirst,
     testGuardRunAndSpeed,

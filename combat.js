@@ -109,7 +109,7 @@ Game.Combat = (function() {
             const dmg = randInt(3, 8) + Math.floor(Game.Effects.stat(attackerId, 'strength') / 3);
             result.critical = Math.random() < 0.1;
             const rolled = result.critical ? Math.floor(dmg * 1.5) : dmg;
-            let amount = Game.Effects.takeHit(targetId, rolled * multiplier);
+            let amount = Game.Effects.takeHit(targetId, Math.floor(rolled * multiplier));
             if (amount === null) {
                 result.warded = true;
                 return result;

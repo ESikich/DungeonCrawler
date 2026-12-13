@@ -142,7 +142,9 @@
         update(dt) {
             if (!Game.Clock.realtimeHeld) {
                 const where = Game.Areas.where();
+                const minute = Game.Clock.minutes();
                 Game.Clock.tick(dt, !Game.Areas.outdoors() || where === 'shore');
+                if (Game.Clock.minutes() !== minute) Game.Monsters.updateWildlife();
             }
             // Standing about tires you too, and you can drop where you stand;
             // and you get hungry, and fires burn down.
