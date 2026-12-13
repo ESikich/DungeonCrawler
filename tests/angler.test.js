@@ -198,6 +198,7 @@ function testAngler() {
             const ow = Game.world.grid;
             const tx = Math.min(p.x + 1, ow[0].length - 1);
             ow[p.y][tx] = Game.Tile.tree();
+            Game.state.forestPass = true;
             Game.Areas.enterForest(tx, p.y, 1, 0);
             out.inForest = Game.Areas.where() === 'forest';
             const fg = Game.world.grid;

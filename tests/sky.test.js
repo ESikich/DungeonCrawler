@@ -1038,6 +1038,7 @@ function testFallFoliage() {
                 genesOf(slide.fromGrid).every(g => g !== null);
 
             // Into a forest chunk: the slide's far side is the chunk, with its own place.
+            Game.state.forestPass = true;
             const g2 = Game.world.grid;
             g2[8][12] = Game.Tile.tree(); g2[8][11] = Game.Tile.grass();
             p.x = 11; p.y = 8;

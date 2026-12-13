@@ -33,6 +33,7 @@ const Game = {
             day: 0,
             floor: 0,
             playerGold: 0,
+            forestPass: false,
             area: 'outdoors',     // or 'dungeon' or 'cottage': ask Game.Areas.where() or outdoors()
             goldMultiplier: 1,
             xpMultiplier: 1,

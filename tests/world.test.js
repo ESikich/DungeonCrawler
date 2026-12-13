@@ -869,6 +869,7 @@ function testForestChunks() {
         (function() {
             if (!Game.Areas.outdoors()) Game.Dungeons.exit();
             Game.world.chunkPath = [];
+            Game.state.forestPass = true;
             Game.Places.showOverworld({x: 0, y: 0});
 
             const W = Game.config.SCREEN_WIDTH;

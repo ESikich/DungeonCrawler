@@ -350,8 +350,8 @@ Game.Chunks = (function() {
     // --- Movement between levels ---
 
     // The screen slides from `fromGrid` to the live one (drawn by Game.Slide).
-    function startTransition(fromGrid, dx, dy, forestEntry = false) {
-        Game.Events.emit('world.slid', {fromGrid, toGrid: Game.world.grid, direction: {x: dx, y: dy}, forestEntry});
+    function startTransition(fromGrid, dx, dy, details) {
+        Game.Events.emit('world.slid', {fromGrid, toGrid: Game.world.grid, direction: {x: dx, y: dy}, ...details});
     }
 
     function playerPos() {
@@ -394,10 +394,12 @@ Game.Chunks = (function() {
 
             const p = playerPos();
             if (!p) return false;
+            if (!Game.Luna.checkPass()) return false;
             const fromGrid = fromGridOverride || Game.world.grid;
             Game.Places.save();
 
             const index = depth();
+            const deeperForest = index > 0 && !this.atShore() && !fromGridOverride;
             const key = parentKeyAt(index) + '/' + treeX + ',' + treeY;
             path().push({key: key, treeX: treeX, treeY: treeY});
 
@@ -414,12 +416,13 @@ Game.Chunks = (function() {
             else if (dx < 0) { p.x = width - 1; p.y = entryY; }
             else if (dy > 0) { p.x = entryX; p.y = 0; }
             else { p.x = entryX; p.y = height - 1; }
+            path()[index].entrance = {x: p.x, y: p.y};
 
             if (!Tile.canWalk(Game.world.grid[p.y][p.x])) {
                 Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
 
-            startTransition(fromGrid, dx, dy, true);
+            startTransition(fromGrid, dx, dy, {forestEntry: true, deeperForest});
             Game.Vision.update(Game.world.playerEid);
             addMessage(depth() === 1 ? 'You push into the trees...' : 'You push deeper into the forest...');
             return true;
@@ -504,7 +507,7 @@ Game.Chunks = (function() {
             const tile = Game.world.grid[ty][tx];
             if (tile.kind === 'tree' && depth() < MAX_DEPTH) {
                 // The neighbouring tile is forest too: walk straight into it.
-                return this.enter(tx, ty, dx, dy, fromGrid);
+                if (this.enter(tx, ty, dx, dy, fromGrid)) return true;
             }
 
             if (!Tile.canWalk(tile)) {

@@ -186,6 +186,20 @@ Game.Save = (function() {
         Game.resetRun();
         // Fields the save is without keep their fresh values.
         Object.assign(Game.state, core.state);
+        const oldCamp = Game.state.bubba;
+        if (oldCamp) {
+            Game.state.luna = oldCamp;
+            delete Game.state.bubba;
+            const renameAgent = parts => {
+                if (parts.npc?.id !== 'bubba') return;
+                parts.npc.id = 'luna';
+                Object.assign(parts.descriptor, {name: Game.Luna.NAME, ...Game.Luna.LOOK});
+            };
+            for (const [, parts] of core.ecs.entities) renameAgent(parts);
+            for (const key in saved) {
+                if (key.startsWith(PLACE)) (saved[key].entities || []).forEach(renameAgent);
+            }
+        }
         if (core.state.dragonRewardsEarned === undefined && core.state.dragonsDefeated !== undefined) {
             // Older runs awarded a sleeping bag between the tinderbox and the stringer.
             const defeats = core.state.dragonsDefeated;
@@ -202,7 +216,7 @@ Game.Save = (function() {
         Game.world.grid = Game.world.places[Game.Places.liveKey()].grid;
         Game.Vision.update(Game.world.playerEid);
         Game.Places.takeTouched();
-        everything = false;
+        everything = !!oldCamp;
         last = {key: Game.Places.liveKey(), turn: Game.state.turnCount, minute: Game.Clock.totalMinutes()};
     }
 

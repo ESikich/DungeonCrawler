@@ -570,8 +570,8 @@ Game.Renderer = (function() {
             loadTileImage('heroWalk', 'assets/sprites/player/heroWalk.png');   // walking right (mirrored for left), the same
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
-            loadTileImage('bubba', 'assets/sprites/npcs/bubba.png');
-            loadTileImage('bubbaPortrait', 'assets/sprites/portraits/bubba.png');
+            loadTileImage('luna', 'assets/sprites/npcs/luna.png');
+            loadTileImage('lunaPortrait', 'assets/sprites/portraits/luna.png');
             loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
             for (const name of ITEM_ART) loadTileImage(name, 'assets/sprites/items/' + name + '.png');
             loadTileImage('tipUpSet', 'assets/sprites/items/tipUpSet.png');
@@ -640,12 +640,38 @@ Game.Renderer = (function() {
             }
             // Flames make their own light, so they go on top of the night.
             for (const window of cottageWindowsOnScreen) drawCottageWindow(window);
-            if (!sliding) this.renderCampfires(world);
+            if (!sliding) {
+                this.renderCampfires(world);
+                if (Game.state.luna?.trailTorch && Game.Areas.where() === 'forest') {
+                    const entry = world.chunkPath[world.chunkPath.length - 1]?.entrance;
+                    if (entry) this.renderTrailTorch(world.grid, entry, seconds);
+                }
+            }
             t = P.lap('render.tint', t);
             // Fireflies glow, so they go on top of the night lighting.
             if (!sliding && !off.fireflies) this.renderFireflies(world);
             t = P.lap('render.fireflies', t);
             Game.Camera.end(ctx);
+        },
+
+        renderTrailTorch(grid, entry, seconds) {
+            const origin = gridOrigin(grid);
+            const size = Game.config.TILE_SIZE;
+            const x = origin.x + entry.x * size + 6;
+            const y = origin.y + entry.y * size + 14;
+            const flicker = Math.sin(seconds * 9);
+            ctx.save();
+            Game.Draw.softGlow(ctx, x, y, 18 + flicker, 0.55, [255, 183, 66], [222, 81, 17]);
+            ctx.fillStyle = '#54321d';
+            ctx.fillRect(x - 2, y, 4, 14);
+            ctx.fillStyle = '#ac8154';
+            ctx.fillRect(x - 3, y, 6, 3);
+            ctx.fillStyle = '#f87826';
+            ctx.fillRect(x - 3, y - 5, 6, 5);
+            ctx.fillRect(x - 1, y - 8 + Math.round(flicker), 3, 4);
+            ctx.fillStyle = '#ffdf77';
+            ctx.fillRect(x - 1, y - 4, 3, 4);
+            ctx.restore();
         },
 
         // Campfires (Game.Campfire): the animated sprite (8 frames of 32×32

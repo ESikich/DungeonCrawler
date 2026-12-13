@@ -45,7 +45,7 @@ const browserScripts = [
     'fishing-catch.js',
     'tipups.js',
     'angler.js',
-    'bubba.js',
+    'luna.js',
     'chunks.js',
     'generate-cottage.js',
     'cottage.js',

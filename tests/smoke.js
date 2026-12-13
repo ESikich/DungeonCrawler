@@ -59,7 +59,7 @@ const {
     testDragonBreath,
     testNightWildlife,
     testSkinningKnife,
-    testBubba,
+    testLuna,
     testGuardRunAndSpeed,
     testBattleHungerAndEffects,
     testItemsInBattle,
@@ -127,7 +127,7 @@ const {
     require('./fishing.test'),
     require('./tiredness.test'),
     require('./angler.test'),
-    require('./bubba.test'),
+    require('./luna.test'),
     require('./hunger.test'),
     require('./body-heat.test'),
     require('./sound.test'),
@@ -193,7 +193,7 @@ testFourEnemiesReachPlayerTogether();
 testDragonBreath();
 testNightWildlife();
 testSkinningKnife();
-testBubba();
+testLuna();
 testGuardRunAndSpeed();
 testBattleHungerAndEffects();
 testItemsInBattle();

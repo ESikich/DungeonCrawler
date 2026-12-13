@@ -70,7 +70,7 @@ Game.Turn = (function() {
             if (tid === eid) continue;
             const npc = Game.ECS.getComponent(tid, 'npc');
             if (npc) {
-                if (isPlayer && npc.id === 'bubba') continue;
+                if (isPlayer && npc.id === 'luna') continue;
                 if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: npc.id});
                 return;
             }

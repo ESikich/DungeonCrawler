@@ -200,6 +200,7 @@
             const section = Game.world.overworldSection;
             const nextSection = {x: section.x, y: section.y};
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const oldPosition = {x: p.x, y: p.y};
             let direction = {x: 0, y: 0};
 
             if (toX < 0) {
@@ -227,6 +228,10 @@
             p.x = Math.min(Math.max(p.x, 0), Game.config.SCREEN_WIDTH - 1);
             p.y = Math.min(Math.max(p.y, 0), Game.config.SCREEN_HEIGHT - 1);
 
+            if (Game.Places.overworld(nextSection).grid[p.y][p.x].kind === 'tree' && !Game.Luna.checkPass()) {
+                Object.assign(p, oldPosition);
+                return;
+            }
             Game.Places.showOverworld(nextSection);
 
             if (Game.world.grid[p.y][p.x].kind === 'tree') {

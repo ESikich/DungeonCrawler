@@ -1,14 +1,15 @@
 const {run, assert} = require('./harness');
 
-function testBubba() {
+function testLuna() {
     const result = run(`(() => {
         Game.Controller.initGame();
         const player = Game.world.playerEid;
         const pos = Game.ECS.getComponent(player, 'position');
         const inv = Game.ECS.getComponent(player, 'inventory');
-        const npcs = () => Game.ECS.getEntitiesWith(['npc']).filter(id => Game.ECS.getComponent(id, 'npc').id === 'bubba');
+        const npcs = () => Game.ECS.getEntitiesWith(['npc']).filter(id => Game.ECS.getComponent(id, 'npc').id === 'luna');
         const press = key => Game.Screens.input(key, {key, preventDefault() {}});
         const realNow = Date.now;
+        const realRandom = Math.random;
         let now = realNow() + 1000000;
         Date.now = () => now;
         try {
@@ -22,7 +23,17 @@ function testBubba() {
             const heldAtEdge = pos.x === 9 && Game.Areas.depth() === 0;
             now += 500;
             Game.Screens.update(0);
-            if (Game.Screens.name() !== 'bubba' || Game.Screens.top().mode !== 'intro') return {heldAtEdge};
+            if (Game.Screens.name() !== 'luna' || Game.Areas.depth() !== 0 || pos.x !== 9) return {heldAtEdge};
+            press('1');
+            if (Game.state.forestPass || Game.state.playerGold !== 0) return {heldAtEdge};
+            press('Escape');
+            Game.Turn.move(player, 10, 8);
+            Game.state.playerGold = Game.Luna.passPrice + 2;
+            press('1');
+            if (!Game.state.forestPass || Game.state.playerGold !== 2 || !Game.Screens.top().say.includes('trail torch')) return {heldAtEdge};
+            press('Enter');
+            Game.Turn.move(player, 10, 8);
+            if (Game.Screens.name() !== 'luna' || Game.Screens.top().mode !== 'intro') return {heldAtEdge};
             press('Enter');
             if (!Game.Screens.top().say.includes('leave it on the east side')) return {heldAtEdge};
             for (let i = 1; i < Game.Screens.top().pages.length; i++) press('Enter');
@@ -31,6 +42,9 @@ function testBubba() {
             const firstSpot = Game.ECS.getComponent(npcs()[0], 'position');
             const camp = {...firstSpot};
             const entrance = {...pos};
+            const marker = () => Game.world.chunkPath.at(-1)?.entrance;
+            const matches = p => marker()?.x === p.x && marker()?.y === p.y;
+            if (!matches(entrance) || Game.state.luna.trailTorch) return {entrance};
             const first = Game.Areas.depth() === 1 && npcs().length === 1 &&
                 Math.abs(camp.x - pos.x) <= 1 && Math.abs(camp.y - pos.y) <= 1 &&
                 !(camp.x === pos.x + 1 && camp.y === pos.y);
@@ -38,7 +52,7 @@ function testBubba() {
             Game.Turn.move(player, camp.x, camp.y);
             if (Game.Screens.name() !== 'game' || pos.x !== camp.x || pos.y !== camp.y) return {first};
             press('f');
-            if (Game.Screens.name() !== 'bubba' || Game.Screens.top().mode !== 'menu') return {first};
+            if (Game.Screens.name() !== 'luna' || Game.Screens.top().mode !== 'menu') return {first};
             press('Escape');
             Game.Turn.move(player, entrance.x, entrance.y);
             if (firstSpot.x !== camp.x || firstSpot.y !== camp.y) return {first};
@@ -53,15 +67,19 @@ function testBubba() {
             Game.Screens.update(0);
             if (Game.Areas.depth() !== 1) return {pausedAgain};
             now++;
+            Math.random = () => 0.9;
             Game.Screens.update(0);
+            Math.random = realRandom;
             const deliberate = Game.Areas.depth() === 2 && npcs().length === 0;
+            if (!matches(pos)) return {deliberate};
             Game.Turn.move(player, -1, pos.y);
+            if (!matches(entrance)) return {deliberate};
             if (npcs().length !== 1) return {first, deliberate};
             const npc = Game.ECS.getComponent(npcs()[0], 'position');
             if (npc.x !== camp.x || npc.y !== camp.y) return {first, deliberate};
             Game.Turn.move(player, npc.x, npc.y);
             press('Enter');
-            const talking = Game.Screens.name() === 'bubba';
+            const talking = Game.Screens.name() === 'luna';
             Game.state.playerGold = 18;
             press('2');
             const bought = Game.state.playerGold === 0 && inv.items.some(it => it.effect === 'skinningKnife');
@@ -69,24 +87,40 @@ function testBubba() {
             press('4');
             const sold = Game.state.playerGold === 3;
             press('3');
+            const addPelt = id => Game.Items.addToPack(inv, Game.Items.dataFor(id + 'Pelt'));
+            for (const id of ['bear', 'bear', 'coyote', 'bobcat']) addPelt(id);
+            const peltCount = () => inv.items.filter(it => it.effect === 'pelt').reduce((n, it) => n + Game.Items.countOf(it), 0);
+            press('5');
+            if (Game.state.luna.trailTorch || peltCount() !== 4 || !Game.Screens.top().say.includes('wolf pelt')) return {bought, sold};
+            addPelt('wolf');
+            press('5');
+            press('5');
+            const torch = Game.state.luna.trailTorch && peltCount() === 1 && inv.items.some(it => it.name === 'Bear Pelt');
             press('Escape');
             const armor = inv.items.findIndex(it => it.armor);
             const protectedHero = armor >= 0 && Game.Items.useInventoryItem(armor) && Game.Effects.takeHit(player, 10) === 7;
             Game.state.day++;
-            Game.Bubba.arrive({x:1,y:0}, () => 0.9);
-            Game.Bubba.arrive({x:1,y:0}, () => 0);
+            Game.Luna.arrive({x:1,y:0}, () => 0.9);
+            Game.Luna.arrive({x:1,y:0}, () => 0);
             const absent = npcs().length === 0;
             Game.state.day++;
-            Game.Bubba.arrive({x:1,y:0}, () => 0.32);
-            return {heldAtEdge, first, pausedAgain, deliberate, talking, bought, sold, protectedHero, absent, returned: npcs().length === 1};
+            Game.Luna.arrive({x:1,y:0}, () => 0.32);
+            const returned = npcs().length === 1;
+            Math.random = () => 0.32;
+            Game.Areas.enterForest(entrance.x + 1, entrance.y, 1, 0);
+            const deeperCamp = Game.Areas.depth() === 2 && npcs().length === 1 && Game.Screens.name() === 'game';
+            Game.Chunks.exit(-1, 0);
+            const singleCamp = Game.Areas.depth() === 1 && npcs().length === 0;
+            return {heldAtEdge, first, pausedAgain, deliberate, talking, bought, sold, torch, protectedHero, absent, returned, deeperCamp, singleCamp};
         } finally {
+            Math.random = realRandom;
             Game.Keys.releaseAll();
             Date.now = realNow;
             Game.Controller.initGame();
         }
     })()`);
-    assert(Object.keys(result).length === 10 && Object.values(result).every(Boolean),
+    assert(Object.keys(result).length === 13 && Object.values(result).every(Boolean),
         'forest input, encounter, workshop and daily presence: ' + JSON.stringify(result));
 }
 
-module.exports = {testBubba};
+module.exports = {testLuna};

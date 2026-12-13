@@ -1,14 +1,25 @@
-// Bubba keeps one forest camp at a time. The first camp waits until the
-// player talks to him. Later visits share one presence roll per game day.
-Game.Bubba = (() => {
+// Luna keeps one forest camp at a time. The first camp waits until the
+// player talks to her. After that, roll on a new day or a deeper descent.
+Game.Luna = (() => {
     'use strict';
-    const NAME = 'Bubba';
-    const LOOK = {sprite: 'bubba', portrait: 'bubbaPortrait', glyph: 'B', color: 'tan'};
+    const NAME = 'Luna';
+    const passPrice = 30;
+    const passMenu = [
+        {id: 'pass', name: 'Buy a forest pass (' + passPrice + ' gold)'},
+        {id: 'bye', name: 'Come back later'}
+    ];
+    function checkPass() {
+        if (Game.state.forestPass) return true;
+        Game.Events.emit('npc.talked', {npc: 'luna', boundary: true});
+        return false;
+    }
+    const LOOK = {sprite: 'luna', portrait: 'lunaPortrait', glyph: 'L', color: 'olive'};
     const I = Game.Items;
     const knife = I.dataFor('skinningKnife');
     const furPrice = 3;
     const recipe = {leather: 3, fur: 2};
-    const state = () => Game.state.bubba || (Game.state.bubba = {met: false, camp: null, day: null});
+    const torchPelts = ['bearPelt', 'wolfPelt', 'coyotePelt', 'bobcatPelt'].map(id => I.dataFor(id).name);
+    const state = () => Game.state.luna || (Game.state.luna = {met: false, camp: null, day: null});
 
     function campSpot(p, direction) {
         const grid = Game.world.grid;
@@ -32,16 +43,18 @@ Game.Bubba = (() => {
         return {x: p.x, y: p.y};
     }
 
-    function arrive(direction, rng = Math.random) {
+    function arrive(direction, rng = Math.random, deeper = false) {
         if (Game.Areas.where() !== 'forest') return;
         const s = state(), key = Game.Areas.placeKey(), day = Game.Clock.day();
         if (!s.met && !s.camp) s.camp = key;
         if (s.met && s.day !== day) {
             s.camp = rng() < 1 / 3 ? key : null;
             s.day = day;
+        } else if (s.met && deeper && s.camp !== key && rng() < 1 / 3) {
+            s.camp = key;
         }
         const ecs = Game.ECS;
-        const existing = ecs.getEntitiesWith(['npc']).find(eid => ecs.getComponent(eid, 'npc').id === 'bubba');
+        const existing = ecs.getEntitiesWith(['npc']).find(eid => ecs.getComponent(eid, 'npc').id === 'luna');
         if (key !== s.camp) {
             if (existing !== undefined) ecs.destroyEntity(existing);
             return;
@@ -51,15 +64,15 @@ Game.Bubba = (() => {
         const spot = campSpot(player, direction);
         const eid = existing ?? ecs.createEntity();
         ecs.addComponent(eid, 'position', spot);
-        ecs.addComponent(eid, 'npc', {id: 'bubba', campPlaced: true});
+        ecs.addComponent(eid, 'npc', {id: 'luna', campPlaced: true});
         ecs.addComponent(eid, 'descriptor', {name: NAME, ...LOOK});
         ecs.addComponent(eid, 'blocker', {passable: true});
-        Game.MessageSystem.add('A man in a bush hat looks up from his leatherwork.');
+        Game.MessageSystem.add('Luna sets down her leatherwork and waves you over.');
         return eid;
     }
     Game.Events.on('world.slid', e => {
-        const eid = arrive(e.direction);
-        if (eid !== undefined && !state().introduced) Game.Events.emit('npc.talked', {eid, npc: 'bubba', direction: e.direction});
+        const eid = arrive(e.direction, Math.random, e.deeperForest);
+        if (eid !== undefined && !state().introduced) Game.Events.emit('npc.talked', {eid, npc: 'luna', direction: e.direction});
     });
 
     function nearby() {
@@ -68,7 +81,7 @@ Game.Bubba = (() => {
         const player = ecs.getComponent(Game.world.playerEid, 'position');
         return ecs.getEntitiesWith(['npc', 'position']).find(eid => {
             const pos = ecs.getComponent(eid, 'position');
-            return ecs.getComponent(eid, 'npc').id === 'bubba' &&
+            return ecs.getComponent(eid, 'npc').id === 'luna' &&
                 Math.abs(pos.x - player.x) + Math.abs(pos.y - player.y) <= 1;
         });
     }
@@ -78,7 +91,7 @@ Game.Bubba = (() => {
         const first = !s.met;
         s.met = true;
         s.day = Game.Clock.day();
-        return first ? "Anyway, if you bring me leather and fur, I can fit you for armor. Need a skinning knife?"
+        return first ? "Bring me four whole pelts. One bear, one wolf, one coyote, one bobcat. I'll give you a trail torch for the lot."
             : "Good to see you. What can I do for you?";
     }
 
@@ -89,13 +102,12 @@ Game.Bubba = (() => {
         const heading = direction && (direction.x ? (direction.x > 0 ? 'east' : 'west')
             : direction.y > 0 ? 'south' : direction.y < 0 ? 'north' : null);
         return [
-            heading ? "I'm Bubba. Passing through? You're headed " + heading + ". Keep going that way through the trees and you'll come out on the " + heading + " side of this patch."
-                : "I'm Bubba. Passing through? Whichever side of the woods you leave by, that's where you'll come out on your map.",
-            heading ? "Same rule all the way in. If you enter another thicket, leave it on the " + heading + " side. You'll be back in this patch, just past the thicket. Keep heading " + heading + " to cross the rest."
-                : "Same rule all the way in. Cross a thicket inside this one and you'll come out in this patch, just past that thicket. Then carry on across this patch.",
-            "Each patch fits in one square on the map outside it. The deeper you go, the less ground each step covers. Time passes at the same pace.",
-            "If the weather turns, head for thicker cover. Less rain gets through, and the trees break the wind. That's where I'd try to get a fire going.",
-            "Keep an eye on the brush after sundown. Bobcats like the thick woods. If one comes after you, run. You can always come back in daylight."
+            "All right. Before you head on, take a look back at the gap you came through. Can you pick it out? Gets harder about ten steps in.",
+            heading ? "You're headed " + heading + ". This whole patch is one square on your map. Cross it and leave it on the " + heading + " side. You'll come out one square " + heading + " of those trees."
+                : "This whole patch is one square on your map. Pick a heading and cross the patch. The side you leave by is the side you'll come out on.",
+            "Same thing happens every time you go deeper. Walk into a thicket and it opens up around you. Cross it, and you're back in the patch you just left, on the far side of that thicket. Keep going.",
+            "My wife and I carry a trail torch even on trails we know. I want you to have one too. Take a wrong turn near sundown and you'll still be looking for the way out when the wolves find you.",
+            "The torch marks where you came in, even in the thickest patch. Lose your bearings, look for that flame. It'll get you back to the way you know."
         ];
     }
 
@@ -104,12 +116,33 @@ Game.Bubba = (() => {
         {id: 'knife', name: 'Buy a skinning knife (' + knife.price + ' gold)'},
         {id: 'armor', name: 'Make leather armor (' + recipe.leather + ' leather, ' + recipe.fur + ' fur)'},
         {id: 'fur', name: 'Sell fur (' + furPrice + ' gold each)'},
+        {id: 'torch', name: 'Trade pelts for a trail torch'},
         {id: 'bye', name: 'Leave camp'}
     ];
 
     function trade(id) {
         const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
         const material = key => I.dataFor(key).name;
+        if (id === 'pass') {
+            if (Game.state.forestPass) return "You're already signed in. Your pass is good whenever you come back.";
+            if (Game.state.playerGold < passPrice) return "It's " + passPrice + " gold for the pass. Come see me when you've got it. I'll be here.";
+            Game.state.playerGold -= passPrice;
+            Game.state.forestPass = true;
+            return "Here's your pass. You're welcome in the woods anytime. Do me a favor and get a trail torch before you go too deep. Bring me one whole pelt each from a bear, a wolf, a coyote and a bobcat, and I'll give you one.";
+        }
+        if (id === 'torch') {
+            const s = state();
+            if (s.trailTorch) return "You've got the torch. Look for its light where you came into the trees.";
+            const pelts = torchPelts.map(name => inv.items.find(it => it.effect === 'pelt' && it.name === name));
+            const missing = torchPelts.filter((name, i) => !pelts[i]);
+            if (missing.length) {
+                const hides = missing.map(name => 'a ' + name.toLowerCase());
+                return "The torch marks the way back. I still need " + new Intl.ListFormat('en').format(hides) + ". Bring them whole.";
+            }
+            for (const pelt of pelts) I.takeOne(inv, inv.items.indexOf(pelt));
+            s.trailTorch = true;
+            return "Fine hides. Here's your trail torch. Each time you push into the trees, its light marks the spot you came in.";
+        }
         if (id === 'knife') {
             if (inv.items.some(it => it.effect === 'skinningKnife')) return "The knife you've got will do the job.";
             if (Game.state.playerGold < knife.price) return "I can sell you one for " + knife.price + " gold. Come back when you've got it.";
@@ -141,5 +174,5 @@ Game.Bubba = (() => {
         }
         return "Select a pelt in your pack while you're carrying a skinning knife. Each pelt gives you a piece of leather and a bundle of fur. I use both for armor.";
     }
-    return {NAME, LOOK, menu, greeting, introduction, trade, arrive, nearby};
+    return {NAME, LOOK, menu, passMenu, passPrice, checkPass, greeting, introduction, trade, arrive, nearby};
 })();

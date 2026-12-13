@@ -503,13 +503,20 @@
 
     // Walking into him (see Game.Turn).
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
-    Game.Events.on('npc.talked', e => { if (e.npc === 'bubba') Screens.open('bubba', e); });
+    Game.Events.on('npc.talked', e => { if (e.npc === 'luna') Screens.open('luna', e); });
 
-    Screens.define('bubba', {
-        create({direction}) {
+    Screens.define('luna', {
+        create({direction, boundary}) {
             this.sel = 0;
-            this.greeting = Game.Bubba.greeting();
-            this.pages = Game.Bubba.introduction(direction);
+            if (boundary) {
+                this.rows = Game.Luna.passMenu;
+                this.mode = 'menu';
+                this.say = "Hey there. I'm Luna, the park agent. These woods are for everybody. The pass money pays for trail work. Somebody's got to clear the blowdowns and mend the footbridges. It's " + Game.Luna.passPrice + " gold, and you only pay once.";
+                return;
+            }
+            this.rows = Game.Luna.menu;
+            this.greeting = Game.Luna.greeting();
+            this.pages = Game.Luna.introduction(direction);
             this.page = 0;
             this.mode = this.pages ? 'intro' : 'menu';
             this.say = this.pages ? this.pages[0] : this.greeting;
@@ -527,7 +534,7 @@
                 this.say = this.greeting;
                 return;
             }
-            const rows = Game.Bubba.menu;
+            const rows = this.rows;
             const step = Keys.direction(key);
             if (step && step[1]) {
                 this.sel = (this.sel + step[1] + rows.length) % rows.length;
@@ -539,11 +546,17 @@
             else if (!Keys.isConfirm(key, e)) return;
             const id = rows[this.sel].id;
             if (id === 'bye') Screens.close(this);
-            else this.say = Game.Bubba.trade(id);
+            else {
+                this.say = Game.Luna.trade(id);
+                if (id === 'pass' && Game.state.forestPass) {
+                    this.rows = [{id: 'bye', name: 'Head back to the trail'}];
+                    this.sel = 0;
+                }
+            }
         },
         render(context) {
             bind(context);
-            renderTraderOverlay(this, this.mode === 'intro' ? [] : Game.Bubba.menu, Game.Bubba, 'the leatherworker');
+            renderTraderOverlay(this, this.mode === 'intro' ? [] : this.rows, Game.Luna, 'federal park agent');
         }
     });
 
@@ -1587,7 +1600,7 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
-        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (trader === Game.Bubba ? screen.pages.length : screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (trader === Game.Luna ? screen.pages.length : screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
             : screen.mode === 'offer' ? Game.controlHint('Up/Down pick   Enter: answer   Esc: decline', 'Stick: pick   A: answer   B: decline')
             : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
             : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');

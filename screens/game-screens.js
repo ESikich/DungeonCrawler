@@ -188,7 +188,7 @@
         // the menu on the handheld).
         controls(handheld) {
             const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
-            if (Game.Bubba.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
+            if (Game.Luna.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
             else if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
             if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
             keys.push(handheld ? 'START MENU' : 'ESC MENU');
@@ -223,8 +223,8 @@
             // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
-            else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Bubba.nearby() !== undefined) {
-                if (!e.repeat) Game.Events.emit('npc.talked', {eid: Game.Bubba.nearby(), npc: 'bubba'});
+            else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Luna.nearby() !== undefined) {
+                if (!e.repeat) Game.Events.emit('npc.talked', {eid: Game.Luna.nearby(), npc: 'luna'});
             }
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideBed(Game.world.playerEid)) {
                 if (!e.repeat) Game.Camp.useBed(Game.world.playerEid);
