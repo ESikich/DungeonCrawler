@@ -26,6 +26,12 @@
  *  This is the bottom of the area modules: Game.Chunks (forests and
  *  shores) and Game.Dungeons go through here to keep and show places, and
  *  Game.Areas sits on top of all three. Nothing here calls up into them.
+ *
+ *  The saved game (Game.Save) writes only the places that may have changed
+ *  since it last wrote: those made, shown, kept or handed out (get, live,
+ *  overworld) since, which takeTouched() gives. So change a place only
+ *  through one this file handed out, never by reaching into
+ *  Game.world.places.
  *  ========================= */
 
 Game.Places = (function() {
@@ -33,6 +39,10 @@ Game.Places = (function() {
 
     const overworldKey = section => 'ow:' + Game.OverworldGen.overworldSectionKey(section);
     const dungeonKey = (dungeonId, floor) => 'dungeon:' + dungeonId + ':' + floor;
+
+    // Keys of the places that may have changed since takeTouched() was last asked.
+    let touched = new Set();
+    const touch = key => { touched.add(key); return Game.world.places[key]; };
 
     // The things in the live place (every entity but the player), as their
     // components: the objects themselves, kept while the place isn't live.
@@ -87,7 +97,7 @@ Game.Places = (function() {
 
     /** Make place `key` the live one: its grid and the things there. */
     function show(key) {
-        const place = Game.world.places[key];
+        const place = touch(key);
         clearEntities();
         Game.world.grid = place.grid;
         putEntities(place.entities);
@@ -105,7 +115,7 @@ Game.Places = (function() {
             Game.OverworldGen.matchOverworldSeams(grid, section);
             Game.world.places[key] = {grid, section: {x: section.x, y: section.y}};
         }
-        return Game.world.places[key];
+        return touch(key);
     }
 
     return {
@@ -123,18 +133,19 @@ Game.Places = (function() {
 
         /** Place `key`, or undefined if it hasn't been made. */
         get(key) {
-            return Game.world.places[key];
+            return touch(key);
         },
 
         /** Keep `place` ({grid, ...}) as place `key`. */
         add(key, place) {
             Game.world.places[key] = place;
+            touch(key);
             return place;
         },
 
         /** The live place. */
         live() {
-            return Game.world.places[liveKey()];
+            return touch(liveKey());
         },
 
         /** Every overworld screen made so far (visited, or generated beside one), as places: [{section, grid}]. */
@@ -148,8 +159,21 @@ Game.Places = (function() {
         save() {
             const key = liveKey();
             const place = Game.world.places[key] || (Game.world.places[key] = {});
+            touch(key);
             place.grid = Game.world.grid;
             place.entities = takeEntities();
+        },
+
+        /**
+         * The keys of the places that may have changed since the last call
+         * (made, shown, kept or handed out), and start noting afresh. Keys of
+         * places since replaced by a new run may be among them: skip those
+         * Game.world.places doesn't have.
+         */
+        takeTouched() {
+            const keys = [...touched];
+            touched = new Set();
+            return keys;
         },
 
         /** Make overworld screen `section` live (generated if it hasn't been yet). */

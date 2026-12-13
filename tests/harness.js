@@ -11,6 +11,7 @@ const rootDir = path.resolve(__dirname, '..');
 
 const context = vm.createContext({
     console,
+    structuredClone,    // (the saved game's stand-in store copies as IndexedDB does)
     setTimeout,
     clearTimeout,
     navigator: {userAgent: 'node-smoke-test'},

@@ -59,26 +59,56 @@
         return null;
     }
 
+    // With a saved game (see Game.Save) the start screen offers Continue
+    // (first) or New game, picked with up and down; a new game asks to be
+    // chosen twice, as it replaces the save.
     Screens.define('start', {
         opaque: true,
+        create() {
+            this.saved = null;      // the saved game's meta record, once looked for
+            this.choice = 0;        // 0 Continue, 1 New game
+            this.confirmNew = false;
+            this.loading = false;
+            Game.Save.peek().then(saved => { this.saved = saved; });
+        },
+        stopSplash() {
+            if (splash) splash.pause();
+            splashAsked = false;        // ask again when the start screen next shows
+        },
         input(key, e) {
+            e.preventDefault();
+            if (this.loading) return;
+            const step = Keys.direction(key);
+            if (this.saved && step && step[1] && !e.repeat) {
+                this.choice = step[1] < 0 ? 0 : 1;
+                this.confirmNew = false;
+                return;
+            }
             if (Keys.isConfirm(key, e) && !e.repeat) {
-                if (splash) splash.pause();
-                splashAsked = false;        // ask again when the start screen next shows
-                Game.Controller.initGame();
-                e.preventDefault();
+                if (!this.saved || (this.choice === 1 && this.confirmNew)) {
+                    this.stopSplash();
+                    Game.Controller.initGame();
+                } else if (this.choice === 1) {
+                    this.confirmNew = true;
+                } else {
+                    this.loading = true;
+                    Game.Controller.continueGame().then(loaded => {
+                        this.loading = false;
+                        if (loaded) this.stopSplash();
+                        else { this.saved = null; this.failed = true; }
+                    });
+                }
                 return;
             }
             playSplash();
             if (Keys.is(key, 'o')) Screens.open('settings');
-            e.preventDefault();
         },
         click() {
             playSplash();
         },
         render(context) {
             bind(context);
-            renderStartScreen();
+            renderStartScreen(this);
         }
     });
 
@@ -541,7 +571,7 @@
 
     // --- Drawing ---
 
-    function renderStartScreen() {
+    function renderStartScreen(screen) {
         const W = canvas.width, H = canvas.height;
         ctx.save();
         // The picture, filling the screen (its top and bottom cropped to fit), over black until it's ready.
@@ -571,14 +601,46 @@
         ctx.fillText('DUNGEON DURGON', W * 0.42, H * 0.17);
 
         const handheld = Game.handheld();
-        ctx.font = Game.font(24);
-        ctx.fillStyle = 'lime';
-        ctx.fillText(handheld ? 'Press Start   (Select: Settings)' : 'Press Enter to start', W / 2, H - 62);
+        if (screen.saved || screen.loading) {
+            renderStartChoices(screen, W, H);
+        } else {
+            ctx.font = Game.font(24);
+            ctx.fillStyle = 'lime';
+            ctx.fillText(handheld ? 'Press Start   (Select: Settings)' : 'Press Enter to start', W / 2, H - 62);
+            if (screen.failed) {
+                ctx.font = Game.font(18);
+                ctx.fillStyle = '#f99';
+                ctx.fillText('The saved game could not be loaded.', W / 2, H - 96);
+            }
+        }
         ctx.font = Game.font(18);
         ctx.fillStyle = '#ccc';
         ctx.fillText(handheld ? 'Stick: Move | Start: Menu | Select: Map | B: Wait'
             : 'WASD: Move | Esc: Menu | M: Map | O: Settings', W / 2, H - 28);
         ctx.restore();
+    }
+
+    // Continue (with where the saved game was left) and New game, the
+    // chosen one marked, above the controls line.
+    function renderStartChoices(screen, W, H) {
+        const saved = screen.saved;
+        const lines = screen.loading ? [['Loading...', 'lime']] : [
+            [(screen.choice === 0 ? '> ' : '  ') + 'Continue', screen.choice === 0 ? 'lime' : '#ccc'],
+            [(screen.choice === 1 ? '> ' : '  ') + (screen.confirmNew ? 'New game: your save will be lost. Again?' : 'New game'),
+                screen.choice === 1 ? (screen.confirmNew ? '#fc6' : 'lime') : '#ccc']
+        ];
+        ctx.font = Game.font(24);
+        let y = H - 62 - (lines.length - 1) * 32;
+        for (const [text, color] of lines) {
+            ctx.fillStyle = color;
+            ctx.fillText(text, W / 2, y);
+            y += 32;
+        }
+        if (saved && !screen.loading) {
+            ctx.font = Game.font(18);
+            ctx.fillStyle = '#ddd';
+            ctx.fillText(`Day ${saved.day + 1}, ${saved.time} | Level ${saved.level} | ${saved.where}`, W / 2, H - 62 - lines.length * 32 - 4);
+        }
     }
 
     // While carrying the bedroll outdoors, a small badge says when the

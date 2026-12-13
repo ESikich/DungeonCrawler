@@ -49,6 +49,7 @@ const browserScripts = [
     'generate-cottage.js',
     'cottage.js',
     'areas.js',
+    'save.js',
     'thunderbolts.js',
     'foliage.js',
     'foliage-art.js',

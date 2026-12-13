@@ -38,6 +38,12 @@ The settings (volumes, and the controls' layout) are a page of the menu, and O o
 
 To play from a phone on the same Wi-Fi as the computer running the game, open the computer's LAN address on port 8080 in the phone browser.
 
+### Saving
+
+The game saves by itself, in the browser (IndexedDB, so each browser and device keeps its own save): whenever you reach another place, every 20 turns or game hour, and when the page goes out of sight. It never saves mid-battle, asleep, or mid-cast, so it picks up from the last quiet moment. With a save, the start screen offers **Continue** (with the day, level and where you were) or **New game**, which asks again because it replaces the save. Dying ends the run and erases its save.
+
+One save is kept, in `save.js`: each place is its own record, and a save writes only the places touched since the last one. Bump `Game.Save.VERSION` when a change means older saves can't load; the start screen then offers no Continue.
+
 ### The menu
 
 Four pages on the walls of a box you stand inside (`screens/menu-screen.js`). `Q` and `E` (or `Tab`, or `[` and `]`) turn the box to the next page, and the pages on either side show at an angle. The menu opens on the page you last left it on.

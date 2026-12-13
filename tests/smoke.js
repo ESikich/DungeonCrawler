@@ -111,7 +111,9 @@ const {
     testFireInBadWeather,
     testXpFromFishingAndExploring,
     testDungeonKillXPByEnemyLevel,
-    testLevelUpFanfare
+    testLevelUpFanfare,
+    testSaveAndLoad,
+    testSavedGameLoadsAsync
 } = Object.assign({},
     require('./core.test'),
     require('./world.test'),
@@ -125,7 +127,8 @@ const {
     require('./body-heat.test'),
     require('./sound.test'),
     require('./storm.test'),
-    require('./xp.test')
+    require('./xp.test'),
+    require('./save.test')
 );
 
 testIndexScriptOrderMatchesManifest();
@@ -237,5 +240,9 @@ testFireInBadWeather();
 testXpFromFishingAndExploring();
 testLevelUpFanfare();
 testDungeonKillXPByEnemyLevel();
+testSaveAndLoad();
 
-console.log('Smoke tests passed');
+testSavedGameLoadsAsync().then(() => console.log('Smoke tests passed'), error => {
+    console.error(error);
+    process.exitCode = 1;
+});

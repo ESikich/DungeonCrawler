@@ -49,6 +49,21 @@ Game.Controller = (function() {
         vision.radius = 8;
 
         Game.Vision.update(Game.world.playerEid);
+        Game.Save.begin();
+    }
+
+    // The screens a save may be made under: nothing under way that the
+    // save would miss (a battle, a sleep, a cast or a catch), only the game
+    // and what just looks at it.
+    const QUIET_SCREENS = new Set(['game', 'menu', 'map', 'notice', 'settings', 'log']);
+
+    /** Whether the run can be saved now: in a game, nothing under way, the player alive. */
+    function quiet() {
+        const names = Game.Screens.list();
+        if (names[0] !== 'game' || !names.every(name => QUIET_SCREENS.has(name))) return false;
+        if (Game.Clock.isSleeping() || Game.Slide.active() || Game.Stairs.active()) return false;
+        const hp = Game.world.playerEid && ecs.getComponent(Game.world.playerEid, 'health');
+        return !!hp && hp.hp > 0;
     }
 
     return {
@@ -115,6 +130,7 @@ Game.Controller = (function() {
             Game.Soundscape.update();
             messageSystem.update();
             if (Game.VisualEffects) Game.VisualEffects.update();
+            if (quiet()) Game.Save.autosave();
         },
 
         // Once a frame, in a game: ease the shown sky towards the weather,
@@ -162,6 +178,26 @@ Game.Controller = (function() {
             Game.resetRun();
             Game.Screens.reset('game');
             newRun();
+        },
+
+        /**
+         * Pick up the saved game (see Game.Save). Resolves to whether there
+         * was one; if not, or it couldn't be read, nothing has changed.
+         */
+        async continueGame() {
+            let loaded = false;
+            try {
+                loaded = await Game.Save.load();
+            } catch (error) {
+                console.error('Loading the saved game failed:', error);
+            }
+            if (loaded) Game.Screens.reset('game');
+            return loaded;
+        },
+
+        /** Save now, if the run can be (see quiet). Returns the save's promise, or null. */
+        saveNow() {
+            return quiet() ? Game.Save.write() : null;
         }
     };
 })();
@@ -181,6 +217,10 @@ Game.InputHandler = function() {
         });
         document.addEventListener('keyup', (e) => Game.Keys.release(e.key));
         window.addEventListener('blur', () => Game.Keys.releaseAll());
+        // Save as the page goes out of sight: a phone may close it from there unasked.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') Game.Controller.saveNow();
+        });
     };
 };
 

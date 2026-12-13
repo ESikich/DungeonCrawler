@@ -77,6 +77,32 @@ Game.ECS = (function() {
             entities.clear();
             components = {};
         },
+
+        /**
+         * Every entity with its components (the objects themselves, not
+         * copies), and the next id: for the saved game (see Game.Save).
+         */
+        snapshot() {
+            const list = [];
+            entities.forEach(eid => {
+                const parts = {};
+                for (const type in components) {
+                    if (components[type][eid] !== undefined) parts[type] = components[type][eid];
+                }
+                list.push([eid, parts]);
+            });
+            return {nextEntityId, entities: list};
+        },
+
+        /** Put back a snapshot(), ids and all, in place of every entity. */
+        restore(snapshot) {
+            this.reset();
+            for (const [eid, parts] of snapshot.entities) {
+                entities.add(eid);
+                for (const type in parts) this.addComponent(eid, type, parts[type]);
+            }
+            nextEntityId = snapshot.nextEntityId;
+        },
         
         // Debug/utility methods
         getEntityCount() {
