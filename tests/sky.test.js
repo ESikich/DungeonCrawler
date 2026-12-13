@@ -88,8 +88,7 @@ function testDayNightClock() {
             Game.state.area = 'dungeon'; C.advance(); const dungeonTurn = Game.state.timeMinutes - 12 * 60;
             Game.state.area = 'outdoors'; C.advance(); const outdoorTurn = Game.state.timeMinutes - 12 * 60 - dungeonTurn;
 
-            // In a level-1 forest, crossing the chunk (its width in steps) takes two overworld steps:
-            // the inside of a tree is thicker going (Game.Areas.FOREST_THICKNESS).
+            // One chunk spans one parent tile. Only walking uses the smaller scale.
             const savedPath = Game.world.chunkPath;
             Game.world.chunkPath = [{key: 'smoke', treeX: 0, treeY: 0}];
             at(0, 12 * 60); C._stepCarry = 0;
@@ -98,14 +97,18 @@ function testDayNightClock() {
             const forestAlmost = Game.state.timeMinutes - 12 * 60;
             C.advance();
             const forestCrossed = Game.state.timeMinutes - 12 * 60;
-            // The real-time clock slows by the same factor: a level-1 chunk's
-            // width in real seconds makes one game minute.
             at(0, 12 * 60); C._realtimeCarry = 0;
             C.tick(width1 - 1); const forestTickAlmost = Game.state.timeMinutes - 12 * 60;
             C.tick(1); const forestTick = Game.state.timeMinutes - 12 * 60;
             Game.world.chunkPath = [{key: 'a'}, {key: 'b'}];
             const forest2Step = C.minutesPerTurn();
-            const forest2Scale = Game.Areas.timeScale();
+            const forest2Scale = Game.Areas.stepScale();
+            const forestNight = [1, 2, 3].map(depth => {
+                Game.world.chunkPath = Array.from({length: depth}, () => ({key: 'forest'}));
+                at(0, 23 * 60);
+                C.tick(2);
+                return Game.state.timeMinutes - 23 * 60;
+            });
             Game.world.chunkPath = savedPath; C._stepCarry = 0;
             Game.state.area = savedArea;
 
@@ -174,7 +177,7 @@ function testDayNightClock() {
 
             Game.state.timeMinutes = savedTime; Game.state.day = savedDay;
             return {realtime, dungeonTurn, outdoorTurn, forestAlmost, forestCrossed, forest2Step, width1,
-                forestTickAlmost, forestTick, forest2Scale, shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
+                forestTickAlmost, forestTick, forest2Scale, forestNight, shadows, lighting, startText, startDate, startPhase, afterTurn, turnAdvanced, solar,
                 beforeSunset, afterSunset, wrapped, nextDate, nextDay, nov3, dec21, jun20, dec21Date, seasonsSmooth, winterNoon};
         })();
     `);
@@ -189,12 +192,13 @@ function testDayNightClock() {
     assert(rt.tickNight === 23 * 60, 'at night the clock should not run in real time outdoors');
     assert(rt.tickBelowHalf === 23 * 60 && rt.tickNightBelow === 23 * 60 + 1,
         `underground the clock should run at true real time (a minute per minute), at night too (got ${JSON.stringify(rt)})`);
-    assert(result.forestAlmost === 9 && result.forestCrossed === 10,
-        `crossing a level-1 forest chunk should take two overworld steps, 10 minutes (got ${result.forestAlmost}, ${result.forestCrossed})`);
-    assert(Math.abs(result.forest2Step - 5 * 4 / result.width1 / 13) < 1e-9, 'a level-2 forest step should be twice a level-1 step split across 13');
-    assert(result.forestTickAlmost === 0 && result.forestTick === 1,
-        `in a level-1 forest the real-time clock should slow by the chunk width (got ${result.forestTickAlmost}, ${result.forestTick})`);
-    assert(Math.abs(result.forest2Scale - 1 / result.width1 / 13) < 1e-12, 'time should slow again at forest level 2');
+    assert(result.forestAlmost === 4 && result.forestCrossed === 5,
+        `crossing a level-1 forest chunk should take one overworld step, 5 minutes (got ${result.forestAlmost}, ${result.forestCrossed})`);
+    assert(Math.abs(result.forest2Step - 5 / result.width1 / 13) < 1e-9, 'a level-2 forest step should be a level-1 step split across 13');
+    assert(result.forestTickAlmost === result.width1 - 1 && result.forestTick === result.width1,
+        `in a level-1 forest the real-time clock should keep the overworld pace (got ${result.forestTickAlmost}, ${result.forestTick})`);
+    assert(Math.abs(result.forest2Scale - 1 / result.width1 / 13) < 1e-12, 'walking distances should shrink again at forest level 2');
+    assert(result.forestNight.every(minutes => minutes === 2), 'two seconds at night should advance two minutes at every forest depth');
     assert(result.dungeonTurn === 1 && result.outdoorTurn === 5, `a turn should take 1 minute underground and 5 outdoors (got ${result.dungeonTurn}, ${result.outdoorTurn})`);
     const sol = result.solar;
     assert(sol.sunrise > 6 * 60 + 35 && sol.sunrise < 6 * 60 + 50, `Minneapolis sunrise on Sep 6, 2019 is about 6:41 (got ${hm(sol.sunrise)})`);

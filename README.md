@@ -151,7 +151,7 @@ An old angler (`angler.js`) stands on the beach a few steps from where you come 
 - **What are you selling?** Live bait by the half dozen (no leeches while the water is under 50 °F), lures, a sleeping bag, a thermos of coffee (−25 tiredness), and a sandwich (−30 hunger).
 - **Want to buy some fish?** He pays what your fillets are worth, one stack at a time or all at once.
 
-Forests get thicker as you go down: each level, a step takes twice as long as the chunk's scale alone would give (`Game.Areas.FOREST_THICKNESS`), so crossing a level-1 chunk takes as long as two overworld steps. The real-time clock isn't affected.
+Deeper forests have denser trees and more shelter from wind, rain and snow. Crossing a chunk takes as much walking time as one parent tile. The forest clock runs one game minute per real second at every depth, day and night, and deeper cover favors bobcats at night.
 
 ## Validate
 

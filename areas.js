@@ -2,7 +2,7 @@
  *  Areas: where the player is (an overworld screen, a forest or shore
  *  chunk inside one, or a dungeon floor), and moving between them. The
  *  rest of the game asks here where the player is (where, outdoors, depth,
- *  timeScale) and goes through here into forests and shores. Movement asks
+ *  stepScale) and goes through here into forests and shores. Movement asks
  *  here whether a step leaves the area (leaveOutdoors) and what stepping
  *  onto a tile does (arriveAt).
  *
@@ -88,28 +88,11 @@
             return Game.Chunks.sizeForDepth(level);
         },
 
-        /**
-         * How fast time runs where the player is, relative to the overworld (1).
-         * Each chunk is the inside of one tile of the level above, so each level
-         * divides it by the chunk's width: time slows the deeper you go.
-         */
-        timeScale() {
+        // A forest tile is one chunk-width fraction of a tile in its parent.
+        stepScale() {
             let scale = 1;
             for (let level = 1; level <= this.depth(); level++) scale /= this.chunkSize(level).width;
             return scale;
-        },
-
-        // Each forest level down is thicker: a step takes this many times
-        // longer than plain scale would give, compounding by level.
-        FOREST_THICKNESS: 2,
-
-        /**
-         * How much longer a step takes for how thick the forest is (1 on an
-         * overworld screen): crossing a chunk takes as long as this many steps
-         * on the level above. Time itself (the real-time clock) isn't slowed.
-         */
-        thickness() {
-            return Math.pow(this.FOREST_THICKNESS, this.depth());
         },
 
         /**

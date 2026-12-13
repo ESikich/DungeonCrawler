@@ -64,16 +64,14 @@
         /**
          * Minutes one turn takes where the player is. In a forest each level is
          * the inside of one tile of the level above, so a step there is that
-         * tile's time split across the chunk's width (Game.Areas.timeScale),
-         * and slowed by how thick the forest is (Game.Areas.thickness):
-         * crossing a level-1 chunk takes as long as two overworld steps.
+         * tile's walking time split across the chunk's width.
          */
         minutesPerTurn(activity = 'walk') {
             const where = Game.Areas.where();
             if (where === 'cottage' && activity === 'walk') return 15 / 60;
             if (where === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
             if (where === 'shore') return this.shoreStepMinutes();
-            return this.MINUTES_PER_TURN * Game.Areas.timeScale() * Game.Areas.thickness();
+            return this.MINUTES_PER_TURN * (where === 'forest' && activity === 'walk' ? Game.Areas.stepScale() : 1);
         },
 
         // At a shore, a step takes as long as the ground it lands on: sand is
@@ -116,10 +114,9 @@
             Game.state.timeMinutes = next % this.MINUTES_PER_DAY;
         },
 
-        // On top of each turn's advance the clock also runs by itself: outdoors in
-        // daylight a game minute per real second (outdoors at night it moves only
-        // with turns; in a forest, slowed by Game.Areas.timeScale), and underground and
-        // down at a shore at true real time, any hour.
+        // Forest exploration runs a game minute per second at every depth.
+        // On the overworld this rate applies in daylight; shores and interiors
+        // use the slower clock around the clock.
         REALTIME_MINUTES_PER_SECOND: 1,
         DUNGEON_MINUTES_PER_SECOND: 1 / 60,
         _realtimeCarry: 0,
@@ -127,13 +124,13 @@
 
         /**
          * Run the clock for `seconds` of real time (whole minutes only; the rest
-         * carries over). Outdoors only in daylight; `underground` runs at true
+         * carries over). On the overworld only in daylight; `underground` runs at true
          * real time at any hour.
          */
         tick(seconds, underground = false) {
-            if (!(seconds > 0) || (!underground && this.phase() !== 'day')) { this._realtimeCarry = 0; return; }
+            if (!(seconds > 0) || (!underground && Game.Areas.where() !== 'forest' && this.phase() !== 'day')) { this._realtimeCarry = 0; return; }
             const rate = underground ? this.DUNGEON_MINUTES_PER_SECOND
-                : this.REALTIME_MINUTES_PER_SECOND * Game.Areas.timeScale();
+                : this.REALTIME_MINUTES_PER_SECOND;
             this._realtimeCarry += seconds * rate;
             const whole = Math.floor(this._realtimeCarry);
             if (whole > 0) {

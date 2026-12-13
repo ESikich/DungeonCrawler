@@ -204,7 +204,7 @@ function testTiredness() {
     assert(near(result.overworldStep, 0.325), `an overworld step should cost 0.325 (got ${result.overworldStep})`);
     assert(near(result.overworldWait, 0.25) && near(result.overworldFight, 0.5), `waiting and fighting turns: ${show}`);
     assert(near(result.dungeonStep, 0.065), `a dungeon step (a minute) should cost a fifth of an overworld step (got ${result.dungeonStep})`);
-    assert(near(result.forestStep, 0.026), `a level-1 forest step (0.4 min, with the thicker forest) should cost 0.026 (got ${result.forestStep})`);
+    assert(near(result.forestStep, 0.013), `a level-1 forest step (0.2 min) should cost 0.013 (got ${result.forestStep})`);
 
     assert(result.sunsetLevel >= 38 && result.sunsetLevel <= 46 && result.sunsetStage === 'sleepy' && result.saidSleepy,
         `a mild first day exploring should end just sleepy at sunset: ${show}`);

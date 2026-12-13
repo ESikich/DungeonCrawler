@@ -538,9 +538,8 @@ Game.Shadows = (function() {
 
     // The sun moves every game minute, and building the new shadow shapes in
     // the frame the minute turns over is a visible hitch on a phone. So while
-    // the browser is idle, the shapes this screen uses are built for the next
-    // minute and for one step later (a step outdoors moves the clock several
-    // minutes), one shape per idle slot. The rebuild then finds them cached.
+    // the browser is idle, prepare one shape at a time for the next turn.
+    // A walking turn can skip several game minutes.
     const idle = typeof window !== 'undefined' && window.requestIdleCallback
         ? (fn) => window.requestIdleCallback(fn, {timeout: 500})
         : (fn) => setTimeout(fn, 30);
@@ -550,7 +549,6 @@ Game.Shadows = (function() {
         const now = Game.Clock.minutes();
         const day = Game.Clock.MINUTES_PER_DAY;
         const nextStep = Math.max(1, Game.Clock.wholeMinutesAfter(Game.Clock.turnMinutes()));
-        const ahead = new Set([nextStep, 1]);
         // Camera movement can rebuild the rest layer several times in the same
         // minute. Keep the pending work when the lighting and shapes still match.
         // Tree rasterization is the expensive job. Put tree:* ahead of rock.
@@ -558,9 +556,8 @@ Game.Shadows = (function() {
         const key = [Game.Clock.day(), now, nextStep, Game.config.TILE_SIZE, ...shapes].join('|');
         if (preparing?.key === key) return;
         const jobs = [];
-        for (const minutes of ahead) {
-            const light = directLight((now + minutes) % day);
-            if (!light.up || light.strength <= 0.01) continue;
+        const light = directLight((now + nextStep) % day);
+        if (light.up && light.strength > 0.01) {
             for (const shape of shapes) {
                 jobs.push(shape.startsWith('tree:') ? () => treeShadow(shape.slice(5), light) : () => shadowSprite(shape, light));
             }

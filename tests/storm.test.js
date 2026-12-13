@@ -27,6 +27,7 @@ function testBedrollKeepsRainOff() {
         const shelterRain = inForest(1, () => B.wetRate(t));
         Game.state.sleep = {kind: 'collapse'};
         const collapsedRain = inForest(1, () => B.wetRate(t));
+        const deepRain = inForest(3, () => B.wetRate(t));
         W.force = 0; W.forceCover = 0;
         Game.state.sleep = null;
         const openDry = B.wetRate(t);
@@ -34,12 +35,13 @@ function testBedrollKeepsRainOff() {
         const nightDry = inForest(2, () => B.wetRate(t));
         Object.assign(W, {force: saved.force, forceSnow: saved.forceSnow, forceCover: saved.forceCover});
         Game.state.sleep = saved.sleep;
-        return {openRain, openShelterRain, shelterRain, collapsedRain, openDry, nightDry};
+        return {openRain, openShelterRain, shelterRain, collapsedRain, deepRain, openDry, nightDry};
     })()`);
     assert(result.openRain > 0, 'rain should wet you in the open: ' + JSON.stringify(result));
     assert(result.openShelterRain > 0, 'out in the open, the bedroll does not keep the rain off: ' + JSON.stringify(result));
     assert(result.shelterRain === 0, 'in the bedroll in the forest, the rain should not wet you further');
     assert(result.collapsedRain > 0, 'out cold on the ground (no bedroll), the rain still wets you, forest or not');
+    assert(result.deepRain > 0 && result.deepRain < result.collapsedRain, 'deeper cover should let less rain reach the player');
     assert(result.openDry < 0, 'out of the rain you dry off: ' + JSON.stringify(result));
     assert(result.nightDry === 0, 'in the bedroll in the forest you stay as wet as you were: no drier either');
 }

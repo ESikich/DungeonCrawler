@@ -570,6 +570,8 @@ Game.Renderer = (function() {
             loadTileImage('heroWalk', 'assets/sprites/player/heroWalk.png');   // walking right (mirrored for left), the same
             loadTileImage('angler', 'assets/sprites/npcs/angler.png');
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
+            loadTileImage('bubba', 'assets/sprites/npcs/bubba.png');
+            loadTileImage('bubbaPortrait', 'assets/sprites/portraits/bubba.png');
             loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
             for (const name of ITEM_ART) loadTileImage(name, 'assets/sprites/items/' + name + '.png');
             loadTileImage('tipUpSet', 'assets/sprites/items/tipUpSet.png');

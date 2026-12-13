@@ -576,13 +576,17 @@ Game.Monsters = (function() {
         if (night === null) return;
 
         const origin = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const depth = Game.Areas.where() === 'forest' ? Game.Areas.depth() : 0;
+        // Smaller inner clearings can fit a stalking animal, with at least
+        // one tile between it and the player on arrival.
+        const minDistance = Math.min(4, 5 - depth);
         const sites = [];
         const queue = [{...origin, steps: 0}];
         const seen = new Set([origin.x + ',' + origin.y]);
         for (let i = 0; i < queue.length; i++) {
             const p = queue[i];
             const tile = Game.world.grid[p.y][p.x];
-            if (distance(origin, p) >= 4 && (Game.Tile.isGrass(tile) || tile.kind === 'sand')) sites.push(p);
+            if (distance(origin, p) >= minDistance && (Game.Tile.isGrass(tile) || tile.kind === 'sand')) sites.push(p);
             if (p.steps === 7) continue;
             for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                 const x = p.x + dx, y = p.y + dy, key = x + ',' + y;
@@ -597,7 +601,7 @@ Game.Monsters = (function() {
             delete place.wildlifeNight; // Try again when the player reaches open ground.
             return;
         }
-        const species = pick(['bear', 'wolf', 'coyote', 'bobcat']);
+        const species = pick(['bear', 'wolf', 'coyote', 'bobcat', ...Array(depth * 2).fill('bobcat')]);
         const site = pick(sites);
         createMonsterFromData(MonsterRegistry[species], site.x, site.y);
         if (species === 'wolf') {

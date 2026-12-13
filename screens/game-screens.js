@@ -124,9 +124,30 @@
     // press that comes mid-glide, [dx, dy], is kept and made as soon as the
     // time is up, so a quick tap isn't lost.
     let pendingStep = null;
+    // Lean into the same tree for a moment before entering it.
+    const FOREST_HOLD_MS = 450;
+    let heldTree = null;
+    let forestEnteredAt = -Infinity;
+    Game.Events.on('world.slid', event => {
+        heldTree = null;
+        forestEnteredAt = event.forestEntry ? Date.now() : -Infinity;
+    });
     let lastMoveAt = -Infinity;
     const moveReady = () => Date.now() - lastMoveAt >= Game.Walk.stepMs(Game.world.playerEid) && !Game.Slide.active() && !Game.Stairs.active();
-    function makeMove(step) {
+    function makeMove(step, held = false) {
+        if (Game.Areas.outdoors()) {
+            const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            const x = pos.x + step[0], y = pos.y + step[1];
+            const grid = Game.world.grid;
+            if (held && Date.now() - forestEnteredAt < FOREST_HOLD_MS) return;
+            if (grid[y]?.[x]?.kind === 'tree') {
+                if (!held || !heldTree || heldTree.grid !== grid || heldTree.x !== x || heldTree.y !== y) {
+                    heldTree = {grid, x, y, since: Date.now()};
+                }
+                if (Date.now() - heldTree.since < FOREST_HOLD_MS) return;
+            }
+        }
+        heldTree = null;
         Game.Controller.handleMove(step[0], step[1]);
         // A move off the edge slides the screen over: that holds the next one.
         lastMoveAt = Game.Slide.active() ? -Infinity : Date.now();
@@ -136,9 +157,7 @@
         opaque: true,
 
         // The clock runs only while the game itself is on top (not in a
-        // menu, paused or held by the dev panel): outdoors fast and only in
-        // daylight; underground (no sky) and at a shore, zoomed in for
-        // fishing, at true real time, any hour.
+        // menu, paused or held by the dev panel). Forests tick at every hour.
         update(dt) {
             if (!Game.Clock.realtimeHeld) {
                 const where = Game.Areas.where();
@@ -156,8 +175,10 @@
             }
             if (moveReady()) {
                 const step = pendingStep || Keys.heldDirection();
+                const held = !pendingStep;
                 pendingStep = null;
-                if (step) makeMove(step);
+                if (step) makeMove(step, held);
+                else heldTree = null;
             }
         },
 
@@ -167,7 +188,8 @@
         // the menu on the handheld).
         controls(handheld) {
             const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
-            if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
+            if (Game.Bubba.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
+            else if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
             if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
             keys.push(handheld ? 'START MENU' : 'ESC MENU');
             return keys;
@@ -201,6 +223,9 @@
             // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
+            else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Bubba.nearby() !== undefined) {
+                if (!e.repeat) Game.Events.emit('npc.talked', {eid: Game.Bubba.nearby(), npc: 'bubba'});
+            }
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideBed(Game.world.playerEid)) {
                 if (!e.repeat) Game.Camp.useBed(Game.world.playerEid);
             }

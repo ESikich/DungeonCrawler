@@ -503,6 +503,49 @@
 
     // Walking into him (see Game.Turn).
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
+    Game.Events.on('npc.talked', e => { if (e.npc === 'bubba') Screens.open('bubba', e); });
+
+    Screens.define('bubba', {
+        create({direction}) {
+            this.sel = 0;
+            this.greeting = Game.Bubba.greeting();
+            this.pages = Game.Bubba.introduction(direction);
+            this.page = 0;
+            this.mode = this.pages ? 'intro' : 'menu';
+            this.say = this.pages ? this.pages[0] : this.greeting;
+        },
+        input(key, e) {
+            e.preventDefault();
+            if (this.mode === 'intro') {
+                if (e.repeat) return;
+                if (key !== 'Escape' && !Keys.isConfirm(key, e)) return;
+                if (key !== 'Escape' && ++this.page < this.pages.length) {
+                    this.say = this.pages[this.page];
+                    return;
+                }
+                this.mode = 'menu';
+                this.say = this.greeting;
+                return;
+            }
+            const rows = Game.Bubba.menu;
+            const step = Keys.direction(key);
+            if (step && step[1]) {
+                this.sel = (this.sel + step[1] + rows.length) % rows.length;
+                return;
+            }
+            if (key === 'Escape') { Screens.close(this); return; }
+            if (e.repeat) return;
+            if (key >= '1' && key <= String(rows.length)) this.sel = Number(key) - 1;
+            else if (!Keys.isConfirm(key, e)) return;
+            const id = rows[this.sel].id;
+            if (id === 'bye') Screens.close(this);
+            else this.say = Game.Bubba.trade(id);
+        },
+        render(context) {
+            bind(context);
+            renderTraderOverlay(this, this.mode === 'intro' ? [] : Game.Bubba.menu, Game.Bubba, 'the leatherworker');
+        }
+    });
 
     const ANGLER_MENU = [
         {id: 'tip', name: 'Any tips?'},
@@ -656,7 +699,7 @@
 
         render(context) {
             bind(context);
-            renderAnglerOverlay(this, this.rows());
+            renderTraderOverlay(this, this.rows(), Game.Angler, 'the angler');
         }
     });
 
@@ -1437,8 +1480,7 @@
     // is and what he's saying between them, your gold under yours, then the
     // menu, his stock or your fish (buying and selling, your gold goes over
     // the prices instead, where the eye is).
-    function renderAnglerOverlay(screen, rows) {
-        const A = Game.Angler;
+    function renderTraderOverlay(screen, rows, trader, role) {
         const panelWidth = 760;
         const rowH = 26;
         // His portrait at the top left, the hero's at the top right (mirrored to face him).
@@ -1460,17 +1502,17 @@
         Game.Draw.panel(ctx, panelX, panelY, panelWidth, panelHeight, 'rgba(30,24,16,0.97)', '#c96');
         ctx.textBaseline = 'middle';
         const py = panelY + pad;
-        drawPortrait(A.LOOK.portrait, panelX + pad, py, P, false, A.LOOK.glyph, A.LOOK.color);
+        drawPortrait(trader.LOOK.portrait, panelX + pad, py, P, false, trader.LOOK.glyph, trader.LOOK.color);
         const heroX = panelX + panelWidth - pad - P;
         drawPortrait('heroPortrait', heroX, py, P, true, '@', '#fff');
         const tx = textX(panelX);
         ctx.textAlign = 'left';
         ctx.font = Game.font(26);
         ctx.fillStyle = 'yellow';
-        ctx.fillText(A.NAME, tx, panelY + 38);
+        ctx.fillText(trader.NAME, tx, panelY + 38);
         ctx.font = Game.font(16);
         ctx.fillStyle = '#b98';
-        ctx.fillText('the angler', tx + 2, panelY + 62);
+        ctx.fillText(role, tx + 2, panelY + 62);
         if (!trading) {
             ctx.textAlign = 'center';
             ctx.font = Game.font(18);
@@ -1545,7 +1587,7 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
-        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (trader === Game.Bubba ? screen.pages.length : screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
             : screen.mode === 'offer' ? Game.controlHint('Up/Down pick   Enter: answer   Esc: decline', 'Stick: pick   A: answer   B: decline')
             : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
             : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');

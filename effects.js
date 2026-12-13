@@ -176,6 +176,9 @@ Game.Effects = (function() {
                 return null;
             }
             const guard = this.get(eid, 'damageReduction');
+            const inv = Game.ECS.getComponent(eid, 'inventory');
+            const armor = Game.Items.wornIn(inv, 'body')?.armor;
+            if (armor) damage = Math.max(1, damage - armor);
             return guard ? Math.max(1, Math.floor(damage * (1 - guard.reduction))) : damage;
         },
 

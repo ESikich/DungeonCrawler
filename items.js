@@ -70,7 +70,7 @@ Game.Items = (function() {
         pelt(item, playerEid) {
             const inv = Game.ECS.getComponent(playerEid, 'inventory');
             if (!inv.items.some(it => it.effect === 'skinningKnife')) {
-                addMessage('You need a skinning knife to work this pelt. Old Nils sells one.');
+                addMessage('You need a skinning knife. Find Bubba in the woods or Old Nils at the shore.');
                 return false;
             }
             const goods = [itemDataFor('leather'), itemDataFor('fur')];

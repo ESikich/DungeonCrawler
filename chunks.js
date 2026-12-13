@@ -21,7 +21,7 @@ Game.Chunks = (function() {
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    const MAX_DEPTH = 3;   // time slows by each level's width (see Game.Areas.timeScale)
+    const MAX_DEPTH = 3;   // steps shorten by each level's width (see Game.Areas.stepScale)
 
     function path() {
         return Game.world.chunkPath;
@@ -186,7 +186,7 @@ Game.Chunks = (function() {
         const parentH = gridHeight(parent);
         const size = sizeForDepth(index + 1);
 
-        const treeThreshold = 0.18 + ratios.tree * 0.30;
+        const treeThreshold = 0.18 + ratios.tree * 0.30 + index * 0.05;
         const edgeTreeChance = 0.56 + ratios.tree * 0.22;
         const lightGrassBand = 0.09 + ratios.grass * 0.08;
         const grid = [];
@@ -350,8 +350,8 @@ Game.Chunks = (function() {
     // --- Movement between levels ---
 
     // The screen slides from `fromGrid` to the live one (drawn by Game.Slide).
-    function startTransition(fromGrid, dx, dy) {
-        Game.Events.emit('world.slid', {fromGrid, toGrid: Game.world.grid, direction: {x: dx, y: dy}});
+    function startTransition(fromGrid, dx, dy, forestEntry = false) {
+        Game.Events.emit('world.slid', {fromGrid, toGrid: Game.world.grid, direction: {x: dx, y: dy}, forestEntry});
     }
 
     function playerPos() {
@@ -419,7 +419,7 @@ Game.Chunks = (function() {
                 Game.world.grid[p.y][p.x] = Tile.darkGrass();
             }
 
-            startTransition(fromGrid, dx, dy);
+            startTransition(fromGrid, dx, dy, true);
             Game.Vision.update(Game.world.playerEid);
             addMessage(depth() === 1 ? 'You push into the trees...' : 'You push deeper into the forest...');
             return true;

@@ -233,7 +233,7 @@ Game.BodyHeat = (function() {
             const c = Game.Weather.conditions(Math.round(t));
             const forest = Game.Areas.where() === 'forest';
             let wind = c.wind;
-            if (forest) wind *= SHELTER.forest;
+            if (forest) wind *= SHELTER.forest ** Game.Areas.depth();
             else if (inLee(pos, c.windDir)) wind *= SHELTER.lee;
             parts.air = c.temp;
             parts.wind = wind;
@@ -282,7 +282,7 @@ Game.BodyHeat = (function() {
         }
         const c = Game.Weather.conditions(Math.round(t));
         const forest = Game.Areas.where() === 'forest';
-        const under = forest ? WET.under.forest : treeBeside(pos) ? WET.under.tree : 1;
+        const under = forest ? WET.under.forest ** Game.Areas.depth() : treeBeside(pos) ? WET.under.tree : 1;
         const rain = Game.Weather.rain(Math.round(t));
         const snow = Game.Weather.snow(Math.round(t));
         const wetting = rain * WET.rain * (1 - (1 - WET.snow) * snow) * under;

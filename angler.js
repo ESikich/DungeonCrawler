@@ -483,7 +483,7 @@ Game.Angler = (function() {
         {id: 'topwater', lure: 'topwater', price: 18, name: 'Topwater plug', desc: 'For calm, warm evenings. Bass and pike blow up on it.'},
         {id: 'bedroll', item: 'bedroll', price: Game.Items.dataFor('bedroll').price, name: 'Sleeping Bag', desc: 'Roll it out to camp overnight, nap, or shelter from a storm.'},
         {id: 'waders', item: 'waders', price: 30, name: 'Waders', desc: 'His old chest waders. Walk the shallows and stay dry, but they\'re heavy going.'},
-        {id: 'skinningKnife', item: 'skinningKnife', price: 18, name: 'Skinning Knife', desc: 'Work a pelt into leather and fur. One knife lasts.'},
+        {id: 'skinningKnife', item: 'skinningKnife', price: Game.Items.dataFor('skinningKnife').price, name: 'Skinning Knife', desc: 'Work a pelt into leather and fur. One knife lasts.'},
         {id: 'tipUp', item: 'tipUp', price: 12, name: 'Tip-up', desc: 'For the ice: set it with a minnow and watch for the flag. Pike and walleye love them.'},
         {id: 'thermos', item: 'thermos', price: 6, name: 'Thermos of coffee', desc: 'Hot and black. Takes the edge off being tired.'},
         {id: 'sandwich', item: 'sandwich', price: 5, name: 'Sandwich', desc: 'Ham and cheese on rye, from his cooler. Fills you up.'}

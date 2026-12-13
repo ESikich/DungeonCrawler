@@ -23,8 +23,12 @@
     }
 
     const catalog = {
+        leatherArmor: {
+            ...clothing('body', 'Fur-lined Leather Armor', null, ']', 'Fur lines the stitched hide. Wear it to absorb 3 damage from each combat hit.'),
+            armor: 3
+        },
         skinningKnife: {
-            kind: 'gear', name: 'Skinning Knife', effect: 'skinningKnife', reusable: true,
+            kind: 'gear', name: 'Skinning Knife', effect: 'skinningKnife', reusable: true, price: 18,
             glyph: '/', color: 'silver', rarity: 'common', spawns: false,
             desc: 'Use a pelt to work it into leather and fur, or use the knife to work the first pelt in your pack.'
         },

@@ -68,10 +68,10 @@ Game.Turn = (function() {
         for (let i = 0; i < at.length; i++) {
             const tid = at[i];
             if (tid === eid) continue;
-            // Someone to talk to (Old Nils at the shore): the player walking
-            // into them talks; nobody walks through them.
-            if (Game.ECS.getComponent(tid, 'npc')) {
-                if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: Game.ECS.getComponent(tid, 'npc').id});
+            const npc = Game.ECS.getComponent(tid, 'npc');
+            if (npc) {
+                if (isPlayer && npc.id === 'bubba') continue;
+                if (isPlayer) Game.Events.emit('npc.talked', {eid: tid, npc: npc.id});
                 return;
             }
             // Walking into a tip-up tends it (Game.TipUps); nobody walks over one.
