@@ -218,7 +218,7 @@ function testBodyHeat() {
 
     assert(result.rainHalfHour > 50 && result.rainHalfHour < 75 && result.saidWet, `45 minutes in steady rain should get you wet: ${show}`);
     assert(result.underTreeHalfHour < result.rainHalfHour * 0.4, `a tree should keep most of the rain off: ${show}`);
-    assert(result.dryHour > 15 && result.dryHour < 30 && result.fireDryHour > 90, `drying should take hours, by a fire under one: ${show}`);
+    assert(result.dryHour > 8 && result.dryHour < 15 && result.fireDryHour > 90, `drying should take hours, by a fire under one: ${show}`);
     assert(result.wadeWet === 100 && result.wadeSays.includes('You wade into the water.'), `wading in should soak you: ${show}`);
     assert(result.driedSays, `drying off should say so: ${show}`);
     assert(result.drizzleHour === 'DAMP', `an hour of drizzle should leave you damp: ${show}`);

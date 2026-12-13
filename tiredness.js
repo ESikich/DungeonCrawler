@@ -2,7 +2,7 @@
  *  Tiredness: how worn out the player is, 0 (rested) to 100 (collapse).
  *  It builds with game time awake, so it follows the clock wherever the
  *  player is (a dungeon step, a minute, costs a fifth of an overworld step,
- *  five minutes): faster walking or fighting, when ravenous (Game.Hunger),
+ *  five minutes): faster walking or fighting, when hungry (Game.Hunger),
  *  and when cold, hot or wet (Game.BodyHeat). Sleep takes it off (see Game.Camp). It slows the player
  *  (each step takes longer); tired, they see less far at night and
  *  underground; exhausted, they nod off now and then; at 100 they fall
@@ -97,7 +97,7 @@ Game.Tiredness = (function() {
 
     /**
      * Count the game time since last asked, at `activity`'s rate ('rest',
-     * 'walk' or 'fight'), faster when ravenous (Game.Hunger). Asleep,
+     * 'walk' or 'fight'), faster when hungry (Game.Hunger). Asleep,
      * nothing builds (see restWhileSleeping).
      */
     function update(activity = 'rest') {

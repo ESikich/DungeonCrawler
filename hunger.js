@@ -2,10 +2,10 @@
  *  Hunger: how empty the player's stomach is, 0 (full) to 100 (starving).
  *  Like tiredness (Game.Tiredness) it builds with game time, so it follows
  *  the clock wherever the player is: faster walking or fighting, and
- *  when they're cold (Game.BodyHeat). Asleep it builds slowly. Eating takes it off (fish
+ *  when they're cold or wet (Game.BodyHeat). Asleep it builds slowly. Eating takes it off (fish
  *  fillets, cooked or raw, and other food). Hungry, the player is weaker
- *  and sleep heals less; ravenous, sleep doesn't heal at all and they tire
- *  faster; starving, they lose health, though hunger alone never takes the
+ *  and sleep heals less. They tire faster as hunger grows. Ravenous, sleep
+ *  no longer heals. Starving, they lose health, though hunger alone never takes the
  *  last of it.
  *
  *  Game.state.hunger holds it: {level, at, stage, nextGrowl, starveCarry,
@@ -30,13 +30,13 @@ Game.Hunger = (function() {
     // healing a night's sleep gives; tiring: how much faster tiredness builds.
     const STAGES = [
         {key: 'fed', from: 0, strength: 0, sleepHeal: 1, tiring: 1},
-        {key: 'peckish', from: 40, strength: 0, sleepHeal: 1, tiring: 1, tag: 'PECKISH',
+        {key: 'peckish', from: 40, strength: 0, sleepHeal: 1, tiring: 1.1, tag: 'PECKISH',
             message: "Your stomach growls. You're getting hungry."},
-        {key: 'hungry', from: 60, strength: 1, sleepHeal: 0.5, tiring: 1, tag: 'HUNGRY',
+        {key: 'hungry', from: 60, strength: 1, sleepHeal: 0.5, tiring: 1.25, tag: 'HUNGRY',
             message: "You're hungry! Time to find something to eat."},
-        {key: 'ravenous', from: 80, strength: 2, sleepHeal: 0, tiring: 1.25, tag: 'RAVENOUS',
+        {key: 'ravenous', from: 80, strength: 2, sleepHeal: 0, tiring: 1.5, tag: 'RAVENOUS',
             message: "You're ravenous! You need to eat, soon."},
-        {key: 'starving', from: STARVING, strength: 3, sleepHeal: 0, tiring: 1.25, tag: 'STARVING',
+        {key: 'starving', from: STARVING, strength: 3, sleepHeal: 0, tiring: 1.75, tag: 'STARVING',
             message: "You're starving! You're getting weaker by the minute."}
     ];
 
@@ -93,7 +93,7 @@ Game.Hunger = (function() {
 
     // --- Building up ---
 
-    /** How much faster than usual hunger builds for being cold: shivering burns food (see Game.BodyHeat). */
+    /** How much faster hunger builds from cold and wetness. */
     function coldFactor() {
         return Game.BodyHeat.hungerFactor();
     }
@@ -181,7 +181,7 @@ Game.Hunger = (function() {
 
     // --- Asleep ---
 
-    /** A sleep has begun: remember how hungry the player went to bed. */
+    /** A sleep has begun: start counting minutes asleep. */
     function startRest(sleep) {
         if (sleep) sleep.hungerAtBed = state().level;
     }
@@ -189,8 +189,8 @@ Game.Hunger = (function() {
     /** While a sleep runs, hunger builds slowly with the clock (call after each Game.Clock.updateSleep). */
     function whileSleeping(sleep) {
         if (!sleep || sleep.hungerAtBed === undefined) return;
-        const slept = Math.min(Game.Clock.totalMinutes(), sleep.to) - sleep.from;
-        setLevel(sleep.hungerAtBed + Math.max(0, slept) * ASLEEP_PER_MINUTE, true);
+        const slept = Math.max(0, Math.min(Game.Clock.totalMinutes(), sleep.to) - sleep.from);
+        setLevel(sleep.hungerAtBed + (slept + (sleep.wetHungerMinutes || 0)) * ASLEEP_PER_MINUTE, true);
         state().at = Game.Clock.preciseMinutes();
     }
 

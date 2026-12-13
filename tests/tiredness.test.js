@@ -115,6 +115,7 @@ function testTiredness() {
             const t0 = C.preciseMinutes();
             const x0 = pos.x;
             Game.Controller.handleMove(pos.x > 1 ? -1 : 1, 0);
+            out.exhaustedGlide = Game.Walk.stepMs(eid) / Game.Walk.STEP_MS;
             out.exhaustedStepMoved = pos.x !== x0;
             out.exhaustedStepMinutes = C.preciseMinutes() - t0;
             Game.Controller.handleMove(pos.x > x0 ? -1 : 1, 0);
@@ -220,7 +221,7 @@ function testTiredness() {
 
     assert(JSON.stringify(result.stepFactors) === JSON.stringify([[1, 1, 1], [1.1, 1.1, 1], [1.25, 1.25, 1], [1.5, 1.5, 1]]),
         `steps should slow by stage, resting shouldn't: ${JSON.stringify(result.stepFactors)}`);
-    assert(result.exhaustedStepMoved && near(result.exhaustedStepMinutes, 7.5), `an exhausted step outdoors should take 7.5 minutes: ${show}`);
+    assert(near(result.exhaustedGlide, 1.5) && result.exhaustedStepMoved && near(result.exhaustedStepMinutes, 7.5), `an exhausted step outdoors should take 7.5 minutes: ${show}`);
 
     assert(near(result.nodOutdoors, 0.04) && near(result.nodDungeon, 0.008) && result.nodBelow === 0,
         `nodding off should go by game minutes: ${show}`);

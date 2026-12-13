@@ -372,8 +372,8 @@
             const woke = Game.Clock.updateSleep(now);
             Game.Camp.healWhileSleeping(sleep, playerEid);
             Game.Tiredness.restWhileSleeping(sleep);
-            Game.Hunger.whileSleeping(sleep);
             Game.BodyHeat.whileSleeping(sleep);
+            Game.Hunger.whileSleeping(sleep);
             Game.Camp.deliverFishingPole(sleep, playerEid);
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);

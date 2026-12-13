@@ -59,8 +59,8 @@ Game.BodyHeat = (function() {
         rain: 2.5,                     // in a downpour; scaled by how hard it falls
         snow: 0.4,                     // snow wets this share as much as rain
         under: {tree: 0.3, forest: 0.5},
-        dry: 0.4,                      // drying, at 60°F in still shade
-        dryUnderground: 0.3,
+        dry: 0.2,                      // drying, at 60°F in still shade
+        dryUnderground: 0.15,
         fire: 2.5,                     // more drying right by a fire
         wading: 100                    // stepping into water
     };
@@ -92,9 +92,9 @@ Game.BodyHeat = (function() {
     ];
     const WET_STAGES = [
         {key: 'dry', from: 0},
-        {key: 'damp', from: 10, tag: 'DAMP', message: "You're getting damp."},
-        {key: 'wet', from: 40, tiring: 0.1, tag: 'WET', message: "You're getting wet."},
-        {key: 'soaked', from: 75, tiring: 0.2, tag: 'SOAKED', message: "You're soaked to the skin!"}
+        {key: 'damp', from: 10, hunger: 1.1, tag: 'DAMP', message: "You're getting damp."},
+        {key: 'wet', from: 40, hunger: 1.25, tiring: 0.1, tag: 'WET', message: "You're getting wet."},
+        {key: 'soaked', from: 75, hunger: 1.5, tiring: 0.2, tag: 'SOAKED', message: "You're soaked to the skin!"}
     ];
     const TIRING_MAX = 2.5;
 
@@ -302,17 +302,21 @@ Game.BodyHeat = (function() {
     function integrate(from, to, activity) {
         const s = state();
         let t = from;
+        let wetHungerMinutes = 0;
         let level = s.level, wet = s.wet;
         while (t < to) {
             const dt = Math.min(STEP_MINUTES, to - t);
             const mid = t + dt / 2;
-            wet = clamp(wet + wetRate(mid) * dt, 0, 100);
+            const nextWet = clamp(wet + wetRate(mid) * dt, 0, 100);
+            const midStage = WET_STAGES[indexIn(WET_STAGES, (wet + nextWet) / 2)];
+            wetHungerMinutes += dt * ((midStage.hunger || 1) - 1);
+            wet = nextWet;
             s.wet = wet;   // feelsLike reads it
             const target = targetFor(feelsLike(activity, mid));
             level = target + (level - target) * Math.exp(-dt / TAU_MINUTES);
             t += dt;
         }
-        return {level, wet};
+        return {level, wet, wetHungerMinutes};
     }
 
     /** Standing in water (not on the ice over it): soaked. */
@@ -384,9 +388,9 @@ Game.BodyHeat = (function() {
 
     // --- What it does ---
 
-    /** How much faster hunger builds: shivering burns food. */
+    /** How much faster hunger builds: cold and wetness both burn food. */
     function hungerFactor() {
-        return stage().hunger || 1;
+        return (stage().hunger || 1) * (wetStage().hunger || 1);
     }
 
     /** How much faster tiredness builds: cold, heat and being wet all wear you out. */
@@ -416,6 +420,7 @@ Game.BodyHeat = (function() {
         if (!(now > sleep.bodyHeatAt)) return;
         const next = integrate(sleep.bodyHeatAt, now, 'rest');
         sleep.bodyHeatAt = now;
+        sleep.wetHungerMinutes = (sleep.wetHungerMinutes || 0) + next.wetHungerMinutes;
         setWet(next.wet, true);
         setLevel(next.level, true);
         s.at = Game.Clock.preciseMinutes();

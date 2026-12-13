@@ -514,6 +514,7 @@
         const wet = Game.BodyHeat.wetStage();
         add(wet, H.wet, [
             'chills you',
+            wet.hunger && 'hunger ' + pct(wet.hunger),
             wet.tiring && 'tiring +' + Math.round(wet.tiring * 100) + '%'
         ]);
         return out;

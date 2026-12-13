@@ -53,6 +53,9 @@ function testHunger() {
             H.setLevel(10, true);
             C._stepCarry = 0;
             out.overworldStep = stepCost();
+            Game.BodyHeat.setWet(100, true);
+            out.soakedStep = stepCost();
+            Game.BodyHeat.setWet(0, true);
             out.overworldWait = stepCost('rest');
             out.overworldFight = stepCost('fight');
             Game.state.area = 'dungeon';
@@ -89,7 +92,7 @@ function testHunger() {
             // --- What each stage does ---
             const strengthAt = level => (H.setLevel(level, true), Game.Effects.stat(eid, 'strength'));
             out.strength = [0, 50, 70, 90, 100].map(strengthAt);
-            out.tiring = [0, 70, 85].map(level => (H.setLevel(level, true), H.tirednessFactor()));
+            out.tiring = [0, 40, 70, 85, 100].map(level => (H.setLevel(level, true), H.tirednessFactor()));
             out.healShare = [0, 70, 85].map(level => (H.setLevel(level, true), H.sleepHealShare()));
             out.otherStrength = (H.setLevel(90, true), H.strengthPenalty(eid + 999));
             out.halfHeal = Game.Camp.sleepHealing(40, 8 * 60, 0.5);
@@ -297,7 +300,8 @@ function testHunger() {
         `after the first night (about 11 hours, 0.5 an hour asleep) you should wake up nearly peckish: ${show}`);
 
     assert(JSON.stringify(result.strength) === JSON.stringify([14, 14, 13, 12, 11]), `hunger should cost strength by stage: ${show}`);
-    assert(JSON.stringify(result.tiring) === JSON.stringify([1, 1, 1.25]), `ravenous should tire 1.25x faster: ${show}`);
+    assert(near(result.soakedStep, result.overworldStep * 1.5), 'soaked walking should build hunger 50% faster');
+    assert(JSON.stringify(result.tiring) === JSON.stringify([1, 1.1, 1.25, 1.5, 1.75]), `each hunger stage should tire the player faster: ${show}`);
     assert(JSON.stringify(result.healShare) === JSON.stringify([1, 0.5, 0]), `sleep should heal half when hungry, none when ravenous: ${show}`);
     assert(result.otherStrength === 0, 'only the player gets hungry');
     assert(result.halfHeal === 10 && result.noHeal === 0 && result.fullHeal === 20 && result.bedShare === 0.5,

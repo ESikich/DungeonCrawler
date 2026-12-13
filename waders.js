@@ -67,8 +67,9 @@ Game.Waders = (function() {
         return worn() ? STEP[activity] || 1 : 1;
     }
 
-    // The player's steps glide slower while they're on.
-    Game.Walk.setPace(eid => eid === Game.world.playerEid && worn() ? PACE : 1);
+    // Held movement and the walking animation share the player's pace.
+    Game.Walk.setPace(eid => eid === Game.world.playerEid
+        ? Game.Tiredness.stepFactor('walk') * (worn() ? PACE : 1) : 1);
 
     return {TIRING, STEP, PACE, worn, toggle, tiringFactor, stepFactor};
 })();
