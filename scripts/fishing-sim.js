@@ -165,9 +165,10 @@ function simulate(opts) {
         const eid = Game.world.playerEid;
         const p = Game.ECS.getComponent(eid, 'position');
         const home = {x: p.x, y: p.y};
-        for (const [kind, row] of [['lake', home.y], ['ocean', home.y - 1]]) {
+        const startX = Math.max(0, Math.min(home.x - 6, Game.world.grid[0].length - opts.perWorld));
+        for (const [kind, row] of [['lake', home.y], ['ocean', home.y > 0 ? home.y - 1 : 1]]) {
             for (let i = 0; i < opts.perWorld; i++) {
-                p.x = home.x - 6 + i; p.y = row;
+                p.x = startX + i; p.y = row;
                 Game.world.grid[p.y][p.x] = Game.Tile.grass();
                 Game.Areas.enterShore(1, 0, kind === 'lake' ? Game.Tile.water() : Game.Tile.ocean());
                 const g = Game.world.grid;
@@ -183,7 +184,7 @@ function simulate(opts) {
                         if (F.inRange(me.x, me.y, x, y)) spots.push(Object.assign(h, {x, y}));
                     }
                 }
-                if (spots.length) shores.push({kind, spots, lureSpots, from: {x: me.x, y: me.y}});
+                if (spots.length) shores.push({kind, grid: g, spots, lureSpots, from: {x: me.x, y: me.y}});
                 Game.Turn.move(eid, -1, me.y);
             }
         }
@@ -253,7 +254,7 @@ function simulate(opts) {
             const key = shore.kind + ' ' + s;
             if (fishingHours) {
                 add('rate|' + key, perHour * LAND);
-                add('bite30|' + key, 1 - Math.exp(-perHour / 2));
+                add('bite|' + key, 1 - Math.exp(-perHour * F.maxWaitFor(null) / 60));
                 addMix(key, list, 1);
             }
             if (shore.kind === 'lake' && s === 'summer') {
@@ -363,7 +364,7 @@ function fishTrips(opts) {
             const perHour = total(list);
             casts++;
             const wait = perHour > 0 ? -Math.log(Math.max(1e-9, rng())) / perHour * 60 : Infinity;
-            if (wait > F.MAX_WAIT) { t += F.MAX_WAIT; press(0.1); continue; }
+            if (wait > F.maxWaitFor(null)) { t += F.maxWaitFor(null); press(0.1); continue; }
             t += Math.max(1, Math.round(wait));
             let pick = rng() * perHour, chosen = list[list.length - 1];
             for (const s of list) { pick -= s.rate; if (pick <= 0) { chosen = s; break; } }
@@ -391,7 +392,7 @@ function fishTrips(opts) {
         ['ocean fall, 3 h at dawn', 'ocean', [250, 295], 'dawn', 180],
         ['lake summer, all day (5 am-9:30 pm)', 'lake', [160, 240], 'allday', 990]
     ];
-    const results = {};
+    const results = {}, bobberCases = [];
     for (const [name, kind, [from, to], when, minutes] of scenarios) {
         const pool = shores.filter(s => s.kind === kind);
         const res = {typical: [], skilled: []};
@@ -403,18 +404,100 @@ function fishTrips(opts) {
             const startMin = when === 'dawn' ? rise - 30 : when === 'dusk' ? set - 150 : when === 'midday' ? 660 : 300;
             const shore = pool[Math.floor(rng() * pool.length)];
             const start = day * 1440 + startMin;
+            if (kind === 'lake' && from === 160 && minutes === 180) {
+                bobberCases.push({shore, start, minutes, weatherSeed: Game.world.overworldSeed});
+            }
             res.typical.push(trip(shore, start, minutes, false));
             if (i % 3 === 0) res.skilled.push(trip(shore, start, minutes, true));
         }
         results[name] = res;
     }
-    return results;
+    const rig = Game.Tackle.RIG['bobber-worm'];
+    const bobber = {timeout: F.maxWaitFor(rig), trips: bobberCases.length, casts: 0, bites: 0, timeouts: 0, landed: 0, empty: 0};
+    const eid = Game.world.playerEid;
+    Game.ECS.getComponent(eid, 'inventory').items.push(Game.Items.dataFor('tackleBox'));
+    const player = Game.ECS.getComponent(eid, 'position');
+    function resetBobberTrip({shore, start, minutes, weatherSeed}) {
+        Game.world.grid = shore.grid;
+        Object.assign(player, shore.from);
+        Game.world.overworldSeed = weatherSeed;
+        Game.state.day = Math.floor(start / 1440);
+        Game.state.timeMinutes = start % 1440;
+        Game.state.fishingPressure = {};
+        Game.Tackle.state().bait.worm = minutes;
+    }
+    for (const sample of bobberCases) {
+        resetBobberTrip(sample);
+        const {shore, start, minutes} = sample;
+        const before = bobber.landed;
+        while (Game.Clock.totalMinutes() < start + minutes) {
+            const spot = shore.spots[Math.floor(rng() * shore.spots.length)];
+            const cast = F.cast(spot.x, spot.y, rng, rig);
+            if (cast.reason === 'thunder') { Game.Clock.advance(30); continue; }
+            if (!cast.ok) throw new Error('Bobber simulation cast failed: ' + cast.reason);
+            bobber.casts++;
+            if (cast.bite) bobber.bites++;
+            if (cast.caught) bobber.landed++;
+            if (!cast.bite && !cast.snag) {
+                if (cast.waited !== bobber.timeout) throw new Error('Unexpected bobber timeout: ' + cast.waited);
+                bobber.timeouts++;
+            }
+        }
+        if (bobber.landed === before) bobber.empty++;
+    }
+    // Input timings are assumptions in real seconds. Fish land only when the
+    // simulated button press hits the moving zone in the actual minigame.
+    const players = [
+        {name: 'Learning', aim: 3, reaction: 0.55, error: 0.55, choice: 2, guide: 4},
+        {name: 'Practiced', aim: 1, reaction: 0.25, error: 0.28, choice: 0.8, guide: 2}
+    ];
+    const frame = 1 / 60;
+    for (const player of players) {
+        player.seconds = 0;
+        player.landed = 0;
+        player.bites = 0;
+        player.casts = 0;
+        for (const sample of bobberCases) {
+            resetBobberTrip(sample);
+            Game.state.fishLog = {};
+            while (Game.Clock.totalMinutes() < sample.start + sample.minutes) {
+                const spot = sample.shore.spots[Math.floor(rng() * sample.shore.spots.length)];
+                const run = F.startCast(spot.x, spot.y, rng, rig);
+                if (run.reason === 'thunder') { Game.Clock.advance(30); continue; }
+                if (!run.ok) throw new Error('Interactive bobber cast failed: ' + run.reason);
+                player.casts++;
+                player.seconds += player.aim;
+                let strikeIn = Infinity;
+                while (run.phase !== 'done') {
+                    const previous = run.phase;
+                    F.updateFishing(run, frame);
+                    player.seconds += frame;
+                    if (run.phase !== 'bite') continue;
+                    if (previous === 'wait') {
+                        player.bites++;
+                        const h = run.hook;
+                        const centerTime = (h.start + h.width / 2) / h.speed;
+                        strikeIn = Math.max(player.reaction, centerTime + (2 * rng() - 1) * player.error);
+                    } else {
+                        strikeIn -= frame;
+                        if (strikeIn <= 0) F.setHook(run);
+                    }
+                }
+                if (run.result.caught) {
+                    player.landed++;
+                    player.seconds += player.choice + (run.result.catch.isNew ? player.guide : 0);
+                    F.decide(run.result.catch, false);
+                }
+            }
+        }
+    }
+    return {results, bobber, players};
 }
 
 const opts = {seed: 12345, worlds: quick ? 2 : 3, perWorld: quick ? 5 : 8, times: quick ? 1500 : 5000, sizes: 4000};
 const started = Date.now();
 const r = vm.runInContext('(' + simulate.toString() + ')(' + JSON.stringify(opts) + ')', context);
-const trips = vm.runInContext('(' + fishTrips.toString() + ')(' + JSON.stringify({seed: 999, trips: quick ? 90 : 300}) + ')', context);
+const {results: trips, bobber, players} = vm.runInContext('(' + fishTrips.toString() + ')(' + JSON.stringify({seed: 999, trips: quick ? 90 : 300}) + ')', context);
 
 // --- Report ---
 
@@ -434,9 +517,9 @@ out.push(`Spots in casting range: ${o.spots}; weed/rock edges ${(100 * o.edge / 
 out.push(`Bottom steepness (depth tiles per tile): ${JSON.stringify(o.steepQuantiles)}`);
 out.push(`Stacked layers: ${JSON.stringify(o.stacks)}`);
 
-out.push('', 'Fish landed per hour (5 am-10 pm, casting anywhere), and the chance a 30-minute cast gets a bite:');
+out.push('', 'Fish landed per hour (5 am-10 pm, casting anywhere), and the chance a bare-hook cast gets a bite before timeout:');
 for (const [key, range] of Object.entries(TARGETS.catchRate)) {
-    line(key + `   (bite ${(100 * r.means['bite30|' + key]).toFixed(0)}% of casts)`, r.means['rate|' + key], range);
+    line(key + `   (bite ${(100 * r.means['bite|' + key]).toFixed(0)}% of casts)`, r.means['rate|' + key], range);
 }
 
 for (const [key, targets] of Object.entries(TARGETS.mix)) {
@@ -492,7 +575,15 @@ out.push('', 'Weight at length (a typical fish, lb):');
 const weightAt = vm.runInContext('(function(t) { const F = Game.Fishing; const out = {}; for (const id in t) out[id] = 0.92 * F.standardWeight(F.BY_ID[id], t[id][0]); return out; })(' + JSON.stringify(TARGETS.weights) + ')', context);
 for (const [id, [inches, lo, hi]] of Object.entries(TARGETS.weights)) line(`${id} at ${inches} in`, weightAt[id], [lo, hi], 2);
 
-out.push('', 'Fishing trips (real cast rules, a typical angler casting anywhere in reach):');
+out.push('', `Bobber + worm, ${bobber.timeout}-minute timeout (${bobber.trips} three-hour summer lake trips, split across dawn, midday and dusk):`);
+out.push(`  ${fmt(bobber.casts / bobber.trips, 1)} casts/trip, ${fmt(100 * bobber.bites / bobber.casts, 1)}% bites, ${fmt(100 * bobber.timeouts / bobber.casts, 1)}% timed out`);
+out.push(`  ${fmt(bobber.landed / bobber.trips)} fish landed/trip, ${fmt(100 * bobber.empty / bobber.trips, 1)}% empty trips`);
+out.push('', 'Interactive bobber fishing, per real minute spent at the water (storm breaks skipped, ample worms, catch and release):');
+for (const p of players) {
+    out.push(`  ${p.name}: ${fmt(60 * p.landed / p.seconds)} landed/min, ${fmt(p.seconds / p.landed, 1)} s/fish, ${fmt(100 * p.landed / p.bites, 1)}% of bites landed (${p.landed} fish / ${fmt(p.seconds / 60, 1)} min)`);
+    out.push(`    Assumed input: ${p.aim}s aim/recast, ${p.reaction}s minimum reaction, +/-${p.error}s strike timing, ${p.choice}s catch decision, ${p.guide}s per new species guide`);
+}
+out.push('', 'Bare-hook fishing trips (a typical angler casting anywhere in reach):');
 for (const [name, t] of Object.entries(TARGETS.trips)) {
     const res = trips[name];
     const counts = res.typical.map(x => x.fish.length).sort((a, b) => a - b);

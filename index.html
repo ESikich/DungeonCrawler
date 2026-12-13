@@ -116,5 +116,10 @@
   <script src="devpanel.js"></script>
   <script src="crt-shader.js"></script>
   <script src="tv-noise.js"></script>
+  <script>
+    if (new URLSearchParams(location.search).get('playtest') === 'bobber') {
+      window.addEventListener('load', () => import('./scripts/bobber-playtest.js'));
+    }
+  </script>
 </body>
 </html>

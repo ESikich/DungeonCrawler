@@ -212,6 +212,8 @@ function testWaterFeatures() {
             const isWater = Game.Tile.isWater;
             // Visit many shores (different spots), lake and ocean, and tally what grows where.
             function survey(make, spots, row) {
+                // Keep the survey on this screen even when the cottage spawns at an edge.
+                const startX = Math.max(0, Math.min(home.x - 6, Game.world.grid[0].length - spots));
                 const tally = {reeds: 0, lilyPad: 0, weeds: 0, rock: 0, onLand: 0, reedsOffEdge: 0,
                     lilyAtEdge: 0, walkableRock: 0, unwalkableReeds: 0, water: 0, covered: 0,
                     stacked: 0, rockWeeds: 0, weedsLily: 0, outOfOrder: 0, reedsOnRock: 0,
@@ -220,7 +222,7 @@ function testWaterFeatures() {
                 const order = Game.WaterFeatures.LAYERS;
                 let first = null, again = null;
                 for (let i = 0; i < spots; i++) {
-                    p.x = home.x - 6 + i; p.y = row;
+                    p.x = startX + i; p.y = row;
                     Game.world.grid[p.y][p.x] = Game.Tile.grass();   // somewhere the player could stand
                     Game.Places.save();
                     const w = make();
@@ -270,7 +272,7 @@ function testWaterFeatures() {
                     if (i === 0) first = JSON.stringify(g.map(row => row.map(t => (t.features || []).join('+'))));
                     Game.Turn.move(eid, -1, p.y);
                     if (i === 0) {
-                        p.x = home.x - 6; p.y = row;
+                        p.x = startX; p.y = row;
                         Game.Areas.enterShore(1, 0, make());
                         again = JSON.stringify(Game.world.grid.map(row => row.map(t => (t.features || []).join('+'))));
                         Game.Turn.move(eid, -1, p.y);
@@ -280,7 +282,7 @@ function testWaterFeatures() {
                 return tally;
             }
             const lake = survey(() => Game.Tile.water(), 10, home.y);
-            const ocean = survey(() => Game.Tile.ocean(), 10, home.y - 1);   // other spots: shores are kept per spot
+            const ocean = survey(() => Game.Tile.ocean(), 10, home.y > 0 ? home.y - 1 : 1);   // other spots: shores are kept per spot
             p.x = home.x; p.y = home.y;
             return {lake, ocean};
         })();
@@ -762,8 +764,10 @@ function testTackle() {
             const bobberWait = F.startCast(water.x, water.y, seq([0, 0.99]), T.current());
             const startMinute = Game.Clock.totalMinutes();
             F.updateFishing(bobberWait, 10 / F.WAIT_MINUTES_PER_SECOND);
-            out.bobberTimeout = bobberWait.result?.waited === 10 && !bobberWait.result.bite
-                && Game.Clock.totalMinutes() - startMinute === 10;
+            const stillWaiting = bobberWait.phase === 'wait';
+            F.updateFishing(bobberWait, 5 / F.WAIT_MINUTES_PER_SECOND);
+            out.bobberTimeout = stillWaiting && bobberWait.result?.waited === 15 && !bobberWait.result.bite
+                && Game.Clock.totalMinutes() - startMinute === 15;
             const before = T.state().bait.worm;
             // (wait, snag check, species, size x4, landed)
             const r1 = F.cast(water.x, water.y, seq([0.999, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5, 0.01]), T.current());
@@ -917,7 +921,7 @@ function testTackle() {
     assert(r.duskLow > 0.9, 'the dusk moment should be low light (got ' + r.duskLow + ')');
     assert(r.topDusk > 1.5 * r.topNoon, 'topwater should work best in low light: ' + r.topDusk + ' vs ' + r.topNoon);
     assert(r.iceCast === 0 && !r.iceUsable && r.iceJig, 'no casting lures through the ice, but jigging works');
-    assert(r.bobberTimeout, 'a bobber cast without a bite should finish after 10 game minutes');
+    assert(r.bobberTimeout, 'a bobber cast without a bite should finish after 15 game minutes');
     assert(r.noBoxRig === null && r.boxRig === 'bobber-worm', 'without a tackle box it is a bare hook; with one, the starter rig');
     assert(r.baitSpent.bite && r.baitSpent.after === r.baitSpent.before - 1, 'a bite should use up a worm: ' + JSON.stringify(r.baitSpent));
     assert(/Only 1 worm left!/.test(r.baitSpent.msg), 'the bite should tell how much bait is left: ' + r.baitSpent.msg);
