@@ -603,16 +603,31 @@ Game.WaterFeatures = (function() {
         }
     }
 
+    // Ripple variation depends only on local tile coordinates. The same row
+    // and column can share these constants across all shore and overworld grids.
+    const rippleRows = [];
+    function rippleAt(x, y) {
+        const row = rippleRows[y] ??= [];
+        let ripple = row[x];
+        if (!ripple) {
+            const seed = random(31, x, y, 7);
+            ripple = {period: 2.8 + seed * 1.6, phase: seed * 11,
+                heightOffset: random(37, x, y, 3) * 17, bankStart: 3 + Math.floor(seed * 12)};
+            row[x] = ripple;
+        }
+        return ripple;
+    }
+
     function drawSurface(ctx, tile, grid, x, y, px, py, seconds) {
         const wind = Game.Wind;
         const gust = Math.min(1, wind.strength) * wind.gust(x, y, seconds);
-        const seed = random(31, x, y, 7);
-        const phase = (seconds / (2.8 + seed * 1.6) + seed * 11) % 1;
+        const ripple = rippleAt(x, y);
+        const phase = (seconds / ripple.period + ripple.phase) % 1;
         const glint = Math.max(0, 1 - Math.abs(phase - 0.5) * 3);
         const light = Math.min(1, glint * 0.85 + gust * 0.55);
         if (light > 0.08) {
-            const rx = px + 5 + Math.floor(seed * 11 + (phase - 0.5) * 7 * wind.dirX);
-            const ry = py + 6 + Math.floor(random(37, x, y, 3) * 17 + (phase - 0.5) * 5 * wind.dirY);
+            const rx = px + 5 + Math.floor(ripple.phase + (phase - 0.5) * 7 * wind.dirX);
+            const ry = py + 6 + Math.floor(ripple.heightOffset + (phase - 0.5) * 5 * wind.dirY);
             const crest = 4 + Math.round(light * 5);
             ctx.fillStyle = `rgba(5,46,109,${light * 0.75})`;
             ctx.fillRect(rx + 1, ry + 2, crest, 2);
@@ -624,7 +639,7 @@ Game.WaterFeatures = (function() {
         const wave = (1 + Math.sin(seconds * 1.8 - (x + y) * 0.8)) / 2;
         if (wave < 0.35) return;
         const inset = 1 + Math.round((1 - wave) * 3);
-        const start = 3 + Math.floor(seed * 12);
+        const start = ripple.bankStart;
         const length = 4 + Math.round(wave * 8);
         ctx.fillStyle = `rgba(100,208,250,${wave * (tile.kind === 'ocean' ? 0.85 : 0.65)})`;
         if (isBank(grid[y][x - 1])) ctx.fillRect(px + inset, py + start, 1, length);

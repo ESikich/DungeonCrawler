@@ -918,11 +918,23 @@ Game.Renderer = (function() {
                 return;
             }
             drawOutdoorGround(grid, cols, rows, left, top);
+            const matrix = ctx.getTransform();
+            // Water features fit inside one tile. Include the tree canopy's
+            // overhang so both passes can use the same visible grid bounds.
+            const size = Game.config.TILE_SIZE;
+            let firstX = 0, lastX = cols, firstY = 0, lastY = rows;
+            if (matrix.a > 0 && matrix.d > 0 && !matrix.b && !matrix.c) {
+                const margin = Math.ceil(Game.Wind.MAX_SHIFT) + 1;
+                firstX = Math.max(0, Math.floor((-matrix.e / matrix.a - left - margin) / size));
+                lastX = Math.min(cols, Math.ceil(((ctx.canvas.width - matrix.e) / matrix.a - left + margin) / size));
+                firstY = Math.max(0, Math.floor((-matrix.f / matrix.d - top - 1) / size));
+                lastY = Math.min(rows, Math.ceil(((ctx.canvas.height - matrix.f) / matrix.d - top + 1) / size));
+            }
             // Draw the water surface between submerged features and shoreline plants.
             const featureSeconds = animationSeconds();
             const surface = grid.place?.shore || grid.place?.kind === 'overworld';
-            for (let y = 0; y < rows; y++) {
-                for (let x = 0; x < cols; x++) {
+            for (let y = firstY; y < lastY; y++) {
+                for (let x = firstX; x < lastX; x++) {
                     const tile = grid[y][x];
                     const frozen = surface && Tile.isIce(tile);
                     const movingWater = surface && Tile.isWater(tile) && !frozen;
@@ -942,19 +954,6 @@ Game.Renderer = (function() {
             }
             if (timed) t = P.lap('render.leaves', t);
             const seconds = animationSeconds();
-            const matrix = ctx.getTransform();
-            // The handheld canvas clips much of the grid. Skip hidden tree
-            // art before looking up its seasonal sprite or evaluating the wind.
-            // A crown can lean beyond its tile, so include that overhang.
-            const size = Game.config.TILE_SIZE;
-            let firstX = 0, lastX = cols, firstY = 0, lastY = rows;
-            if (matrix.a > 0 && matrix.d > 0 && !matrix.b && !matrix.c) {
-                const margin = Math.ceil(Game.Wind.MAX_SHIFT) + 1;
-                firstX = Math.floor((-matrix.e / matrix.a - left - margin) / size);
-                lastX = Math.ceil(((ctx.canvas.width - matrix.e) / matrix.a - left + margin) / size);
-                firstY = Math.floor((-matrix.f / matrix.d - top - 1) / size);
-                lastY = Math.ceil(((ctx.canvas.height - matrix.f) / matrix.d - top + 1) / size);
-            }
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];

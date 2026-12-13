@@ -89,6 +89,10 @@ module.exports = async function cameraSweep(markPhases) {
         Game.Weather.shown.lastSeconds = null;
         if (markPhases) performance.mark('route:camera-' + x + '-' + y + '/walk');
         await walk(pathTo((left, top) => Math.abs(left - x) + Math.abs(top - y)));
+        // The last glide starts when the renderer observes the move. A long
+        // frame can leave the camera in transit after the input timer expires.
+        const settleBy = performance.now() + Game.Walk.stepMs(id) + 100;
+        while (handheld && (previousView.x !== x || previousView.y !== y) && performance.now() < settleBy) await frame();
         if (handheld && (previousView.x !== x || previousView.y !== y)) throw new Error('Camera missed a corner');
         corners.push([x, y]);
     }
