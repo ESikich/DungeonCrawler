@@ -550,16 +550,23 @@ Game.Shadows = (function() {
     function prepareAhead(used) {
         const now = Game.Clock.minutes();
         const day = Game.Clock.MINUTES_PER_DAY;
-        const ahead = new Set([1, Math.max(1, Math.round(Game.Clock.minutesPerTurn()))]);
+        const nextStep = Math.max(1, Game.Clock.wholeMinutesAfter(Game.Clock.turnMinutes()));
+        const ahead = new Set([nextStep, 1]);
+        // Camera movement can rebuild the rest layer several times in the same
+        // minute. Keep the pending work when the lighting and shapes still match.
+        // Tree rasterization is the expensive job. Put tree:* ahead of rock.
+        const shapes = Array.from(used).sort().reverse();
+        const key = [Game.Clock.day(), now, nextStep, Game.config.TILE_SIZE, ...shapes].join('|');
+        if (preparing?.key === key) return;
         const jobs = [];
         for (const minutes of ahead) {
             const light = directLight((now + minutes) % day);
             if (!light.up || light.strength <= 0.01) continue;
-            for (const shape of used) {
+            for (const shape of shapes) {
                 jobs.push(shape.startsWith('tree:') ? () => treeShadow(shape.slice(5), light) : () => shadowSprite(shape, light));
             }
         }
-        const token = preparing = {};
+        const token = preparing = {key};
         const step = () => {
             if (preparing !== token || !jobs.length) return;
             jobs.shift()();

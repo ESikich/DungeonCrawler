@@ -12,11 +12,10 @@ function source(mode = 'baseline') {
         if (renderer.split(needle).length !== 2) throw Error('Missing cloud benchmark hook: ' + needle);
         renderer = renderer.replace(needle, replacement);
     }
-    replace('        cloudKey = key;', `        const started = performance.now();
+    replace('        const sampleField = cloudFieldGrid(originX - driftX, originY - driftY, CLOUD_CELL / (2 * T), cols * 2, rows * 2);', `        const started = performance.now();
         const probe = globalThis.cloudBenchmark;
-        const samples = probe.mode === 'baseline' ? null : probe.sample(originX-driftX, originY-driftY, CLOUD_CELL/T, cols, rows);
-        cloudKey = key;`);
-    replace('const n = Game.Clouds.field(originX', 'const n = samples ? samples[y*cols+x] : Game.Clouds.field(originX');
+        const samples = probe.mode === 'baseline' ? null : probe.sample(originX-driftX, originY-driftY, CLOUD_CELL/T, cols, rows);`);
+    replace('const n = sampleField(x, y);', 'const n = samples ? samples[y*cols+x] : Game.Clouds.field(originX + x*CLOUD_CELL/T - driftX, originY + y*CLOUD_CELL/T - driftY, 0);');
     replace('        return cloudVisible;', `        const group = probe.stats[Game.Slide.active() ? 'slide' : 'walk'];
         group.builds++;
         group.ms += performance.now() - started;

@@ -95,13 +95,21 @@
             return m.lightGrass;
         },
 
+        turnMinutes(activity = 'walk') {
+            return this.minutesPerTurn(activity) * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity);
+        },
+
+        wholeMinutesAfter(minutes) {
+            return Math.floor(this._stepCarry + minutes + 1e-9);
+        },
+
         _stepCarry: 0,   // fractions of a minute from short forest steps
 
         advance(minutes = this.minutesPerTurn()) {
             // The clock shows whole minutes; fractions add up until they make one.
-            this._stepCarry += minutes;
-            minutes = Math.floor(this._stepCarry + 1e-9);
-            this._stepCarry = Math.max(0, this._stepCarry - minutes);
+            const whole = this.wholeMinutesAfter(minutes);
+            this._stepCarry = Math.max(0, this._stepCarry + minutes - whole);
+            minutes = whole;
             if (minutes <= 0) return;
             const next = this.minutes() + minutes;
             if (next >= this.MINUTES_PER_DAY) Game.state.day = this.day() + Math.floor(next / this.MINUTES_PER_DAY);

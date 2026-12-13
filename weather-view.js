@@ -74,6 +74,53 @@ Game.WeatherView = (function() {
         return (1-shade*cloud)*(1-cellShade*cell);
     }
 
+    // Sample noise on a fixed world grid, twice as dense as the mask. A camera
+    // pan or wind shift only exposes strips along the edges of the previous grid.
+    let fieldKey, fieldLeft, fieldTop, fieldValues, spareValues;
+    function cloudFieldGrid(x, y, stride, width, height) {
+        const clouds = Game.Clouds;
+        const key = [Game.world.overworldSeed, width, height, stride, clouds.SCALE,
+            clouds.STRETCH, clouds.WARP, clouds.OCTAVES].join('|');
+        const left = Math.floor(x / stride), top = Math.floor(y / stride);
+        const dx = left - fieldLeft, dy = top - fieldTop;
+        function fill(x0, y0, x1, y1) {
+            for (let row = y0; row < y1; row++) {
+                for (let col = x0; col < x1; col++) {
+                    fieldValues[row * width + col] = clouds.field((left + col) * stride, (top + row) * stride, 0);
+                }
+            }
+        }
+        if (key !== fieldKey || Math.abs(dx) >= width || Math.abs(dy) >= height) {
+            if (fieldValues?.length !== width * height) {
+                fieldValues = new Float64Array(width * height);
+                spareValues = new Float64Array(width * height);
+            }
+            fill(0, 0, width, height);
+        } else if (dx || dy) {
+            const x0 = Math.max(0, -dx), x1 = Math.min(width, width - dx);
+            const y0 = Math.max(0, -dy), y1 = Math.min(height, height - dy);
+            [fieldValues, spareValues] = [spareValues, fieldValues];
+            for (let row = y0; row < y1; row++) {
+                const start = (row + dy) * width + x0 + dx;
+                fieldValues.set(spareValues.subarray(start, start + x1 - x0), row * width + x0);
+            }
+            fill(0, 0, width, y0);
+            fill(0, y1, width, height);
+            fill(0, y0, x0, y1);
+            fill(x1, y0, width, y1);
+        }
+        fieldKey = key;
+        fieldLeft = left;
+        fieldTop = top;
+        const fx = x / stride - left, fy = y / stride - top;
+        return (col, row) => {
+            const i = 2 * (row * width + col);
+            const upper = fieldValues[i] + fx * (fieldValues[i + 1] - fieldValues[i]);
+            const lower = fieldValues[i + width] + fx * (fieldValues[i + width + 1] - fieldValues[i + width]);
+            return upper + fy * (lower - upper);
+        };
+    }
+
     /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
     function updateCloudField() {
         if (!Game.Areas.outdoors()) return false;
@@ -116,13 +163,14 @@ Game.WeatherView = (function() {
             cellDarken.toFixed(3) + '|' + cover.toFixed(3) + '|' + Game.world.overworldSeed;
         if (key === cloudKey) return cloudVisible;
 
+        const sampleField = cloudFieldGrid(originX - driftX, originY - driftY, CLOUD_CELL / (2 * T), cols * 2, rows * 2);
         cloudKey = key;
         const data = cloudImage.data;
         const mask = cloudMaskImage.data;
         let any = false;
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
-                const n = Game.Clouds.field(originX + x * CLOUD_CELL / T - driftX, originY + y * CLOUD_CELL / T - driftY, 0);
+                const n = sampleField(x, y);
                 const d = Game.Clouds.shape(n, cover);
                 const cell = rainCellsOn ? Game.Clouds.shape(n, cellCover) : 0;
                 rainCells[y * cols + x] = cell;

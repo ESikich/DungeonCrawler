@@ -137,7 +137,7 @@ Game.Turn = (function() {
         Game.Effects.tick(playerEid);
         Game.state.turnCount++;
         // A tired player is slower: their steps take longer. So is one in waders.
-        Game.Clock.advance(Game.Clock.minutesPerTurn(activity) * Game.Tiredness.stepFactor(activity) * Game.Waders.stepFactor(activity));
+        Game.Clock.advance(Game.Clock.turnMinutes(activity));
         Game.BodyHeat.afterTime(activity);
         Game.Tiredness.afterTime(activity, playerEid);
         Game.Hunger.afterTime(activity);
