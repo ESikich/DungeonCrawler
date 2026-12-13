@@ -115,7 +115,7 @@ const TARGETS = {
         'snags per cast with a spinner': [0.03, 0.10],
         'snags: retrieved mostly over rocks vs landing on rocks alone': [1.2, 3]
     },
-    // Fishing trips with the real cast rules (a cast waits up to 30 minutes;
+    // Fishing trips with the real cast rules (a plain pole waits up to 15 minutes;
     // fish caught from a shore make it slower for a while). Fish landed per
     // trip, on average, and the share of trips that land nothing.
     trips: {
@@ -364,7 +364,12 @@ function fishTrips(opts) {
             const perHour = total(list);
             casts++;
             const wait = perHour > 0 ? -Math.log(Math.max(1e-9, rng())) / perHour * 60 : Infinity;
-            if (wait > F.maxWaitFor(null)) { t += F.maxWaitFor(null); press(0.1); continue; }
+            const maxWait = F.maxWaitFor(null);
+            if (wait > maxWait) {
+                t += maxWait;
+                press(0.1 * maxWait / F.MAX_WAIT);
+                continue;
+            }
             t += Math.max(1, Math.round(wait));
             let pick = rng() * perHour, chosen = list[list.length - 1];
             for (const s of list) { pick -= s.rate; if (pick <= 0) { chosen = s; break; } }

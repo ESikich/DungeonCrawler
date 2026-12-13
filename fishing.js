@@ -57,7 +57,7 @@ Game.Fishing = (function() {
     const PRESSURE_HALF_LIFE = 240;   // minutes for a fished-out spot to recover halfway
 
     function maxWaitFor(rig) {
-        return rig?.method === 'bobber' ? 15 : MAX_WAIT;
+        return !rig || rig.method === 'bobber' ? 15 : MAX_WAIT;
     }
 
     // Habitat keys: the layers of Game.WaterFeatures, and 'open' for bare water.

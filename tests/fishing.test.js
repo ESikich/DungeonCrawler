@@ -647,7 +647,7 @@ function testFishing() {
     assert(r.decideTwice === null, 'a fish already decided should not be decided again');
     assert(r.repeatCard && /^You caught a /.test(r.repeatCard.title) && r.repeatCard.lines.some(l => /Caught so far: 2/.test(l)),
         'every landed fish should show a card, not just the first of its kind (got ' + JSON.stringify(r.repeatCard) + ')');
-    assert(!r.miss.bite && r.miss.waited === 30, 'a cast with no bite should take the full 30 minutes');
+    assert(!r.miss.bite && r.miss.waited === 15, 'a plain pole cast with no bite should stop after 15 minutes');
     assert(r.pressured, 'fishing one spot hard should slow the bite');
     assert(r.pressureNear && r.pressureFar === 0, 'pressure should stay around the spot fished, not the whole shore');
     assert(r.landRefused, 'casting onto land should be refused');
@@ -663,7 +663,7 @@ function testFishing() {
         'striking outside the zone should lose the fish: ' + JSON.stringify(rt.afterMiss));
     assert(rt.slow === 'done' && rt.slowMode === 'cast', 'not striking in time should lose the fish');
     assert(rt.reeledIn, 'Esc while waiting should reel in');
-    assert(rt.none === 'done' && rt.noneWait === 30 && rt.noneMode === 'cast', 'with no bite, the full wait should run: ' + JSON.stringify(rt));
+    assert(rt.none === 'done' && rt.noneWait === 15 && rt.noneMode === 'cast', 'the plain pole should return to aiming after 15 minutes without a bite: ' + JSON.stringify(rt));
     assert(rt.bigHarder, 'a big fish should be harder to hook');
     assert(rt.hook.width >= 0.08 && rt.hook.width <= 0.4 && rt.hook.speed > 0, 'the hook set should have a sensible zone and speed');
     assert(r.ate.healed === r.ate.expected && r.ate.healed > 0 && r.ate.value > 0 && Math.abs(r.ate.eaten - r.ate.serving) < 1e-9
