@@ -57,7 +57,7 @@ On the items page, the arrow keys move the cursor over the gear and the pack. `E
 
 Find a dungeon entrance and defeat the dragon on its deepest floor. The first four dragons drop the fishing pole, tinderbox, stringer and tackle box in that order. Pick up each reward where its dragon fell.
 
-Old Nils sells the sleeping bag for 15 gold and buys cleaned fillets. Defeating every enemy in your first dungeon and collecting their gold always pays for the bag. Taking a direct route to the dragon can leave you a few coins short. With the pole, open the fishing page to dig worms on grass or gather minnows by shallow freshwater. Use the bait from your pack to put it on the line. Use the sleeping bag from the inventory to camp, shelter or nap.
+Nils sells the sleeping bag for 15 gold and buys cleaned fillets. Defeating every enemy in your first dungeon and collecting their gold always pays for the bag. Taking a direct route to the dragon can leave you a few coins short. With the pole, open the fishing page to dig worms on grass or gather minnows by shallow freshwater. Use the bait from your pack to put it on the line. Use the sleeping bag from the inventory to camp, shelter or nap.
 
 - **Camp at night:** standing next to water and a tree or rock (any of the 8 surrounding tiles), sleep until dawn. Health rises steadily while you sleep: 8 hours heals half the health you were missing at bedtime (rounded up). Shorter sleeps heal less and longer ones more, so long winter nights heal more.
 - **Shelter from a storm:** in the day, in rain, snow or thunder, standing next to a tree is enough; rest until the weather clears, or until nightfall at the latest.
@@ -130,7 +130,7 @@ Eating takes it off. You can't eat below 5.
 
 - **Fish fillets:** 120 per lb, a serving (4 oz, 30) at a time. Raw or cooked; a bluegill makes about 12, a bass about 55. A raw serving has a 15% chance to turn your stomach instead: −3 HP and no good done. Raw fish also heals only 60% as much as cooked.
 - **Trail Ration** (found in dungeons): 35, and +5 HP.
-- **Sandwich** (from Old Nils): 30, and +8 HP.
+- **Sandwich** (from Nils): 30, and +8 HP.
 
 ## Campfires
 
@@ -143,7 +143,7 @@ Fires are built with a **tinderbox** (`campfire.js`). The second dragon drops it
 
 Building, adding wood and cooking each play out with a progress bar, 2 game minutes per real second, as the clock runs. Press Esc to stop partway; nothing comes of the time spent (stopped fish stay raw).
 
-## Old Nils
+## Nils
 
 An old angler (`angler.js`) stands on the beach a few steps from where you come down to the water. He fishes one area at a time: an overworld screen, at any shore on it, out in the open or in any forest inside it. He's in the first area you fish and waits there until you talk to him. The first talk is his introduction: a few pages on casting and setting the hook, where and when fish bite, the tackle box and bait, and keeping, cleaning and selling your catch. He stays in that area the rest of the day. After that he's out fishing one day in three, rolled the first time you go down to the water that day, and then he's in the first area you fish, all day, and nowhere else. Walk into him to talk:
 

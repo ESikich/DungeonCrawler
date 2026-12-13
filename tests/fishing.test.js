@@ -1219,7 +1219,7 @@ function testLakeIce() {
 // Tip-ups: set one on the ice with a minnow; the flag goes up on a bite, and
 // walking into it fights the fish; too late and the bait's gone. Either way
 // it's left empty: walking into it with no flag opens its menu, to bait it
-// again or pull it up. Left out at the thaw, it's lost. Old Nils sells them,
+// again or pull it up. Left out at the thaw, it's lost. Nils sells them,
 // two at most.
 function testTipUps() {
     const result = run(`
@@ -1243,7 +1243,7 @@ function testTipUps() {
             const T = Game.Tackle, TU = Game.TipUps;
             T.state().bait.minnow = 3;
 
-            // Old Nils sells them, up to two.
+            // Nils sells them, up to two.
             out.sells = Game.Angler.stock().some(s => s.id === 'tipUp');
             Game.Angler.buy('tipUp'); Game.Angler.buy('tipUp');
             out.soldOut = !Game.Angler.stock().some(s => s.id === 'tipUp');
@@ -1329,7 +1329,7 @@ function testTipUps() {
         })();
     `);
     const r = result;
-    assert(r.sells && r.soldOut && r.packed === 2, 'Old Nils should sell tip-ups, two at most: ' + JSON.stringify(r));
+    assert(r.sells && r.soldOut && r.packed === 2, 'Nils should sell tip-ups, two at most: ' + JSON.stringify(r));
     assert(r.onIce && r.set && r.count === 1 && r.out === 1 && r.minnows === 2 && r.packedAfter === 1,
         'a tip-up should set on the ice with a minnow: ' + JSON.stringify(r));
     assert(r.flagSaid && r.screen === 'fishing' && r.phase === 'bite' && r.hooked === 'hooked' && r.landed && r.leftEmpty,

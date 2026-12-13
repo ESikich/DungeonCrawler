@@ -227,7 +227,7 @@ function testBodyHeat() {
 }
 
 
-// Waders (Game.Waders), from Old Nils: worn, wading keeps you dry, but
+// Waders (Game.Waders), from Nils: worn, wading keeps you dry, but
 // walking tires you faster and each step takes longer and looks slower.
 function testWaders() {
     const result = run(`
@@ -337,7 +337,7 @@ function testWaders() {
 
     assert(result.starterSet && result.swapped, `starter clothes should fill the gear slots and swap with packed waders: ${show}`);
     assert(result.tooPoor === false && result.bought.ok && result.goldLeft === 10 && result.inPack && result.soldOut,
-        `Old Nils should sell one pair of waders for 30 gold: ${show}`);
+        `Nils should sell one pair of waders for 30 gold: ${show}`);
     assert(near(result.offTiring, 1) && near(result.offStep, 1) && result.offGlide === result.stepMs,
         `waders in the pack should do nothing: ${show}`);
     assert(result.used && result.kept && result.worn, `using them should put them on, and keep them: ${show}`);

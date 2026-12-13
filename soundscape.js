@@ -104,7 +104,7 @@
  *  delay is 0 unless given.) It plays through,
  *  then after MUSIC_GAP seconds of quiet, again.
  *
- *  Old Nils's theme: from the moment you talk to him, at once, for as long
+ *  Nils's theme: from the moment you talk to him, at once, for as long
  *  as you stay within NILS_NEAR tiles of him (round again after the gap);
  *  walk away and it fades, and the rain's music comes back if it's raining
  *  (after its delay). While it plays it takes the place of the rain's.

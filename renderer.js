@@ -1154,7 +1154,7 @@ Game.Renderer = (function() {
             const room = eid === Game.world.playerEid && cottageSurfaces.get(Game.world.grid);
 
             // A plate under anyone drawn as a glyph who has one (the hero and
-            // Old Nils, until their sprites load), so they stand out from the ground.
+            // Nils, until their sprites load), so they stand out from the ground.
             const plate = !entityImageReady(desc) && desc.plate;
             if (plate) {
                 ctx.fillStyle = plate;

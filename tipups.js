@@ -1,5 +1,5 @@
 /** =========================
- *  Tip-ups: set lines through the ice, sold by Old Nils (see Game.Angler).
+ *  Tip-ups: set lines through the ice, sold by Nils (see Game.Angler).
  *
  *  Out on the ice at a shore (Game.Areas.enterShore), use one from the pack
  *  to set it in a hole beside you, baited with a minnow from the tackle box.
@@ -176,7 +176,7 @@ Game.TipUps = (function() {
             return false;
         }
         if (!(minnowsLeft() > 0)) {
-            addMessage('You need a minnow to bait it. Old Nils sells them by the half dozen.');
+            addMessage('You need a minnow to bait it. Nils sells them by the half dozen.');
             return false;
         }
         const spot = spotBeside(pos.x, pos.y);
@@ -232,7 +232,7 @@ Game.TipUps = (function() {
         const p = Game.ECS.getComponent(eid, 'position');
         if (!tip || !p || tip.baited) return false;
         if (!(minnowsLeft() > 0)) {
-            addMessage('You\'re out of minnows. Old Nils sells them by the half dozen.');
+            addMessage('You\'re out of minnows. Nils sells them by the half dozen.');
             return false;
         }
         bait(tip, p.x, p.y);

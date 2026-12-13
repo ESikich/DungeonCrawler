@@ -1,5 +1,5 @@
 /** =========================
- *  Waders: rubber chest waders, sold by Old Nils (see Game.Angler). Use
+ *  Waders: rubber chest waders, sold by Nils (see Game.Angler). Use
  *  them from the pack to pull them on, and again to take them off. Worn,
  *  wading into water doesn't get you wet (see Game.BodyHeat), but they're
  *  heavy and clumsy: walking and fighting tire you faster

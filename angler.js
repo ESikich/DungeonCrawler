@@ -1,5 +1,5 @@
 /** =========================
- *  The angler: Old Nils, who fishes from the shore wherever you do. Walk
+ *  The angler: Nils, who fishes from the shore wherever you do. Walk
  *  into him to talk. He gives fishing tips, sells bait, lures, a spare
  *  tackle box, waders and coffee, and buys the fillets you've cleaned.
  *
@@ -30,7 +30,7 @@ Game.Angler = (function() {
     const {Tile} = Game;
     const {add: addMessage} = Game.MessageSystem;
 
-    const NAME = 'Old Nils';
+    const NAME = 'Nils';
     // His sprite on the shore and his portrait in the talk (assets/sprites/npcs,
     // portraits); the glyph on its plate until they load.
     const LOOK = {glyph: '@', color: 'rgb(255,214,150)', plate: 'rgb(96,52,22)', sprite: 'angler', portrait: 'anglerPortrait'};
@@ -586,13 +586,13 @@ Game.Angler = (function() {
 // His coffee: drink it to feel less tired.
 Game.Items.register('thermos', {
     kind: 'food', spawns: false, name: 'Thermos of Coffee', sprite: 'thermosOfCoffee', glyph: '!', color: 'brown', rarity: 'common', stack: 5,
-    desc: 'Hot black coffee from Old Nils. Takes the edge off being tired.', effect: 'coffee'
+    desc: 'Hot black coffee from Nils. Takes the edge off being tired.', effect: 'coffee'
 });
 
 // His sandwich: eat it to fill up (see the 'food' effect in Game.Hunger).
 Game.Items.register('sandwich', {
     kind: 'food', spawns: false, name: 'Sandwich', sprite: 'sandwich', glyph: '%', color: 'yellow', rarity: 'common',
-    desc: 'Ham and cheese on rye, from Old Nils\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
+    desc: 'Ham and cheese on rye, from Nils\'s cooler. Fills you up.', effect: 'food', fill: 30, heal: 8
 });
 
 Game.Items.registerEffect('coffee', () => {

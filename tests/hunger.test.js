@@ -1,6 +1,6 @@
 // Hunger (Game.Hunger), campfires (Game.Campfire) and cooking: how hunger
 // builds and what it does, eating, building and feeding a fire, cooking
-// fillets on it, and Old Nils's food.
+// fillets on it, and Nils's food.
 const {run, assert} = require('./harness');
 
 function testHunger() {
@@ -262,7 +262,7 @@ function testHunger() {
             Game.Campfire.update();
             out.burnedOut = Game.Campfire.fires().length === 0 && /burns out/.test(last());
 
-            // --- Old Nils: a sandwich, with the tinderbox reserved for the dragon ---
+            // --- Nils: a sandwich, with the tinderbox reserved for the dragon ---
             Game.Controller.initGame();
             findPlayer();
             Game.state.playerGold = 100;

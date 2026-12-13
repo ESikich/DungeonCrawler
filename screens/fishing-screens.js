@@ -1,7 +1,7 @@
 /** =========================
  *  Fishing screens: aiming a cast, the cast playing out, the catch, the
  *  stringer and cleaning, the tackle box and gathering bait, the catch
- *  log, and Old Nils at the shore (Game.Angler). See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
+ *  log, and Nils at the shore (Game.Angler). See Game.Screens; the fishing itself is Game.Fishing and Game.Tackle.
  *  Each screen holds what it's showing (the tile aimed at, the cast out, the
  *  fish landed, the cleaning or gathering under way), passes it to the
  *  fishing functions, and opens the next screen from what they return.
@@ -499,7 +499,7 @@
         }
     });
 
-    // --- Old Nils, the angler at the shore (Game.Angler): his tips, his shop, and selling him fish ---
+    // --- Nils, the angler at the shore (Game.Angler): his tips, his shop, and selling him fish ---
 
     // Walking into him (see Game.Turn).
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
@@ -1489,7 +1489,7 @@
         ctx.lineWidth = 2;
         ctx.strokeRect(x, y, P, P);
     }
-    // Talking to Old Nils: his portrait and yours facing each other, who he
+    // Talking to Nils: his portrait and yours facing each other, who he
     // is and what he's saying between them, your gold under yours, then the
     // menu, his stock or your fish (buying and selling, your gold goes over
     // the prices instead, where the eye is).

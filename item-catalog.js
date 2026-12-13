@@ -412,7 +412,7 @@
             effect: 'fire',
             reusable: true
         },
-        // Sold by Old Nils (see Game.Angler): set out on the ice, baited
+        // Sold by Nils (see Game.Angler): set out on the ice, baited
         // with a minnow, to fish by themselves (see Game.TipUps).
         'tipUp': {
             kind: 'gear',
