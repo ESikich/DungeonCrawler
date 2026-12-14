@@ -855,7 +855,8 @@
             ctx.font = Game.font(20);
             ctx.textAlign = 'left';
             ctx.fillStyle = down ? '#8890b0' : '#fff';
-            const portrait = f.portrait && Game.Draw.sprite(f.portrait, f.tint);
+            const portraitKey = f.portrait || (f.sprite && f.sprite + 'Portrait');
+            const portrait = portraitKey && Game.Draw.sprite(portraitKey, f.tint);
             const inset = portrait ? 52 : 0;
             if (portrait) {
                 ctx.imageSmoothingEnabled = false;

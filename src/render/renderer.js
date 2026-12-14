@@ -150,11 +150,14 @@ Game.Renderer = (function() {
         const section = place?.section || place;
         const x = col + (section?.x || 0) * Game.config.SCREEN_WIDTH + (place?.rootX || 0);
         const y = row + (section?.y || 0) * Game.config.SCREEN_HEIGHT + (place?.rootY || 0);
+        return meadowClumpAt(x, y, grid[row][col].kind);
+    }
+
+    function meadowClumpAt(x, y, kind) {
         const seed = (Game.world.overworldSeed || 1) * 0.00001;
         const scatter = Game.Wind.hash(x,y,7);
         const density = Math.sin(x*0.59 + y*0.27 + seed) + Math.sin(y*0.83 - x*0.19 - seed)
             + 0.55*Math.sin(x*0.27 - y*0.38 + seed);
-        const kind = grid[row][col].kind;
         const threshold = (kind === 'darkGrass' ? 0.65 : kind === 'lightGrass' ? 1.65 : 1.35) + 0.4*scatter;
         // Marginal patches can grow along a tree line. Check their neighbours
         // when drawing so clearing a tree also opens up that patch.
@@ -267,6 +270,7 @@ Game.Renderer = (function() {
             const doorstep = Game.Places.live().outside;
             room.yardOffset = {x:doorstep.x+0.5-door/size, y:doorstep.y-bottom/size};
             room.yardTrees = [];
+            room.yardPlants = [];
             let seed = (Game.world.overworldSeed >>> 0) || 1;
             const random = () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296);
             g.fillStyle = '#4b553b';
@@ -304,6 +308,21 @@ Game.Renderer = (function() {
                     }
                 }
             }
+            const section = Game.world.overworldSection;
+            for (let py = 0; py < height; py += size) {
+                for (let px = 0; px < width; px += size) {
+                    if (px + size > origin.x && px < right && py + size > origin.y && py < bottom) continue;
+                    if (py + size >= bottom && Math.abs(px + size/2 - pathCenter(py + size)) < size/2 + 16) continue;
+                    const x = Math.floor(section.x * Game.config.SCREEN_WIDTH + room.yardOffset.x + px/size);
+                    const y = Math.floor(section.y * Game.config.SCREEN_HEIGHT + room.yardOffset.y + py/size);
+                    const clump = meadowClumpAt(x, y, 'grass');
+                    if (!clump) continue;
+                    if (clump.needsTree && !room.yardTrees.some(t =>
+                        Math.abs(t.px + t.span/2 - px - size/2) < size * 1.5 &&
+                        Math.abs(t.py + t.span - py - size) < size * 1.5)) continue;
+                    room.yardPlants.push({px, py, x, y, clump});
+                }
+            }
             room.foliageDay = null;
             room.yard = yard;
             room.yardTree = tree;
@@ -311,6 +330,10 @@ Game.Renderer = (function() {
         ctx.drawImage(room.yard,offsetX,offsetY);
         const seconds = animationSeconds();
         const day = Game.Foliage.today();
+        const plants = meadowPlantArt(Game.Foliage.grassFade(day));
+        for (const plant of room.yardPlants) {
+            drawMeadowPlant(plants, plant.clump, offsetX + plant.px, offsetY + plant.py, plant.x, plant.y, seconds);
+        }
         if (Game.TreeArt.isReady() && room.foliageDay !== day) {
             for (const canopy of room.yardTrees) {
                 const state = Game.Foliage.state(day,canopy.genes);
@@ -550,6 +573,58 @@ Game.Renderer = (function() {
     /** How much of the full shift a slice centred at share `y` of the height gets: 1 at the top, 0 at the base. */
     function swayBend(y) {
         return Math.pow(clamp((SWAY_BASE - y) / SWAY_BASE, 0, 1), SWAY_CURVE);
+    }
+
+    function meadowPlantArt(fade) {
+        const light = Game.Clock.shadowLight(Game.Clock.minutes());
+        const sunlight = light.source === 'sun' ? light.strength * (1 - Game.Weather.sky().cover) : 0;
+        return {fade, light, sunlight, grass: imageReady('tallGrass'), fern: imageReady('woodlandFern'),
+            dormant: imageReady('dormantGrass')};
+    }
+
+    function drawMeadowPlant(art, clump, px, py, x, y, seconds) {
+        const fern = clump.needsTree && clump.scatter < 0.7;
+        const grass = clump.scatter < art.fade ? art.dormant : art.grass;
+        const image = fern ? art.fern : grass;
+        if (!image) return;
+        if (!Game.Perf.skip.shadows) {
+            drawPlantShadow(image, px, py, Game.config.TILE_SIZE, fern, art.light, art.sunlight);
+        }
+        const ripple = Math.sin(seconds*1.9 - x*0.55 - y*0.32);
+        const lean = Game.Wind.lean(x,y,seconds) + 0.48*ripple;
+        renderSwayingImage(image, px, py, fern ? lean * 0.55 : lean);
+    }
+
+    const plantSilhouettes = new WeakMap();
+    function drawPlantShadow(image, x, y, size, fern, light, sunlight) {
+        let silhouette = plantSilhouettes.get(image);
+        if (!silhouette) {
+            silhouette = document.createElement('canvas');
+            silhouette.width = image.naturalWidth;
+            silhouette.height = image.naturalHeight;
+            const brush = silhouette.getContext('2d');
+            brush.drawImage(image, 0, 0);
+            brush.globalCompositeOperation = 'source-in';
+            brush.fillStyle = '#060e18';
+            brush.fillRect(0, 0, silhouette.width, silhouette.height);
+            plantSilhouettes.set(image, silhouette);
+        }
+        const rootY = y + size * 0.94;
+        ctx.save();
+        ctx.fillStyle = 'rgba(6,14,24,0.30)';
+        ctx.beginPath();
+        ctx.ellipse(x + size * 0.5, rootY, size * (fern ? 0.40 : 0.33),
+            size * 0.11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (sunlight > 0.01) {
+            // Flatten the sprite onto the ground with its bottom edge fixed at the roots.
+            const reach = Math.min(1.6, light.length) * (fern ? 0.34 : 0.24);
+            ctx.translate(x, rootY);
+            ctx.transform(1, 0, -light.dirX * reach, -light.dirY * reach, 0, 0);
+            ctx.globalAlpha *= 0.42 * sunlight;
+            ctx.drawImage(silhouette, 0, -size, size, size);
+        }
+        ctx.restore();
     }
 
     function renderSwayingImage(image, x, y, lean, size = Game.config.TILE_SIZE) {
@@ -925,20 +1000,13 @@ Game.Renderer = (function() {
             loadTileImage('overworldCave', 'assets/sprites/terrain/overworld-cave.png');
             loadTileImage('downStairs', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('dungeonExit', 'assets/sprites/terrain/dungeonExit.png');
-            loadTileImage('slime', 'assets/sprites/monsters/slime.png');
-            loadTileImage('orcWarrior', 'assets/sprites/monsters/orcWarrior.png');
-            loadTileImage('goblin', 'assets/sprites/monsters/goblin.png');
-            loadTileImage('giantRat', 'assets/sprites/monsters/giantRat.png');
-            loadTileImage('berserker', 'assets/sprites/monsters/berserker.png');
-            loadTileImage('skeletonWarrior', 'assets/sprites/monsters/skeletonWarrior.png');
-            loadTileImage('giantSpider', 'assets/sprites/monsters/giantSpider.png');
-            loadTileImage('caveTroll', 'assets/sprites/monsters/caveTroll.png');
-            for (const species of ['bear', 'wolf', 'coyote', 'bobcat']) {
+            for (const species of [
+                'slime', 'orcWarrior', 'goblin', 'giantRat', 'berserker', 'skeletonWarrior',
+                'giantSpider', 'caveTroll', 'bear', 'wolf', 'coyote', 'bobcat', 'dragon'
+            ]) {
                 loadTileImage(species, 'assets/sprites/monsters/' + species + '.png');
                 loadTileImage(species + 'Portrait', 'assets/sprites/portraits/' + species + '.png');
             }
-            loadTileImage('dragon', 'assets/sprites/monsters/dragon.png');
-            loadTileImage('dragonPortrait', 'assets/sprites/portraits/dragon.png');
             loadTileImage('bedroll', 'assets/sprites/items/bedroll.png');
             loadTileImage('fishing_pole', 'assets/sprites/items/fishing_pole.png');
             loadTileImage('campfire', 'assets/sprites/items/campfire.png');   // a strip of 8 frames (renderCampfires)
@@ -1326,9 +1394,7 @@ Game.Renderer = (function() {
                 return;
             }
             const grass = drawOutdoorGround(grid, cols, rows, left, top);
-            const summerGrass = imageReady('tallGrass');
-            const woodlandFern = imageReady('woodlandFern');
-            const dormantGrass = imageReady('dormantGrass');
+            const plants = meadowPlantArt(seasonTint.fade);
             const matrix = ctx.getTransform();
             // Water features fit inside one tile. Include the tree canopy's
             // overhang so both passes can use the same visible grid bounds.
@@ -1349,15 +1415,7 @@ Game.Renderer = (function() {
                     const tile = grid[y][x];
                     const clump = grass[y * cols + x];
                     if (clump && (!clump.needsTree || besideTree(grid,x,y))) {
-                        // Mix low ferns into the fringe of grass that follows a tree line.
-                        const fern = clump.needsTree && clump.scatter < 0.7;
-                        const grassImage = clump.scatter < seasonTint.fade ? dormantGrass : summerGrass;
-                        const image = fern ? woodlandFern : grassImage;
-                        if (image) {
-                            const ripple = Math.sin(featureSeconds*1.9 - x*0.55 - y*0.32);
-                            const lean = Game.Wind.lean(x,y,featureSeconds) + 0.48*ripple;
-                            renderSwayingImage(image, left+x*size, top+y*size, fern ? lean * 0.55 : lean);
-                        }
+                        drawMeadowPlant(plants, clump, left + x*size, top + y*size, x, y, featureSeconds);
                     }
                     const frozen = surface && Tile.isIce(tile);
                     const movingWater = surface && Tile.isWater(tile) && !frozen;

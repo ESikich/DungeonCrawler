@@ -605,8 +605,10 @@ Game.Shadows = (function() {
         }
         // Fit the same roof to the larger cutaway floor plan before projecting it.
         if (footprint) {
+            const depthScale = footprint.rows / 1.66;
+            const yardReach = Math.min(light.length, SHADOW_MAX_TILES / (2.5 * depthScale));
             return projectShadow(faces.map(face => face.map(([x,y,z]) =>
-                [(x-0.19)*footprint.cols/2.62,(y-1.28)*footprint.rows/1.66,z])),light,T,reach);
+                [(x-0.19)*footprint.cols/2.62,(y-1.28)*depthScale,z*depthScale])),light,T,yardReach);
         }
         return projectShadow(faces,light,T,reach);
     }
