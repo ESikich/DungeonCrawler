@@ -571,24 +571,25 @@ Game.Shadows = (function() {
         idle(step);
     }
 
-    function restCurrent(grid, originX, originY, W, H, T, rows, cols) {
+    function restCurrent(grid, originX, originY, W, H, T, rows, cols, yard) {
         if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
             rest.W !== W || rest.H !== H || rest.T !== T ||
             rest.day !== Game.Clock.day() || rest.minutes !== Game.Clock.minutes() ||
-            rest.kinds.length !== rows * cols) return false;
+            rest.yardTrees !== yard?.yardTrees || rest.foliageDay !== yard?.foliageDay) return false;
+        if (yard) return true;
+        if (rest.kinds.length !== rows * cols) return false;
         // A caster cut down, placed or changed (the grid object stays the same).
         const kinds = rest.kinds;
         for (let y = 0, i = 0; y < rows; y++) {
             const row = grid[y];
-            for (let x = 0; x < cols; x++, i++) if (row[x].kind !== kinds[i]) return false;
+            for (let x = 0; x < cols; x++, i++) if ((row[x].caveCell ?? row[x].kind) !== kinds[i]) return false;
         }
         return true;
     }
 
     // Project the foundation, eaves, roof ridge and chimney as one building.
-    function cottageShadow(light,T) {
+    function cottageShadow(light,T,footprint) {
         const reach = Math.min(light.length,SHADOW_MAX_TILES/2.5);
-        const project = ([x,y,z]) => [(x+light.dirX*z*reach)*T,(y+light.dirY*z*reach)*T];
         const box = (x0,y0,x1,y1,z) => [[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]];
         const base = box(0.19,1.28,2.81,2.94,0);
         const eaves = box(0.06,1.16,2.94,2.97,1.12);
@@ -602,6 +603,39 @@ Game.Shadows = (function() {
             faces.push([base[i],base[j],eaves[j],eaves[i]]);
             faces.push([chimney[i],chimney[j],[...chimney[j].slice(0,2),1.5],[...chimney[i].slice(0,2),1.5]]);
         }
+        // Fit the same roof to the larger cutaway floor plan before projecting it.
+        if (footprint) {
+            return projectShadow(faces.map(face => face.map(([x,y,z]) =>
+                [(x-0.19)*footprint.cols/2.62,(y-1.28)*footprint.rows/1.66,z])),light,T,reach);
+        }
+        return projectShadow(faces,light,T,reach);
+    }
+
+    // Tile units from the upper-left of the cave sprite. A high, broad crown
+    // joins two lower stone shoulders that reach down either side of the path.
+    function caveShadow(light,T) {
+        const faces = [];
+        function outcrop(outline, cx, cy, height) {
+            const foot = outline.map(([x,y]) => [x,y,0]);
+            const ledge = outline.map(([x,y]) => [cx+(x-cx)*0.90,cy+(y-cy)*0.88,height*0.55]);
+            const crown = outline.map(([x,y]) => [cx+(x-cx)*0.62,cy+(y-cy)*0.60,height]);
+            faces.push(foot,crown);
+            for (let i=0;i<foot.length;i++) {
+                const j=(i+1)%foot.length;
+                faces.push([foot[i],foot[j],ledge[j],ledge[i]], [ledge[i],ledge[j],crown[j],crown[i]]);
+            }
+        }
+        outcrop([[0.14,1.13],[0.38,0.76],[1.12,0.60],[2.15,0.66],[2.74,0.86],
+            [2.87,1.32],[2.64,1.86],[0.44,1.92],[0.14,1.64]],1.48,1.25,1.48);
+        outcrop([[0.17,1.52],[0.79,1.41],[1.15,1.78],[1.10,2.70],
+            [0.87,2.93],[0.34,2.86],[0.13,2.55]],0.63,2.13,0.84);
+        outcrop([[1.87,1.72],[2.48,1.42],[2.85,1.58],[2.91,2.56],
+            [2.64,2.85],[2.11,2.92],[1.87,2.67]],2.39,2.12,0.91);
+        return projectShadow(faces,light,T,Math.min(light.length,SHADOW_MAX_TILES/1.48));
+    }
+
+    function projectShadow(faces,light,T,reach) {
+        const project = ([x,y,z]) => [(x+light.dirX*z*reach)*T,(y+light.dirY*z*reach)*T];
         const polygons = faces.map(face=>face.map(project));
         const points = polygons.flat();
         const xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
@@ -625,45 +659,71 @@ Game.Shadows = (function() {
     }
 
     /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
-    function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols) {
+    function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols, yard) {
         const sprites = {};
         const used = new Set();    // the shadow shapes this screen needs, prepared ahead for the next light
         const day = Game.TreeArt.today();
-        const kinds = new Array(rows * cols);
+        const kinds = yard ? [] : new Array(rows * cols);
         const casters = [];
         const add = (canvas, x, y, w, h, sways, tx, ty) =>
-            casters.push({canvas, x, y, w, h, tx: sways ? tx : -1, ty, sway: 0});
-        for (let y = 0, i = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++, i++) {
-                const kind = grid[y][x].kind;
-                kinds[i] = kind;
-                if (kind === 'cottageWall' && grid[y][x].cell === 0) {
-                    const s = cottageShadow(light,T);
-                    add(s.canvas,originX+x*T+s.left,originY+y*T+s.top,s.canvas.width,s.canvas.height,false);
-                    continue;
-                }
-                const caster = SHADOW_CASTERS[kind];
-                if (!caster) continue;
-                const tree = kind === 'tree';
-                const baseX = originX + x * T + Math.round(T / 2);
-                const baseY = originY + y * T + Math.round(T * caster.groundY);
-                if (tree) {
-                    // Cast from the sprite's own shape (summer, or its fall
-                    // stage); the trunk stays put, the canopy sways.
-                    const look = Game.TreeArt.look(grid, x, y, day);
-                    const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
-                    const shadow = Game.TreeArt.shape(name) ? treeShadow(name, light) : null;
-                    if (shadow) {
-                        used.add('tree:' + name);
-                        const {lower, upper} = shadow;
-                        if (lower) add(lower.canvas, baseX + lower.left, baseY + lower.top, lower.width, lower.height, false);
-                        if (upper) add(upper.canvas, baseX + upper.left, baseY + upper.top, upper.width, upper.height, true, x, y);
+            casters.push({canvas, x, y, w, h, tx: sways ? tx : null, ty, sway: 0});
+        function addTree(name,baseX,baseY,scale,windX,windY) {
+            const shadow = Game.TreeArt.shape(name) ? treeShadow(name,light) : null;
+            function part(sprite,sways) {
+                if (sprite) add(sprite.canvas,baseX+sprite.left*scale,baseY+sprite.top*scale,
+                    sprite.width*scale,sprite.height*scale,sways,windX,windY);
+            }
+            if (shadow) {
+                used.add('tree:'+name);
+                part(shadow.lower,false);
+                part(shadow.upper,true);
+            } else {
+                used.add('tree');
+                part(sprites.tree ||= shadowSprite('tree',light),true);
+            }
+        }
+        if (yard) {
+            const house = cottageShadow(light,T,{rows,cols});
+            add(house.canvas,originX+house.left,originY+house.top,house.canvas.width,house.canvas.height,false);
+            for (const tree of yard.yardTrees) {
+                const {px,py,span,windX,windY} = tree;
+                addTree(tree.shadowShape || 'summer',px+span/2,py+SHADOW_CASTERS.tree.groundY*span,span/T,windX,windY);
+            }
+        } else {
+            for (let y = 0, i = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++, i++) {
+                    const tile = grid[y][x];
+                    const kind = tile.kind;
+                    kinds[i] = tile.caveCell ?? kind;
+                    if (tile.caveCell !== undefined) {
+                        if (tile.caveCell === 4) {
+                            const s = caveShadow(light,T);
+                            add(s.canvas,originX+(x-1)*T+s.left,originY+(y-1)*T+s.top,s.canvas.width,s.canvas.height,false);
+                        }
                         continue;
                     }
+                    if (kind === 'cottageWall' && grid[y][x].cell === 0) {
+                        const s = cottageShadow(light,T);
+                        add(s.canvas,originX+x*T+s.left,originY+y*T+s.top,s.canvas.width,s.canvas.height,false);
+                        continue;
+                    }
+                    const caster = SHADOW_CASTERS[kind];
+                    if (!caster) continue;
+                    const tree = kind === 'tree';
+                    const baseX = originX + x * T + Math.round(T / 2);
+                    const baseY = originY + y * T + Math.round(T * caster.groundY);
+                    if (tree) {
+                        // Cast from the sprite's own shape (summer, or its fall
+                        // stage); the trunk stays put, the canopy sways.
+                        const look = Game.TreeArt.look(grid, x, y, day);
+                        const name = !look || look.state.summer ? 'summer' : 'fall' + look.state.stage;
+                        addTree(name,baseX,baseY,1,x,y);
+                        continue;
+                    }
+                    const sprite = sprites[kind] || (sprites[kind] = shadowSprite(kind, light));
+                    used.add(kind);
+                    add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
                 }
-                const sprite = sprites[kind] || (sprites[kind] = shadowSprite(kind, light));
-                used.add(kind);
-                add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
             }
         }
         prepareAhead(used);
@@ -680,14 +740,15 @@ Game.Shadows = (function() {
         g.save();
         g.clearRect(0, 0, W, H);
         g.beginPath();
-        g.rect(originX, originY, cols * T, rows * T);
+        if (yard) g.rect(0,0,W,H);
+        else g.rect(originX, originY, cols * T, rows * T);
         g.clip();
         g.globalCompositeOperation = 'source-over';
         g.imageSmoothingEnabled = true;
         for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
         g.restore();
 
-        rest = {grid, originX, originY, W, H, T, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
+        rest = {grid, originX, originY, W, H, T, yardTrees:yard?.yardTrees, foliageDay:yard?.foliageDay, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
             canvases: new Set(casters.map(c => c.canvas))};   // kept out of the canvas pool while on screen
     }
 
@@ -696,7 +757,7 @@ Game.Shadows = (function() {
     // but never past full shade). The layer is then turned into a light
     // multiplier (white = lit) and multiplied onto the scene: the one
     // multiply blend of the frame.
-    function renderShadows(ctx, grid, originX, originY) {
+    function renderShadows(ctx, grid, originX, originY, yard) {
         const light = directLight(Game.Clock.minutes()); // the sun, or the moon at night
         if (!light.up || light.strength <= 0.01) return;
 
@@ -705,8 +766,8 @@ Game.Shadows = (function() {
         const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const rows = gridHeight(grid);
         const cols = gridWidth(grid);
-        if (!restCurrent(grid, originX, originY, W, H, T, rows, cols)) {
-            buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols);
+        if (!restCurrent(grid, originX, originY, W, H, T, rows, cols, yard)) {
+            buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols, yard);
         }
         if (!shadowCanvas) {
             shadowCanvas = document.createElement('canvas');
@@ -733,7 +794,7 @@ Game.Shadows = (function() {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const c of casters) {
             const previous = retainSway ? c.sway : 0;
-            c.sway = c.tx >= 0 && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
+            c.sway = c.tx !== null && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
             if (c.sway === previous) continue;
             const x0 = Math.floor(c.x + Math.min(previous, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
             const x1 = Math.ceil(c.x + c.w + Math.max(previous, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
@@ -759,7 +820,8 @@ Game.Shadows = (function() {
             const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
             layer.globalCompositeOperation = 'source-over';
             layer.beginPath();
-            layer.rect(originX, originY, cols * T, rows * T);
+            if (yard) layer.rect(0,0,W,H);
+            else layer.rect(originX, originY, cols * T, rows * T);
             layer.clip();
             if (!all) {
                 layer.beginPath();
@@ -787,7 +849,7 @@ Game.Shadows = (function() {
 
         // A cloud blocks the sun, so cast shadows fade out beneath it instead
         // of stacking with the cloud's shade (mask: white, alpha = density).
-        const mask = Game.WeatherView.cloudMask();
+        const mask = Game.WeatherView.cloudMask(yard?.yardOffset);
         if (mask) {
             g.globalCompositeOperation = 'source-over';
             g.imageSmoothingEnabled = true;

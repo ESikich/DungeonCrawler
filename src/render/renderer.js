@@ -20,6 +20,7 @@ Game.Renderer = (function() {
     let lightCtx = null;
     const tileImages = {};
     const cottageWindowsOnScreen = [];
+    const caveTorchesOnScreen = [];
     const cottageSurfaces = new WeakMap();
     const cottageRug = ['#293a46','#426775','#9cb3a1','#e0d0a8'];
     
@@ -144,6 +145,32 @@ Game.Renderer = (function() {
         return true;
     }
 
+    function meadowClump(grid, col, row) {
+        const place = grid.place;
+        const section = place?.section || place;
+        const x = col + (section?.x || 0) * Game.config.SCREEN_WIDTH + (place?.rootX || 0);
+        const y = row + (section?.y || 0) * Game.config.SCREEN_HEIGHT + (place?.rootY || 0);
+        const seed = (Game.world.overworldSeed || 1) * 0.00001;
+        const scatter = Game.Wind.hash(x,y,7);
+        const density = Math.sin(x*0.59 + y*0.27 + seed) + Math.sin(y*0.83 - x*0.19 - seed)
+            + 0.55*Math.sin(x*0.27 - y*0.38 + seed);
+        const kind = grid[row][col].kind;
+        const threshold = (kind === 'darkGrass' ? 0.65 : kind === 'lightGrass' ? 1.65 : 1.35) + 0.4*scatter;
+        // Marginal patches can grow along a tree line. Check their neighbours
+        // when drawing so clearing a tree also opens up that patch.
+        if (density < threshold - 0.6) return null;
+        return {scatter, needsTree: density < threshold};
+    }
+
+    function besideTree(grid, x, y) {
+        for (let row = y-1; row <= y+1; row++) {
+            for (let col = x-1; col <= x+1; col++) {
+                if (grid[row]?.[col]?.kind === 'tree') return true;
+            }
+        }
+        return false;
+    }
+
     function paintGroundTile(target, tile, x, y, deferCaster, col, row) {
         const size = Game.config.TILE_SIZE;
         target.fillStyle = tintedFill(tile);
@@ -219,6 +246,7 @@ Game.Renderer = (function() {
                 }
             }
         }
+        return true;
     }
 
     // A cutaway yard behind the indoor room. Keep its path aligned with the
@@ -236,6 +264,9 @@ Game.Renderer = (function() {
             const bottom = origin.y + grid.length*size;
             const right = origin.x + grid[0].length*size;
             const door = origin.x + (Game.Places.live().entryX+0.5)*size;
+            const doorstep = Game.Places.live().outside;
+            room.yardOffset = {x:doorstep.x+0.5-door/size, y:doorstep.y-bottom/size};
+            room.yardTrees = [];
             let seed = (Game.world.overworldSeed >>> 0) || 1;
             const random = () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296);
             g.fillStyle = '#4b553b';
@@ -264,17 +295,149 @@ Game.Renderer = (function() {
                         if (random()<0.32 || (px+span>origin.x-9 && px<right+9 &&
                             py+span>origin.y-8 && py<bottom+7)) continue;
                         if (py+span>=bottom && Math.abs(px+span/2-pathCenter(py+span/2))<span/2+21) continue;
-                        g.drawImage(tree,px,py,span,span);
+                        const windX = room.yardOffset.x + px/size, windY = room.yardOffset.y + py/size;
+                        const section = Game.world.overworldSection;
+                        const wx = section.x*Game.config.SCREEN_WIDTH + Math.floor(windX);
+                        const wy = section.y*Game.config.SCREEN_HEIGHT + Math.floor(windY);
+                        room.yardTrees.push({px,py,span,windX,windY,genes:Game.Foliage.genes(wx,wy,wx,wy)});
+
                     }
                 }
             }
+            room.foliageDay = null;
             room.yard = yard;
             room.yardTree = tree;
         }
         ctx.drawImage(room.yard,offsetX,offsetY);
-        const light = Game.Weather.ambient(Game.Clock.minutes());
-        ctx.fillStyle = 'rgba(14,21,31,' + (0.28+0.58*(1-light[1]/255)) + ')';
-        ctx.fillRect(offsetX,offsetY,width,height);
+        const seconds = animationSeconds();
+        const day = Game.Foliage.today();
+        if (Game.TreeArt.isReady() && room.foliageDay !== day) {
+            for (const canopy of room.yardTrees) {
+                const state = Game.Foliage.state(day,canopy.genes);
+                canopy.shadowShape = state.summer ? 'summer' : 'fall'+state.stage;
+                canopy.image = state.summer ? tree : Game.TreeArt.sprite(state,canopy.genes);
+                canopy.source = Game.TreeArt.canopyLeaves(state,canopy.image);
+            }
+            room.foliageDay = day;
+        }
+        if (!Game.Perf.skip.shadows) {
+            ctx.save();
+            ctx.translate(offsetX,offsetY);
+            Game.Shadows.render(ctx,grid,origin.x,origin.y,room);
+            ctx.restore();
+        }
+        for (const canopy of room.yardTrees) {
+            const lean = Game.Wind.lean(canopy.windX,canopy.windY,seconds);
+            renderSwayingImage(canopy.image || tree,offsetX+canopy.px,offsetY+canopy.py,lean,canopy.span);
+        }
+        if (!Game.Perf.skip.leaves) {
+            const sky = Game.Weather.sky();
+            Game.Leaves.update(grid,seconds,sky.rain*(1-sky.snow),room);
+            drawLeaves(seconds,offsetX,offsetY);
+        }
+        // Paint the weather behind the room so the opaque walls and floor
+        // shelter it while the irregular cutaway still exposes the yard.
+        ctx.save();
+        ctx.translate(offsetX,offsetY);
+        drawOutdoorWeather(null,seconds,Game.Perf.begin(),room.yardOffset);
+        ctx.restore();
+    }
+
+    function drawLeaves(seconds,left,top) {
+        ctx.save();
+        for (const leaf of Game.Leaves.list) {
+            const alpha = Game.Leaves.opacity(leaf);
+            if (alpha <= 0) continue;
+            // Tumbling: the leaf flips between edge-on and face-on.
+            const tumble = Math.abs(Math.sin(seconds * 7 + leaf.phase));
+            const w = tumble > 0.66 ? 5 : tumble > 0.33 ? 4 : 2;
+            const h = 4;
+            const px = Math.round(left + leaf.x);
+            const py = Math.round(top + leaf.y);
+            // Shadow on the ground below the leaf: separates it from the
+            // grass and makes it read as airborne.
+            ctx.globalAlpha = alpha * 0.45;
+            ctx.fillStyle = 'rgb(0, 24, 8)';
+            ctx.fillRect(px + 3, py + 6, w, 2);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = `rgb(${leaf.color.join(',')})`;
+            ctx.fillRect(px, py, w, h);
+            // Highlight and darker edge give the fleck some shape.
+            ctx.fillStyle = `rgb(${leaf.color.map(c => Math.min(255, Math.floor(c * 1.15 + 20))).join(',')})`;
+            ctx.fillRect(px, py, Math.max(1, w - 2), 1);
+            ctx.fillStyle = `rgb(${leaf.color.map(c => Math.floor(c * 0.6)).join(',')})`;
+            ctx.fillRect(px + w - 1, py + h - 1, 1, 1);
+        }
+        ctx.restore();
+    }
+
+    function drawOutdoorWeather(world, seconds, t, yardOffset) {
+        const P = Game.Perf;
+        Game.WeatherView.renderClouds(ctx,yardOffset);
+        t = P.lap('render.clouds',t);
+        if (!P.skip.fog) Game.WeatherView.renderFog(ctx);
+        t = P.lap('render.fog',t);
+        if (!P.skip.rain) Game.WeatherView.renderRain(ctx,world);
+        t = P.lap('render.rain',t);
+        if (!P.skip.tint) Game.WeatherView.renderTint(ctx,caveTorchesOnScreen);
+        Game.WeatherView.renderLightning(ctx,seconds);
+        return t;
+    }
+
+    const roundableGround = new Set(['grass','lightGrass','darkGrass','tree','rock','sand','water','ocean']);
+    const cornerWidths = Array.from({length:14}, (_, row) =>
+        Math.round(14 - Math.sqrt(14**2 - (13.5-row)**2)));
+
+    // All four tiles at a junction must pick the same backing terrain, including
+    // diagonal ties. Prefer the prevalent material, then the prevalent shade.
+    function cornerBacking(grid, x, y) {
+        const tiles = [grid[y][x], grid[y][x+1], grid[y+1][x], grid[y+1][x+1]];
+        const materials = tiles.map(t => Tile.isWater(t) ? 'water' :
+            Tile.isGrass(t) || t.kind === 'tree' ? 'grass' : t.kind);
+        const colors = tiles.map(tintedFill);
+        let best = 0, bestScore = -1;
+        for (let i = 0; i < 4; i++) {
+            if (!roundableGround.has(tiles[i].kind)) continue;
+            let score = 0;
+            for (let j = 0; j < 4; j++) {
+                if (materials[i] === materials[j]) score += 5;
+                if (colors[i] === colors[j]) score++;
+            }
+            if (score > bestScore) {
+                best = i;
+                bestScore = score;
+            }
+        }
+        return tiles[best];
+    }
+
+    function paintGroundCorners(brush, grid, x, y, size) {
+        const tile = grid[y][x];
+        if (!roundableGround.has(tile.kind)) return;
+        const fill = tintedFill(tile);
+        for (const dy of [-1,1]) {
+            const across = grid[y+dy]?.[x];
+            if (!across || tintedFill(across) === fill) continue;
+            for (const dx of [-1,1]) {
+                const side = grid[y][x+dx];
+                if (!side || tintedFill(side) === fill) continue;
+                const backing = cornerBacking(grid, Math.min(x,x+dx), Math.min(y,y+dy));
+                const background = tintedFill(backing);
+                if (background === fill) continue;
+                brush.save();
+                brush.beginPath();
+                for (let row = 0; cornerWidths[row] > 0; row++) {
+                    const width = cornerWidths[row];
+                    brush.rect(x*size + (dx < 0 ? 0 : size-width),
+                        y*size + (dy < 0 ? row : size-1-row), width, 1);
+                }
+                brush.clip();
+                brush.fillStyle = background;
+                brush.fillRect(x*size, y*size, size, size);
+                if (backing.kind === 'sand') renderTileImage(backing, x*size, y*size, brush, x, y);
+                brush.restore();
+            }
+        }
     }
 
     // Keep the current ground and the adjoining screen during a slide. Shore
@@ -288,17 +451,24 @@ Game.Renderer = (function() {
             // Reuse the oldest screen's canvas rather than make a new one per
             // screen: phone browsers are slow to free canvas memory, and the
             // game slows down as abandoned canvases pile up.
-            let surface;
+            let surface, blend;
             if (groundCache.size === 2) {
                 const oldest = groundCache.keys().next().value;
-                surface = groundCache.get(oldest).surface;
+                ({surface, blend} = groundCache.get(oldest));
                 groundCache.delete(oldest);
             } else {
                 surface = document.createElement('canvas');
+                blend = document.createElement('canvas');
             }
             surface.width = cols * size;    // also clears it and resets its drawing state
             surface.height = rows * size;
-            entry = {surface, brush: surface.getContext('2d'), cells: [], features: []};
+            // Each colour sample covers four ground pixels. Interpolating the
+            // samples across tile boundaries feathers both straight and curved edges.
+            blend.width = cols * size / 4;
+            blend.height = rows * size / 4;
+            entry = {surface, brush: surface.getContext('2d'), blend, blendBrush: blend.getContext('2d'),
+                cells: [], features: [], grass: [],
+                dirty: new Uint8Array(rows*cols)};
             entry.brush.textRendering = 'optimizeSpeed';
             groundCache.set(grid, entry);
         }
@@ -308,16 +478,54 @@ Game.Renderer = (function() {
         const frozen = Math.round(ice.inches * 4) + (ice.melting ? 'm' : '');
         const redraw = entry.fade !== seasonTint.fade || entry.version !== groundVersion || entry.font !== font
             || entry.frozen !== frozen;
+        // A replacement can change the corners on all eight surrounding tiles.
+        if (!redraw) {
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    if (entry.cells[y*cols+x] === grid[y][x]) continue;
+                    for (let row = Math.max(0,y-1); row <= Math.min(rows-1,y+1); row++) {
+                        entry.dirty.fill(1, row*cols+Math.max(0,x-1), row*cols+Math.min(cols,x+2));
+                    }
+                }
+            }
+        }
+        let changed = false;
+        const sample = size / 4;
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
                 const tile = grid[y][x];
                 const i = y * cols + x;
-                if (redraw || entry.cells[i] !== tile || entry.features[i] !== !!tile.features) {
+                if (redraw || entry.dirty[i] || entry.features[i] !== !!tile.features) {
                     paintGroundTile(entry.brush, tile, x * size, y * size, true, x, y);
-                    paintCottageYard(entry.brush, grid, x, y, size);
+                    paintGroundCorners(entry.brush, grid, x, y, size);
+                    if (roundableGround.has(tile.kind)) {
+                        entry.blendBrush.drawImage(entry.surface, x*size, y*size, size, size,
+                            x*sample, y*sample, sample, sample);
+                    } else {
+                        entry.blendBrush.clearRect(x*sample, y*sample, sample, sample);
+                    }
                     entry.cells[i] = tile;
                     entry.features[i] = !!tile.features;
+                    entry.dirty[i] = 1;
+                    changed = true;
                 }
+            }
+        }
+        if (changed) {
+            // Sample the whole neighbourhood before compositing any of it.
+            // Keep a little original texture, then paint yard details at full resolution.
+            for (let i = 0; i < entry.dirty.length; i++) {
+                if (!entry.dirty[i]) continue;
+                entry.dirty[i] = 0;
+                const x = i % cols, y = Math.floor(i / cols), tile = grid[y][x];
+                if (roundableGround.has(tile.kind)) {
+                    entry.brush.globalAlpha = 0.8;
+                    entry.brush.drawImage(entry.blend, x*sample, y*sample, sample, sample,
+                        x*size, y*size, size, size);
+                    entry.brush.globalAlpha = 1;
+                }
+                const yard = paintCottageYard(entry.brush, grid, x, y, size);
+                entry.grass[i] = Tile.isGrass(tile) && tile.caveCell === undefined && !yard && !tile.features ? meadowClump(grid,x,y) : null;
             }
         }
         entry.fade = seasonTint.fade;
@@ -325,6 +533,7 @@ Game.Renderer = (function() {
         entry.font = font;
         entry.frozen = frozen;
         ctx.drawImage(entry.surface, left, top);
+        return entry.grass;
     }
 
     // Draw a tree bending in the wind. The sprite is cut into horizontal
@@ -343,11 +552,10 @@ Game.Renderer = (function() {
         return Math.pow(clamp((SWAY_BASE - y) / SWAY_BASE, 0, 1), SWAY_CURVE);
     }
 
-    function renderSwayingImage(image, x, y, lean) {
-        const T = Game.config.TILE_SIZE;
+    function renderSwayingImage(image, x, y, lean, size = Game.config.TILE_SIZE) {
         const shift = lean * Game.Wind.MAX_SHIFT;
         if (Math.round(shift) === 0 || Game.Perf.skip.sway) {
-            ctx.drawImage(image, x, y, T, T);
+            ctx.drawImage(image, x, y, size, size);
             return;
         }
         const srcW = image.naturalWidth || image.width;
@@ -357,9 +565,9 @@ Game.Renderer = (function() {
             const rows = Math.round(srcH * SWAY_SLICES[i + 1] / 32) - top;
             if (rows <= 0) continue;
             const offset = Math.round(shift * swayBend((top + rows / 2) / srcH));
-            const destTop = Math.round(T * top / srcH);
-            const destBottom = Math.round(T * (top + rows) / srcH);
-            ctx.drawImage(image, 0, top, srcW, rows, x + offset, y + destTop, T, destBottom - destTop);
+            const destTop = Math.round(size * top / srcH);
+            const destBottom = Math.round(size * (top + rows) / srcH);
+            ctx.drawImage(image, 0, top, srcW, rows, x + offset, y + destTop, size, destBottom - destTop);
         }
     }
 
@@ -436,7 +644,9 @@ Game.Renderer = (function() {
             seasonTint.colors.clear();
         }
     }
+    const caveGround = Tile.darkGrass();
     function tintedFill(tile) {
+        if (tile.caveCell !== undefined && tile.kind === 'rock') tile = caveGround;
         if (Tile.isIce(tile)) return `rgb(${iceColor(tile).join(',')})`;
         const fade = seasonTint.fade;
         const water = Tile.isWater(tile);
@@ -452,6 +662,35 @@ Game.Renderer = (function() {
             seasonTint.colors.set(key, fill);
         }
         return fill;
+    }
+
+    function mountCaveTorch(x, y, seconds, phase, wind) {
+        // The iron cup and its bracket receive the same daylight as the rock.
+        ctx.fillStyle = '#342a28';
+        ctx.fillRect(x-2,y+2,5,9);
+        ctx.fillRect(x-4,y,8,3);
+        ctx.fillStyle = '#9a7558';
+        ctx.fillRect(x-1,y+3,2,6);
+        ctx.fillRect(x-3,y,6,1);
+
+        const flicker = 0.65*Math.sin(seconds*9+phase) + 0.35*Math.sin(seconds*17+2*phase);
+        const tip = Math.round(1.8*Math.sin(seconds*7+phase) + wind);
+        caveTorchesOnScreen.push({x, y:y-4, tip, height:8+Math.round(2*flicker),
+            radius:Game.config.TILE_SIZE*(1.65+0.10*flicker), strength:0.88+0.10*flicker});
+    }
+
+    function drawCaveFlame({x,y,tip,height,strength}) {
+        Game.Draw.softGlow(ctx,x,y,10,0.32*strength,[255,173,54],[234,75,15]);
+        const foot = y+4;
+        ctx.fillStyle = '#e86420';
+        ctx.fillRect(x-3,foot-5,6,5);
+        ctx.fillRect(x-2,foot-7,4,4);
+        ctx.fillStyle = '#ffac3e';
+        ctx.fillRect(x-2,foot-5,4,4);
+        ctx.fillRect(x-1+Math.sign(tip),foot-height+1,3,height-4);
+        ctx.fillRect(x+tip,foot-height-1,2,3);
+        ctx.fillStyle = '#fff2ac';
+        ctx.fillRect(x-1,foot-4,2,4);
     }
 
     function drawCottageWindow({x,y,level}) {
@@ -670,6 +909,9 @@ Game.Renderer = (function() {
             lightCanvas.height = Game.config.SCREEN_PIXEL_HEIGHT;
             lightCtx = lightCanvas.getContext('2d');
 
+            loadTileImage('tallGrass', 'assets/sprites/terrain/tall-grass.png');
+            loadTileImage('woodlandFern', 'assets/sprites/terrain/woodland-fern.png');
+            loadTileImage('dormantGrass', 'assets/sprites/terrain/tall-grass-dormant.png');
             loadTileImage('tree', 'assets/sprites/terrain/tree.png');
             loadTileImage('starterCottage', 'assets/sprites/terrain/starter-cottage.png');
             Game.TreeArt.prepare();
@@ -680,6 +922,7 @@ Game.Renderer = (function() {
             loadTileImage('bridge', 'assets/sprites/terrain/bridge.png');
             loadTileImage('bridgeVertical', 'assets/sprites/terrain/bridgeVertical.png');
             loadTileImage('dungeonEntrance', 'assets/sprites/terrain/dungeonEntrance.png');
+            loadTileImage('overworldCave', 'assets/sprites/terrain/overworld-cave.png');
             loadTileImage('downStairs', 'assets/sprites/terrain/dungeonEntrance.png');
             loadTileImage('dungeonExit', 'assets/sprites/terrain/dungeonExit.png');
             loadTileImage('slime', 'assets/sprites/monsters/slime.png');
@@ -740,6 +983,7 @@ Game.Renderer = (function() {
             Game.Camera.begin(ctx);   // (on the handheld, zoomed in around the player)
             ctx.translate(shakeOffset.x, shakeOffset.y);
             cottageWindowsOnScreen.length = 0;
+            caveTorchesOnScreen.length = 0;
             const sliding = Game.Slide.active();
             if (sliding) {
                 this.renderOverworldTransition(playerEid);
@@ -753,16 +997,9 @@ Game.Renderer = (function() {
                 if (!off.lighting) this.renderLighting(playerEid);
                 t = P.lap('render.lighting', t);
             }
-            Game.WeatherView.renderClouds(ctx);
-            t = P.lap('render.clouds', t);
-            if (!off.fog) Game.WeatherView.renderFog(ctx);
-            t = P.lap('render.fog', t);
-            // Rain falls through the light, so night and overcast dim it too.
-            if (!off.rain) Game.WeatherView.renderRain(ctx, world);
-            t = P.lap('render.rain', t);
-            if (!off.tint) Game.WeatherView.renderTint(ctx);
             const seconds = animationSeconds();
-            Game.WeatherView.renderLightning(ctx, seconds);
+            if (Game.Areas.outdoors()) t = drawOutdoorWeather(world,seconds,t);
+            else if (Game.Areas.where() !== 'cottage' && Game.Rain.lastSeconds !== null) Game.Rain.reset();
             if (Game.Areas.where() === 'cottage') {
                 const flash = Game.Lightning.flash(seconds);
                 const room = cottageSurfaces.get(world.grid);
@@ -777,6 +1014,7 @@ Game.Renderer = (function() {
             }
             // Flames make their own light, so they go on top of the night.
             for (const window of cottageWindowsOnScreen) drawCottageWindow(window);
+            for (const torch of caveTorchesOnScreen) drawCaveFlame(torch);
             if (!sliding) {
                 this.renderCampfires(world);
                 if (Game.state.luna?.trailTorch && Game.Areas.where() === 'forest') {
@@ -1087,7 +1325,10 @@ Game.Renderer = (function() {
                 if (timed) P.lap('render.ground', t);
                 return;
             }
-            drawOutdoorGround(grid, cols, rows, left, top);
+            const grass = drawOutdoorGround(grid, cols, rows, left, top);
+            const summerGrass = imageReady('tallGrass');
+            const woodlandFern = imageReady('woodlandFern');
+            const dormantGrass = imageReady('dormantGrass');
             const matrix = ctx.getTransform();
             // Water features fit inside one tile. Include the tree canopy's
             // overhang so both passes can use the same visible grid bounds.
@@ -1106,6 +1347,18 @@ Game.Renderer = (function() {
             for (let y = firstY; y < lastY; y++) {
                 for (let x = firstX; x < lastX; x++) {
                     const tile = grid[y][x];
+                    const clump = grass[y * cols + x];
+                    if (clump && (!clump.needsTree || besideTree(grid,x,y))) {
+                        // Mix low ferns into the fringe of grass that follows a tree line.
+                        const fern = clump.needsTree && clump.scatter < 0.7;
+                        const grassImage = clump.scatter < seasonTint.fade ? dormantGrass : summerGrass;
+                        const image = fern ? woodlandFern : grassImage;
+                        if (image) {
+                            const ripple = Math.sin(featureSeconds*1.9 - x*0.55 - y*0.32);
+                            const lean = Game.Wind.lean(x,y,featureSeconds) + 0.48*ripple;
+                            renderSwayingImage(image, left+x*size, top+y*size, fern ? lean * 0.55 : lean);
+                        }
+                    }
                     const frozen = surface && Tile.isIce(tile);
                     const movingWater = surface && Tile.isWater(tile) && !frozen;
                     if (!tile.features && !movingWater) continue;
@@ -1124,9 +1377,20 @@ Game.Renderer = (function() {
             }
             if (timed) t = P.lap('render.leaves', t);
             const seconds = animationSeconds();
+            const cave = imageReady('overworldCave');
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     const tile = grid[y][x];
+                    if (cave && tile.caveCell !== undefined) {
+                        if (tile.caveCell === 4) {
+                            const cx = left+(x-1)*size, cy = top+(y-1)*size;
+                            ctx.drawImage(cave, cx, cy, 3*size, 3*size);
+                            const wind = clamp(Game.Wind.lean(x,y,seconds),-2,2);
+                            mountCaveTorch(cx+23,cy+74,seconds,0,wind);
+                            mountCaveTorch(cx+73,cy+74,seconds,2.3,wind);
+                        }
+                        continue;
+                    }
                     if (!Game.Shadows.isCaster(tile.kind)) continue;
                     if (tile.kind === 'tree' && (x < firstX || x >= lastX || y < firstY || y >= lastY)) continue;
                     renderCaster(tile, x, y,
@@ -1149,31 +1413,7 @@ Game.Renderer = (function() {
             Game.Leaves.update(world.grid, seconds, sky.rain * (1 - sky.snow));
             const origin = gridOrigin(world.grid);
 
-            ctx.save();
-            for (const leaf of Game.Leaves.list) {
-                const alpha = Game.Leaves.opacity(leaf);
-                if (alpha <= 0) continue;
-                // Tumbling: the leaf flips between edge-on and face-on.
-                const tumble = Math.abs(Math.sin(seconds * 7 + leaf.phase));
-                const w = tumble > 0.66 ? 5 : tumble > 0.33 ? 4 : 2;
-                const h = 4;
-                const px = Math.round(origin.x + leaf.x);
-                const py = Math.round(origin.y + leaf.y);
-                // Shadow on the ground below the leaf: separates it from the
-                // grass and makes it read as airborne.
-                ctx.globalAlpha = alpha * 0.45;
-                ctx.fillStyle = 'rgb(0, 24, 8)';
-                ctx.fillRect(px + 3, py + 6, w, 2);
-                ctx.globalAlpha = alpha;
-                ctx.fillStyle = `rgb(${leaf.color.join(',')})`;
-                ctx.fillRect(px, py, w, h);
-                // Highlight and darker edge give the fleck some shape.
-                ctx.fillStyle = `rgb(${leaf.color.map(c => Math.min(255, Math.floor(c * 1.15 + 20))).join(',')})`;
-                ctx.fillRect(px, py, Math.max(1, w - 2), 1);
-                ctx.fillStyle = `rgb(${leaf.color.map(c => Math.floor(c * 0.6)).join(',')})`;
-                ctx.fillRect(px + w - 1, py + h - 1, 1, 1);
-            }
-            ctx.restore();
+            drawLeaves(seconds,origin.x,origin.y);
         },
 
 

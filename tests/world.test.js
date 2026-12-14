@@ -365,18 +365,18 @@ function testCaveMouths() {
             const G = Game.OverworldGen, W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
             const bad = [];
             let mouths = 0;
-            // Each cave mouth: rock (or water) on its sides and top, the way in below, and from there out to an edge.
+            // Seven solid rock cells frame the entrance and its southern approach.
             const check = (grid, e, where) => {
                 if (!e) return;
                 mouths++;
                 const at = (dx, dy) => grid[e.y + dy] && grid[e.y + dy][e.x + dx];
-                if (!at(0, 0) || at(0, 0).kind !== 'dungeonEntrance') bad.push(where + ': no entrance');
+                if (!at(0, 0)?.walkable || at(0, 0).kind !== 'dungeonEntrance' || at(0, 0).caveCell !== 4) bad.push(where + ': no entrance');
                 for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
                     if ((dx === 0 && dy === 0) || (dx === 0 && dy === 1)) continue;
                     const t = at(dx, dy);
-                    if (!t || t.walkable) bad.push(where + ': open at ' + dx + ',' + dy);
+                    if (t?.kind !== 'rock' || Game.Tile.canWalk(t) || t.caveCell !== (dy+1)*3+dx+1) bad.push(where + ': invalid wall at ' + dx + ',' + dy);
                 }
-                if (!at(0, 1) || !at(0, 1).walkable) bad.push(where + ': no way in below');
+                if (!at(0, 1)?.walkable || at(0, 1).caveCell !== 7) bad.push(where + ': no way in below');
                 const seen = new Set([e.x + ',' + (e.y + 1)]), queue = [{x: e.x, y: e.y + 1}];
                 let edge = false;
                 while (queue.length && !edge) {

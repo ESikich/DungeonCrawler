@@ -170,9 +170,12 @@ Game.Save = (function() {
     /** Give tiles and rooms their classes back (the structured clone drops them). */
     function revive(place) {
         if (Array.isArray(place.grid)) {
-            for (const row of place.grid) {
+            for (const [y, row] of place.grid.entries()) {
                 for (let x = 0; x < row.length; x++) {
                     if (row[x] && Object.getPrototypeOf(row[x]) !== Tile.prototype) row[x] = Object.assign(new Tile(), row[x]);
+                    if (row[x]?.kind === 'dungeonEntrance' && row[x].caveCell === undefined) {
+                        Game.OverworldGen.stampCaveMouth(place.grid, x, y);
+                    }
                 }
             }
         }

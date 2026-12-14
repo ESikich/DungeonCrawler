@@ -137,16 +137,20 @@ Game.TreeArt = (function() {
     // its colour, and fall in proportion to how much leaf the sprite shows
     // (relative to the full sprite; a summer tree counts as full), times how
     // fast the tree is dropping them. A sprite with no leaves drops none.
+    function canopyLeaves(state, sprite) {
+        if (!treeArt.ready) return null;
+        if (state.summer) return {rate:1, leaves:Game.FoliageArt.summerLeaves};
+        return {rate:state.leafRate * sprite.leafCover / treeArt.fullCover, leaves:sprite.leaves};
+    }
+
     function leafSource(day) {
         if (day === null || !treeArt.ready || !Game.FoliageArt.summerLeaves) return null;
-        const summerLeaves = Game.FoliageArt.summerLeaves;
-        const SUMMER = {rate: 1, leaves: summerLeaves};
+        const summer = {rate:1, leaves:Game.FoliageArt.summerLeaves};
         return (grid, x, y) => {
             const look = treeLook(grid, x, y, day);
             if (!look) return null;
-            if (look.state.summer) return SUMMER;
-            const sprite = fallTreeSprite(look.state, look.genes);
-            return {rate: look.state.leafRate * sprite.leafCover / treeArt.fullCover, leaves: sprite.leaves};
+            if (look.state.summer) return summer;
+            return canopyLeaves(look.state, fallTreeSprite(look.state, look.genes));
         };
     }
 
@@ -180,6 +184,7 @@ Game.TreeArt = (function() {
         sprite: fallTreeSprite,
         look: treeLook,
         leafSource,
+        canopyLeaves,
         /** The shape of leaf stage `name` ('summer', 'fall0'...'fall3'), or null. */
         shape(name) { return treeShapes[name] || null; },
         /** The day the trees are drawn for: today outdoors, null elsewhere. */

@@ -300,11 +300,12 @@
          * direction); `rain` (0-1, rain not snow) knocks more down and drags
          * them to the ground sooner.
          */
-        update(grid, seconds, rain = 0) {
+        update(grid, seconds, rain = 0, yard = null) {
+            const area = yard ? yard.yardTrees : grid;
             // New area (or first frame): start fresh.
-            if (grid !== this.grid || this.lastSeconds === null) {
+            if (area !== this.grid || this.lastSeconds === null) {
                 this.list = [];
-                this.grid = grid;
+                this.grid = area;
                 this.lastSeconds = seconds;
                 return;
             }
@@ -313,8 +314,8 @@
             if (dt <= 0) return;
 
             const T = Game.config.TILE_SIZE;
-            const cols = gridWidth(grid);
-            const rows = gridHeight(grid);
+            const cols = yard ? Game.config.SCREEN_WIDTH : gridWidth(grid);
+            const rows = yard ? Game.config.SCREEN_HEIGHT : gridHeight(grid);
 
             const wind = Game.Wind;
             const heavy = 1 - this.RAIN_DRIFT * rain;
@@ -322,7 +323,7 @@
                 const leaf = this.list[i];
                 leaf.age += dt;
                 // Blown downwind: a steady drift plus a push from each passing gust.
-                const gust = wind.gust(leaf.x / T, leaf.y / T, seconds);
+                const gust = wind.gust(leaf.x / T + (yard?.yardOffset.x ?? 0), leaf.y / T + (yard?.yardOffset.y ?? 0), seconds);
                 const speed = (this.BASE_DRIFT * wind.strength + gust * this.GUST_DRIFT * wind.gusts) * heavy;
                 const ease = Math.min(1, dt * 1.5);
                 leaf.vx += (speed * wind.dirX - leaf.vx) * ease;
@@ -334,39 +335,47 @@
                 }
             }
 
+            const shed = (px, py, span, x, y, source) => {
+                if (source && (source.rate <= 0 || (source.leaves && !source.leaves.length))) return;
+                const rate = (this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain) *
+                    (source ? source.rate : 1);
+                if (this.random() >= rate * dt) return;
+                let lx, ly, color;
+                if (source && source.leaves) {
+                    // From a real leaf of the sprite, in its colour.
+                    const leaf = source.leaves[Math.floor(this.random() * source.leaves.length)];
+                    lx = px + (leaf[0] + this.random()) * span / this.SPRITE_SIZE;
+                    ly = py + (leaf[1] + this.random()) * span / this.SPRITE_SIZE;
+                    color = [leaf[2], leaf[3], leaf[4]];
+                } else {
+                    lx = px + (0.2 + this.random() * 0.6) * span;
+                    ly = py + (0.1 + this.random() * 0.4) * span;
+                    color = this.COLORS[Math.floor(this.random() * this.COLORS.length)];
+                }
+                this.list.push({
+                    x: lx,
+                    y: ly,
+                    vx: this.BASE_DRIFT * wind.strength * wind.dirX * heavy,
+                    vy: this.BASE_DRIFT * wind.strength * wind.dirY * heavy,
+                    fall: 6 + this.random() * 8,
+                    age: 0,
+                    // Rain brings them down sooner.
+                    life: (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain),
+                    phase: this.random() * Math.PI * 2,
+                    color: color
+                });
+            };
+            if (yard) {
+                for (const tree of yard.yardTrees) {
+                    if (this.list.length >= this.MAX) return;
+                    shed(tree.px,tree.py,tree.span,tree.windX,tree.windY,tree.source);
+                }
+                return;
+            }
             for (let y = 0; y < rows; y++) {
                 for (let x = 0; x < cols; x++) {
                     if (this.list.length >= this.MAX) return;
-                    if (grid[y][x].kind !== 'tree') continue;
-                    const source = this.source ? this.source(grid, x, y) : null;
-                    if (source && (source.rate <= 0 || (source.leaves && !source.leaves.length))) continue;
-                    const rate = (this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain) *
-                        (source ? source.rate : 1);
-                    if (this.random() >= rate * dt) continue;
-                    let lx, ly, color;
-                    if (source && source.leaves) {
-                        // From a real leaf of the sprite, in its colour.
-                        const leaf = source.leaves[Math.floor(this.random() * source.leaves.length)];
-                        lx = (x + (leaf[0] + this.random()) / this.SPRITE_SIZE) * T;
-                        ly = (y + (leaf[1] + this.random()) / this.SPRITE_SIZE) * T;
-                        color = [leaf[2], leaf[3], leaf[4]];
-                    } else {
-                        lx = (x + 0.2 + this.random() * 0.6) * T;
-                        ly = (y + 0.1 + this.random() * 0.4) * T;
-                        color = this.COLORS[Math.floor(this.random() * this.COLORS.length)];
-                    }
-                    this.list.push({
-                        x: lx,
-                        y: ly,
-                        vx: this.BASE_DRIFT * wind.strength * wind.dirX * heavy,
-                        vy: this.BASE_DRIFT * wind.strength * wind.dirY * heavy,
-                        fall: 6 + this.random() * 8,
-                        age: 0,
-                        // Rain brings them down sooner.
-                        life: (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain),
-                        phase: this.random() * Math.PI * 2,
-                        color: color
-                    });
+                    if (grid[y][x].kind === 'tree') shed(x*T,y*T,T,x,y,this.source?.(grid,x,y));
                 }
             }
         },

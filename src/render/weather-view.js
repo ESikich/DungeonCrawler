@@ -122,8 +122,7 @@ Game.WeatherView = (function() {
     }
 
     /** Rebuild the cloud layers if they are stale. Returns whether any cloud is on screen. */
-    function updateCloudField() {
-        if (!Game.Areas.outdoors()) return false;
+    function updateCloudField(yardOffset) {
         // The weather decides the clouds. They only show when there's sun or
         // moonlight for them to block, or rain cells to darken the sky.
         const sky = Game.Weather.sky();
@@ -151,8 +150,8 @@ Game.WeatherView = (function() {
         }
 
         const view = cloudView();
-        const originX = view.x;
-        const originY = view.y;
+        const originX = view.x + (yardOffset?.x ?? 0);
+        const originY = view.y + (yardOffset?.y ?? 0);
         const seconds = Math.floor(animationSeconds() * CLOUD_UPDATES_PER_SECOND) / CLOUD_UPDATES_PER_SECOND;
         const driftX = Game.Clouds.driftX, driftY = Game.Clouds.driftY;
         const darken = lit ? sky.shade * sun.strength : 0;
@@ -193,8 +192,8 @@ Game.WeatherView = (function() {
         return cloudVisible;
     }
 
-    function renderClouds(ctx) {
-        if (!Game.Perf.skip.clouds && updateCloudField()) {
+    function renderClouds(ctx, yardOffset) {
+        if (!Game.Perf.skip.clouds && updateCloudField(yardOffset)) {
             ctx.save();
             ctx.globalCompositeOperation = 'multiply';
             ctx.imageSmoothingEnabled = true;
@@ -202,7 +201,7 @@ Game.WeatherView = (function() {
             ctx.restore();
         }
         // Under an overcast the colour drains out of the day.
-        const grey = Game.Areas.outdoors() ? Game.Weather.grey() : 0;
+        const grey = Game.Weather.grey();
         if (grey > 0.01 && !Game.Perf.skip.grey) {
             ctx.save();
             ctx.globalCompositeOperation = 'saturation';
@@ -216,7 +215,6 @@ Game.WeatherView = (function() {
     // Fog: a pale veil over everything, lit (and darkened at night) by the
     // light that follows; it thickens in slow drifting banks.
     function renderFog(ctx) {
-        if (!Game.Areas.outdoors()) return;
         const fog = Game.Weather.sky().fog;
         if (fog <= 0.01) return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
@@ -253,9 +251,8 @@ Game.WeatherView = (function() {
     // can hit the player), not from here.
     let shookFor = null;   // the strike the screen last shook for
     function renderLightning(ctx, seconds) {
-        if (!Game.Areas.outdoors()) return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
-        const strike = Game.Lightning.strike;
+        const strike = Game.Areas.outdoors() ? Game.Lightning.strike : null;
         if (strike && strike.close && strike.tile && !strike.bolt) {
             const T = Game.config.TILE_SIZE, origin = Game.Draw.gridOrigin(Game.world.grid);
             strike.bolt = Game.Lightning.makeBolt(origin.x + (strike.tile.x + 0.5) * T, origin.y + (strike.tile.y + 0.5) * T);
@@ -270,7 +267,7 @@ Game.WeatherView = (function() {
         ctx.globalCompositeOperation = 'screen';
         ctx.fillStyle = `rgba(205, 215, 255, ${0.8 * flash})`;
         ctx.fillRect(0, 0, W, H);
-        const bolt = Game.Lightning.strike && Game.Lightning.strike.bolt;
+        const bolt = strike?.bolt;
         const b = Game.Lightning.boltBrightness(seconds);
         if (bolt && b > 0.02) {
             ctx.globalCompositeOperation = 'lighter';
@@ -318,12 +315,12 @@ Game.WeatherView = (function() {
         });
     }
 
-    function renderTint(ctx) {
-        if (!Game.Areas.outdoors()) return;
+    function renderTint(ctx, caveTorches = []) {
         const light = Game.Weather.ambient(Game.Clock.minutes());
         if (light[0] >= 255 && light[1] >= 255 && light[2] >= 255) return;
         const W = Game.config.SCREEN_PIXEL_WIDTH, H = Game.config.SCREEN_PIXEL_HEIGHT;
-        const lights = campfireLights();
+        const lights = Game.Areas.outdoors() ? campfireLights() : [];
+        lights.push(...caveTorches);
         // Multiply = coloured light falling on the scene; it can only darken.
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
@@ -355,22 +352,18 @@ Game.WeatherView = (function() {
     // Rain and snow: streaks, flakes and their landings (Game.Rain), aimed
     // at the rain cells, rippling on water.
     function renderRain(ctx, world) {
-        if (!Game.Areas.outdoors()) {
-            if (Game.Rain.lastSeconds !== null) Game.Rain.reset();
-            return;
-        }
         const seconds = animationSeconds();
         const T = Game.config.TILE_SIZE;
         const W = Game.config.SCREEN_PIXEL_WIDTH;
         const H = Game.config.SCREEN_PIXEL_HEIGHT;
-        const grid = world.grid;
-        const origin = gridOrigin(grid);
+        const grid = world?.grid;
+        const origin = grid && gridOrigin(grid);
         const sliding = Game.Slide.active();
         const sky = Game.Weather.sky();
         Game.Rain.update(seconds, sky.rain, W, H,
             (px, py) => Game.Wind.gust(px / T, py / T, seconds),
             (px, py) => {
-                if (sliding) return false;
+                if (!grid || sliding) return false;
                 const row = grid[Math.floor((py - origin.y) / T)];
                 const tile = row && row[Math.floor((px - origin.x) / T)];
                 return Tile.isWater(tile);
@@ -442,8 +435,9 @@ Game.WeatherView = (function() {
         renderLightning,
         renderTint,
         /** The cloud mask (white, alpha = cloud density) with its cell size, or null with no clouds on screen. */
-        cloudMask() {
-            return !Game.Perf.skip.clouds && updateCloudField() ? {canvas: cloudMaskCanvas, cell: CLOUD_CELL} : null;
+        cloudMask(yardOffset) {
+            return (yardOffset || Game.Areas.outdoors()) && !Game.Perf.skip.clouds && updateCloudField(yardOffset)
+                ? {canvas: cloudMaskCanvas, cell: CLOUD_CELL} : null;
         }
     };
 })();

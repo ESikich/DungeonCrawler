@@ -117,19 +117,28 @@ Game.OverworldGen = (function() {
      * the entrance, and the way in below it. If that way in is shut off from
      * the screen's edges (in a thicket, say), a path is cut straight down.
      */
-    function placeCaveMouth(x, y) {
+    function stampCaveMouth(target, x, y) {
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
-                if (dx === 0 && dy === 1) continue;
-                const tile = grid[y + dy] && grid[y + dy][x + dx];
-                if (tile && (tile.walkable || isLand(tile))) applyOverworldTile(x + dx, y + dy, Tile.rock());   // (deep water stays: it shuts the side as well)
+                const row = target[y+dy];
+                const old = row?.[x+dx];
+                if (!old) continue;
+                let tile;
+                if (dx === 0 && dy === 0) tile = Tile.dungeonEntrance();
+                else if (dx === 0 && dy === 1) {
+                    tile = old.walkable && !Tile.isWater(old) ? old :
+                        Tile.isWater(old) ? Tile.bridge('vertical') : Tile.grass();
+                } else tile = Tile.rock();
+                tile.caveCell = (dy+1)*3 + dx+1;
+                row[x+dx] = tile;
             }
         }
-        applyOverworldTile(x, y, Tile.dungeonEntrance());
-        for (const dy of [1, 2]) {
-            const tile = grid[y + dy] && grid[y + dy][x];
-            if (tile && !tile.walkable) applyOverworldTile(x, y + dy, Tile.isWater(tile) ? Tile.bridge('vertical') : Tile.grass());
-        }
+    }
+
+    function placeCaveMouth(x, y) {
+        stampCaveMouth(grid, x, y);
+        const approach = grid[y+2]?.[x];
+        if (approach && !approach.walkable) applyOverworldTile(x, y+2, Tile.isWater(approach) ? Tile.bridge('vertical') : Tile.grass());
         if (startAreaReach(x, y + 1).touchesEdge) return;
         for (let ty = y + 3; ty < Game.config.SCREEN_HEIGHT; ty++) {
             const tile = grid[ty][x];
@@ -1421,6 +1430,7 @@ Game.OverworldGen = (function() {
 
     return {
         generateStart,
+        stampCaveMouth,
         /** Screen `section` as the seed makes it: {grid, entrance}. Changes nothing in the world. */
         generateOverworldSection: buildSection,
         overworldSectionKey,
