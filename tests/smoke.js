@@ -20,6 +20,7 @@ const {
     testDungeonConnectivity,
     testOverworldSeedChangesBetweenGames,
     testStarterCottage,
+    testCottageTrainer,
     testStartIsNeverStranded,
     testStairsReachable,
     testDragonAtFarthestPoint,
@@ -64,6 +65,8 @@ const {
     testLuna,
     testGuardRunAndSpeed,
     testBattleHungerAndEffects,
+    testStarterTalents,
+    testDeepTalents,
     testItemsInBattle,
     testLosingABattle,
     testItemCreation,
@@ -155,6 +158,7 @@ testGeneratedDungeon();
 testDungeonConnectivity();
 testOverworldSeedChangesBetweenGames();
 testStarterCottage();
+testCottageTrainer();
 testStartIsNeverStranded();
 testStairsReachable();
 testDragonAtFarthestPoint();
@@ -200,6 +204,8 @@ testSkinningKnife();
 testLuna();
 testGuardRunAndSpeed();
 testBattleHungerAndEffects();
+testStarterTalents();
+testDeepTalents();
 testItemsInBattle();
 testLosingABattle();
 testItemCreation();

@@ -25,7 +25,9 @@ The game saves by itself, in the browser (IndexedDB, so each browser and device 
 
 ## The menu
 
-Four pages on the walls of a box you stand inside (`src/screens/menu-screen.js`). `Q` and `E` (or `Tab`, or `[` and `]`) turn the box to the next page, and the pages on either side show at an angle. The menu opens on the page you last left it on.
+Press `Q` and `E` (or `Tab`, or `[` and `]`) to turn between menu pages. The menu opens on the page you last left it on.
+
+- **Talents.** Finish Mara’s introduction in the cottage to receive a point and open the Talents page. Each level after the first earns another point, including levels earned before meeting her. Each tree takes ten points to master. Warrior has a short bash path and a longer guard path. Rogue opens with three choices, including a poison path with three ranks in Poisoned Blade. Mage starts with Firebolt and Sear, then splits into fire and frost. Badges show purchased ranks, and the selected icon describes the next rank. Each rank costs one point. After spending five points in a tree and meeting either listed prerequisite, you can buy its capstone. Use the arrows or stick to select an icon and Enter or A to buy a rank. With a mouse, select the icon and click Learn or Upgrade. Active abilities appear in battle commands, and passive upgrades apply automatically.
 
 - **Health & stats:** the hero's portrait, level and XP, strength, agility, accuracy and evasion (shown in red or green, with by how much, when effects, hunger or the cold change them), gold, and effects. Meters for health, energy (tiredness), food (hunger), warmth (cold fills out to the left, hot to the right) and wetness, each with its stage. The marks on each bar are where the stages change.
 - **Time & weather:** the time and date, the day as a bar from midnight to midnight with sunrise and sunset marked, the moon's phase, where you are, the weather (clouds, humidity, dew point, pressure, wind and gusts), a compass showing where the wind blows from, and a 5-day forecast: a picture of the weather and the average temperature and a word for each morning, afternoon, evening and night. The forecast reads the weather simulation ahead, so it always comes true.
@@ -60,7 +62,7 @@ Rats nest along walls and try to flee when you get close. The generator aims for
 
 Enemies that spawn in side passages often carry a healing potion or a Scroll of Warding. Rats on the direct route can also drop healing potions. Loot follows the enemy if it moves.
 
-The monsters stand at the top right with their health at the top left; you're at the bottom left, seen from behind, with your portrait, level, health and XP. Each round you pick one of four commands (arrows and Enter, or the stick and A; Esc or B goes back), then each monster still standing strikes:
+The monsters stand at the top right with their health at the top left. You're at the bottom left, seen from behind, with your portrait, level, health and XP. Your battle commands include your learned talents alongside the four basic actions below. Use arrows and Enter, or the stick and A, to choose an action and target. Esc or B backs out of target selection. Each surviving monster then takes its turn.
 
 - **Fight:** strike a monster (pick which when there are several). A blow lands 85% of the time, 3% more or less for each point of the striker's accuracy over or under the target's evasion (50% to 98%); 1 in 10 is a critical, for half again.
 - **Item:** use a potion, elixir, scroll, bomb or food from the pack. A scroll that carries you or the monsters apart ends the fight. One that can't be used says why and doesn't take the turn.

@@ -1325,6 +1325,59 @@ function testHandheldCamera() {
         'walking it should give the walking keys, and nothing under a popup with its own: ' + JSON.stringify(k));
 }
 
+function testCottageTrainer() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const s = Game.Screens, c = Game.Combat, ecs = Game.ECS;
+        const key = key => s.input(key, {key, preventDefault() {}});
+        const menu = s.open('menu');
+        menu.showPage('talents');
+        const hidden = !menu.pages.some(p => p.id === 'talents') && menu.page() !== 'talents' &&
+            !c.learnTalent('bash') && c.talentPoints() === 0;
+        s.close();
+        const door = cottageDoor();
+        const enter = () => Game.Cottage.enter(door.x, door.y);
+        const trainers = () => ecs.getEntitiesWith(['npc']).filter(e => ecs.getComponent(e,'npc').id === 'mara');
+        enter();
+        const trainer = trainers()[0], firstPos = ecs.getComponent(trainer, 'position');
+        const cloth = Game.Places.live().layout.furniture.filter(([name]) => name === 'rug' || name === 'runner');
+        const clear = p => cloth.every(([name,x,y]) => p.x < Math.floor(x) || p.y < Math.floor(y) ||
+            p.x >= Math.ceil(x + (name === 'rug' ? 3 : 1)) || p.y >= Math.ceil(y + (name === 'rug' ? 2 : 3)));
+        const startsClear = clear(firstPos);
+        // Simulate a trainer placed by an older save, including a partially covered tile.
+        if (cloth.length) {
+            const [,x,y] = cloth[0];
+            Object.assign(firstPos, {x:Math.floor(x), y:Math.floor(y)});
+            Game.Cottage.placeTrainer();
+        }
+        const movedClear = trainers()[0] === trainer && clear(ecs.getComponent(trainer, 'position'));
+        Game.Cottage.leave();
+        enter();
+        const unique = trainers().length === 1;
+        const pos = ecs.getComponent(trainers()[0], 'position');
+        const player = ecs.getComponent(Game.world.playerEid, 'position');
+        const adj = [[1,0],[-1,0],[0,-1],[0,1]].map(([dx,dy]) => ({x:pos.x+dx,y:pos.y+dy}))
+            .find(p => Game.world.grid[p.y]?.[p.x]?.walkable);
+        Object.assign(player, adj);
+        Game.Turn.move(Game.world.playerEid, pos.x, pos.y);
+        const greeted = s.is('trainer') && s.top().say.includes("I'm Mara");
+        key('Enter');
+        const survival = ['Wet', 'fire', 'hungry', 'cold', 'bed'].every(word => s.top().say.includes(word));
+        key('Enter');
+        const advice = s.top().say.includes('dragon') && s.top().say.includes('gear');
+        key('Escape');
+        const cancelled = !Game.state.trainedByMara && !c.learnTalent('bash');
+        key('f'); key('Enter'); key('Enter'); key('Enter'); key('Enter');
+        const unlocked = s.is('menu') && s.top().page() === 'talents' && c.talentPoints() === 1;
+        key('Enter'); key('Escape');
+        key('f'); key('Enter');
+        const once = s.is('game') && c.talentPoints() === 0 && Game.state.talents.join() === 'bash';
+        Game.Controller.initGame();
+        return {hidden,startsClear,movedClear,unique,greeted,survival,advice,cancelled,unlocked,once};
+    })()`);
+    assert(Object.values(result).every(Boolean), 'cottage training and talent unlock: ' + JSON.stringify(result));
+}
+
 function testStarterCottage() {
     const result = run(`(() => {
         Game.Controller.initGame();
@@ -1377,6 +1430,7 @@ module.exports = {
     testDungeonPacks,
     testDragonAtFarthestPoint,
     testStarterCottage,
+    testCottageTrainer,
     testScreenSlideHoldsMoves,
     testStairsFade,
     testHeldKeyStepsOncePerGlide,

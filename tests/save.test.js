@@ -47,6 +47,8 @@ function testSaveAndLoad() {
             // Play a little: about the overworld, into a dungeon, gold and a step or two.
             const eid = Game.world.playerEid;
             Game.ECS.getComponent(eid, 'progress').level = 3;
+            Game.state.trainedByMara = true;
+            Game.Combat.learnTalent('bash');
             for (const x of [1, 2]) { Game.Places.save(); Game.Places.showOverworld({x, y: 0}); }
             Game.Places.save(); Game.Places.showOverworld({x: 0, y: 0});
             for (let i = 0; i < 5; i++) Game.Turn.process();
@@ -66,6 +68,11 @@ function testSaveAndLoad() {
             // A new game, then load the saved one over it.
             Game.Controller.initGame();
             const saved = saveProbe.records(store);
+            const oldRun = saveProbe.records(store);
+            delete oldRun.core.state.talents;
+            delete oldRun.core.state.trainedByMara;
+            Game.Save.apply(oldRun);
+            out.legacyPoints = Game.Combat.talentPoints();
             // Earlier local builds saved fishing guides both on the live map and at visited shores.
             saved.core.state.outings = {active: 'float'};
             saved.core.ecs.entities.push([saved.core.ecs.nextEntityId, {npc: {id: 'gary'}}]);
@@ -140,6 +147,7 @@ function testSaveAndLoad() {
     assert(result.wrote && result.placeRecords === result.places, 'the first save should write every place: ' + show);
     assert(result.same, 'a loaded run should be the run saved: ' + JSON.stringify(result.differs));
     assert(result.retiredGuidesCleared, 'loading an outing save should remove the retired guides and preserve the rest of the run');
+    assert(result.legacyPoints === 0, 'older runs meet the cottage trainer to unlock spending');
     // Objects shared between records (a place's section, also the cottage's) come apart; none within one.
     const lost = result.lostShares.filter(pair => !/\.section = /.test(pair));
     assert(lost.length === 0, 'loading should keep objects that were one object as one: ' + lost.join('; '));

@@ -154,7 +154,7 @@ Game.Cottage = (() => {
         return Math.max(left-x,x-left-2,top-y,y-top-2,0);
     }
 
-    function siteRoutes(grid, doorstep) {
+    function siteRoutes(grid, doorstep, occupied) {
         const width = grid[0].length;
         const distance = grid.map(row => row.map(() => -1));
         distance[doorstep.y][doorstep.x] = 0;
@@ -164,7 +164,7 @@ Game.Cottage = (() => {
             if (x === 0 || y === 0 || x === width-1 || y === grid.length-1) reachesEdge = true;
             for (const [dx,dy] of directions) {
                 const nx = x+dx, ny = y+dy, tile = grid[ny]?.[nx];
-                if (!tile?.walkable || tile.kind === 'cottageDoor' || tile.kind === 'dungeonEntrance' ||
+                if (!tile?.walkable || (nx === occupied?.x && ny === occupied.y) || tile.kind === 'cottageDoor' || tile.kind === 'dungeonEntrance' ||
                     distance[ny][nx] >= 0) continue;
                 distance[ny][nx] = distance[y][x]+1;
                 cells.push({x:nx,y:ny});
@@ -243,6 +243,48 @@ Game.Cottage = (() => {
         return best;
     }
 
+    const trainer = {NAME: 'Mara', LOOK: {sprite: 'mara', portrait: 'maraPortrait', glyph: 'M', color: 'teal'}};
+
+    function trainerId() {
+        return Game.ECS.getEntitiesWith(['npc']).find(eid => Game.ECS.getComponent(eid, 'npc').id === 'mara');
+    }
+
+    function besideTrainer() {
+        if (Game.Areas.where() !== 'cottage') return false;
+        const pos = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        const npc = Game.ECS.getComponent(trainerId(), 'position');
+        return !!npc && Math.abs(npc.x - pos.x) + Math.abs(npc.y - pos.y) === 1;
+    }
+
+    function placeTrainer() {
+        const home = Game.Places.live(), grid = home.grid;
+        // Rugs draw at fractional tile offsets. Keep Mara's entire tile clear of the cloth.
+        const coverings = home.layout.furniture.filter(([name]) => name === 'rug' || name === 'runner');
+        const onCloth = p => coverings.some(([name,x,y]) =>
+            p.x + 1 > x && p.x < x + (name === 'rug' ? 3 : 1) &&
+            p.y + 1 > y && p.y < y + (name === 'rug' ? 2 : 3));
+        const existing = trainerId();
+        if (existing !== undefined && !onCloth(Game.ECS.getComponent(existing, 'position'))) return;
+        const entry = {x: home.entryX, y: grid.length - 2};
+        const {cells} = siteRoutes(grid, entry);
+        const candidates = cells.slice(1).filter(p => !onCloth(p) && grid[p.y][p.x].kind !== 'cottageExit' &&
+            !Game.ECS.getEntitiesAt(p.x, p.y).length);
+        // Prefer open floor away from the entrance and keep passages clear.
+        candidates.sort((a,b) => Math.abs(a.y - 3) - Math.abs(b.y - 3));
+        const openFloor = candidates.filter(p => directions.every(([dx,dy]) => grid[p.y+dy]?.[p.x+dx]?.walkable));
+        const keepsPassagesOpen = p => siteRoutes(grid, entry, p).cells.length === cells.length - 1;
+        const spot = openFloor.find(keepsPassagesOpen) || candidates.find(keepsPassagesOpen);
+        if (!spot) return;
+        if (existing !== undefined) {
+            Object.assign(Game.ECS.getComponent(existing, 'position'), spot);
+            return;
+        }
+        const eid = Game.ECS.createEntity();
+        Game.ECS.addComponent(eid, 'position', spot);
+        Game.ECS.addComponent(eid, 'npc', {id: 'mara'});
+        Game.ECS.addComponent(eid, 'descriptor', {name: trainer.NAME, ...trainer.LOOK});
+    }
+
     function enter(x, y) {
         Game.Soundscape.door();
         Game.Places.save();
@@ -262,6 +304,7 @@ Game.Cottage = (() => {
         }
         Game.Places.showCottage();
         arrive({x:home.entryX,y:home.grid.length-2}, 'You step into the cottage.');
+        placeTrainer();
     }
 
     function arrive(position, message) {
@@ -280,5 +323,5 @@ Game.Cottage = (() => {
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
+    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

@@ -218,6 +218,221 @@ function testDungeonMoves() {
     for (const [type, passed] of Object.entries(result)) assert(passed, type + ' should use its dungeon move');
 }
 
+function testStarterTalents() {
+    const result = run(`(() => {
+        ${ARENA}
+        const combat = Game.Combat;
+        const out = {};
+        Game.state.trainedByMara = true;
+        key('i');
+        S.top().showPage('talents');
+        key('ArrowRight');
+        key('ArrowDown');
+        key('Enter');
+        out.prerequisite = S.top().talent.id === 'precision' && combat.talentPoints() === 1;
+        key('ArrowUp');
+        key('Enter');
+        out.first = Game.state.talents.join() === 'cheapShot' && combat.talentPoints() === 0;
+        out.locked = !combat.learnTalent('bash');
+        key('Escape');
+        combat.gainXP(combat.xpForNextLevel(1) + combat.xpForNextLevel(2));
+        out.levels = combat.talentPoints() === 2 && !combat.learnTalent('cheapShot')
+            && combat.learnTalent('bash') && combat.learnTalent('firebolt') && combat.talentPoints() === 0;
+        Game.ECS.destroyEntity(goblin);
+        const spider = Game.Monsters.createFromData(Game.Monsters.dataFor('spider'), ppos.x + 1, ppos.y);
+        Game.ECS.getComponent(spider, 'health').hp = 999;
+        const random = Math.random;
+        try {
+            Math.random = () => 0.5;
+            B.begin(spider, 'player');
+            const use = id => B.act({type: 'talent', id, target: 0});
+            const opening = use('cheapShot');
+            const late = use('cheapShot');
+            out.opener = opening.spent && !late.spent && B.current().round === 1;
+            const bash = use('bash');
+            out.interrupt = bash.some(b => b.text.includes('interrupt')) && !bash.some(b => b.target === 'hero');
+            const normal = B.act({type: 'fight'});
+            out.damage = opening[0].amount === 2 * normal[0].amount;
+            Math.random = () => 0.99;
+            const screen = S.top();
+            screen.afterStory(Date.now());
+            key('ArrowUp'); // Wrap from Fight to Firebolt in the first column.
+            key('Enter');
+            out.cast = screen.beat?.talent === 'firebolt' && screen.beat.amount > 0;
+            key('Escape');
+            B.end();
+            S.close('battle');
+            const prog = Game.ECS.getComponent(player, 'progress');
+            while (prog.level < 9) combat.gainXP(prog.next - prog.xp);
+            key('i');
+            S.top().showPage('talents');
+            key('ArrowDown');
+            for (let i = 0; i < 6; i++) {
+                key('Enter');
+                key('ArrowRight');
+            }
+            // Sidestep is now an opening branch. Learn Flashpoint beyond Sear as well.
+            prog.level++;
+            key('ArrowDown'); key('ArrowRight'); key('Enter');
+            out.branches = Game.state.talents.length === 10 && combat.talentPoints() === 0;
+            key('Escape');
+            B.begin(spider, 'player');
+            out.passives = !use('ambush').spent && S.top().commands.length === 8;
+            const strongOpener = use('cheapShot');
+            out.rogue = strongOpener[0].kind === 'strike' && strongOpener[0].amount % 3 === 0;
+            Math.random = () => 0.2;
+            const upgradedBash = use('bash')[0];
+            const upgradedBolt = use('firebolt')[0];
+            const plain = B.act({type: 'fight'})[0];
+            out.spells = upgradedBash.amount === plain.amount && upgradedBolt.critical
+                && upgradedBolt.amount === Math.floor(plain.amount * 1.5);
+            const exposed = combat.strike(spider, player).amount;
+            out.guard = combat.strike(spider, player, {guarding: true}).amount === Math.max(1, Math.floor(exposed / 3));
+        } finally {
+            Math.random = random;
+            B.end();
+            S.close('battle');
+        }
+        return out;
+    })()`);
+    for (const [name, passed] of Object.entries(result)) assert(passed, 'starter talents: ' + name);
+}
+
+function testDeepTalents() {
+    const result = run(`(() => {
+        ${ARENA}
+        const C = Game.Combat, out = {};
+        Game.state.trainedByMara = true;
+        const prog = Game.ECS.getComponent(player, 'progress');
+        const routes = [
+            ['bash','slam','riposte','pummel','pummel','unbroken'],
+            ['bash','bulwark','secondWind','shieldWall','lastStand','unbroken'],
+            ['cheapShot','ambush','poisonBlade','poisonBlade','poisonBlade','vanish'],
+            ['cheapShot','sidestep','countercut','countercut','precision','vanish'],
+            ['firebolt','sear','ignite','ignite','combustion','meteor'],
+            ['firebolt','sear','flashpoint','frostNova','frostNova','meteor']
+        ];
+        out.paths = routes.every(route => {
+            Game.state.talents = [];
+            prog.level = 6;
+            const cap = route.at(-1);
+            for (const id of route.slice(0,-1)) {
+                if (C.learnTalent(cap) || !C.learnTalent(id)) return false;
+            }
+            if (!C.learnTalent(cap) || C.talentPoints() !== 0) return false;
+            prog.level = 10;
+            const root = C.talents.find(t => t.id === route[0]);
+            for (const other of routes.filter(r => r[0] === root.id)) {
+                for (const id of other) C.learnTalent(id);
+            }
+            if (root.id === 'firebolt') C.learnTalent('frostNova');
+            return C.spentInTree(root) === 10 && C.talentPoints() === 0;
+        });
+        Game.state.talents = C.talents.map(t => t.id);
+        Game.ECS.destroyEntity(goblin);
+        hp.hp = hp.maxHp = 1000;
+        const random = Math.random;
+        Math.random = () => 0.5;
+        function start(type, pair = false) {
+            const create = dx => {
+                const eid = Game.Monsters.createFromData(Game.Monsters.dataFor(type), ppos.x + dx, ppos.y);
+                Object.assign(Game.ECS.getComponent(eid,'health'), {hp:1000,maxHp:1000});
+                return eid;
+            };
+            const first = create(1), other = pair && create(-1);
+            B.begin(first,'player');
+            if (other) B.begin(other,'player');
+            return B.current();
+        }
+        function stop() {
+            for (const f of B.current().foes) Game.ECS.destroyEntity(f.eid);
+            B.end(); S.close('battle');
+        }
+        const use = (id, target=0) => B.act({type:'talent', id, target});
+        const heroHit = beats => beats.find(b => b.actor === 'hero' && b.kind === 'strike');
+        const guard = () => B.act({type:'guard'});
+        try {
+            let b = start('goblin',true);
+            const frost = use('frostNova');
+            const frozen = b.foes.every(f => f.frozen);
+            const shatter = heroHit(use('firebolt'));
+            const burn = b.foes[0].burn;
+            const wasted = use('combustion',1);
+            const blast = heroHit(use('combustion'));
+            out.mage = frost.spent && frozen && shatter.critical && burn.turns === 1 &&
+                !wasted.spent && blast.amount === burn.damage * 3 && !b.foes[0].burn;
+            out.coldSnap = use('frostNova').spent && !use('frostNova').spent;
+            const meteor = use('meteor');
+            out.meteor = meteor.filter(hit => hit.talent === 'meteor').length === 2 && !use('meteor').spent;
+            Game.ECS.getComponent(b.foes[0].eid,'health').hp = 1;
+            use('firebolt');
+            out.wildfire = !b.foes[0].alive && !!b.foes[1].burn;
+            stop();
+
+            b = start('goblin', true);
+            const opening = heroHit(use('cheapShot'));
+            const poisoned = b.foes[0].poison?.turns === 2;
+            const twisted = heroHit(B.act({type:'fight'}));
+            const dodge = use('sidestep');
+            out.rogue = poisoned && twisted.amount === Math.floor(opening.amount / 3 * 1.5) &&
+                dodge.some(hit => hit.text.includes('Countercut')) && b.opener && !use('sidestep').spent;
+            Game.ECS.getComponent(b.foes[0].eid,'health').hp = 1;
+            const round = b.round;
+            out.quickdraw = use('cheapShot').spent && b.round === round && !b.foes[0].alive;
+            const vanish = use('vanish');
+            out.vanish = vanish.some(hit => hit.text.includes('loses track')) && b.opener && !use('vanish').spent;
+            stop();
+
+            b = start('goblin');
+            out.pummel = use('bash').some(hit => hit.text.includes('staggers'));
+            hp.hp = 500;
+            const wind = guard();
+            out.secondWind = wind.some(hit => hit.kind === 'heal' && hit.amount === 100) &&
+                !guard().some(hit => hit.text.includes('Second Wind'));
+            stop();
+            b = start('spider');
+            guard();
+            const before = b.round, interrupt = use('bash');
+            out.riposte = interrupt.some(hit => hit.text.includes('Riposte')) && before === b.round;
+            const enemyHP = Game.ECS.getComponent(b.foes[0].eid,'health');
+            enemyHP.hp = b.foes[0].hp = 200;
+            out.executioner = heroHit(use('bash')).amount === 2 * heroHit(interrupt).amount;
+            stop();
+            b = start('goblin',true);
+            const healthBefore = hp.hp, wall = use('shieldWall');
+            const interrupted = b.round === 0 && b.foes[1].turnsTaken === 0;
+            guard();
+            out.wall = interrupted && wall.some(hit => hit.text.includes('Unbroken')) &&
+                hp.hp >= healthBefore && b.round === 1 && !use('shieldWall').spent;
+            hp.hp = 1;
+            const last = B.act({type:'fight'});
+            out.lastStand = last.some(hit => hit.text.includes('Last Stand')) && b.over === 'lost';
+            stop();
+            hp.hp = hp.maxHp;
+            b = start('goblin');
+            use('firebolt');
+            Game.ECS.getComponent(b.foes[0].eid,'health').hp = 1;
+            const kills = Game.stats.enemiesKilled;
+            guard();
+            out.burnVictory = b.over === 'won' && Game.stats.enemiesKilled === kills + 1;
+            stop();
+            const ambusher = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), ppos.x + 1, ppos.y);
+            Game.ECS.getComponent(ambusher,'health').hp = 1;
+            // The opening swing misses, then Countercut hits.
+            let firstRoll = true;
+            Math.random = () => { if (firstRoll) { firstRoll = false; return 0.99; } return 0.5; };
+            B.begin(ambusher,'foes');
+            out.openingCounter = B.current().over === 'won';
+        } finally {
+            Math.random = random;
+            if (B.current()) stop();
+            Game.Controller.initGame();
+        }
+        return out;
+    })()`);
+    for (const [name, passed] of Object.entries(result)) assert(passed, 'deep talents: ' + name);
+}
+
 function testDragonBreath() {
     const result = run(`(() => {
         ${ARENA}
@@ -403,6 +618,8 @@ function testLosingABattle() {
 }
 
 module.exports = {
+    testDeepTalents,
+    testStarterTalents,
     testSteppingBesideAMonsterGivesPlayerInitiative,
     testBattleHungerAndEffects,
     testFourEnemiesReachPlayerTogether,

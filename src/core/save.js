@@ -231,6 +231,7 @@ Game.Save = (function() {
         Game.ECS.restore(core.ecs);
         // The live place's things are the entities just put back, so its grid is all to show.
         Game.world.grid = Game.world.places[Game.Places.liveKey()].grid;
+        if (Game.Areas.where() === 'cottage') Game.Cottage.placeTrainer();
         Game.Fishing.stowLegacyCatches();
         if (Game.Areas.where() === 'shore' && !Game.Angler.state().met) Game.Angler.arrive();
         Game.Vision.update(Game.world.playerEid);

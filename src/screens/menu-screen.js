@@ -1,5 +1,5 @@
 /** =========================
- *  The menu (Esc, or I): five pages on the walls of a five-sided room you
+ *  The menu (Esc, or I): six pages on the walls of a six-sided room you
  *  stand inside. Q and E (or Tab, or [ and ]) turn the room to the next
  *  page; the pages either side show at an angle, receding, so you can see
  *  what's next. It opens on the page it was last left on.
@@ -20,6 +20,7 @@
  *                      stringer, what's been kept today, and the catch log;
  *                      gathering bait is available from the start
  *    SETTINGS          the volumes and the controls' layout (Game.Settings)
+ *    TALENTS           learn a combat move with a point earned at each level
  *
  *  On the items page the cursor moves over the gear slots and the pack.
  *  Enter uses the item under it (gear comes off, or goes on, and the menu
@@ -53,21 +54,36 @@
         {id: 'time', title: 'TIME & WEATHER', draw: renderTimePage},
         {id: 'items', title: 'ITEMS & GEAR', draw: renderItemsPage},
         {id: 'fishing', title: 'FISHING', draw: renderFishingPage},
-        {id: 'settings', title: 'SETTINGS', draw: renderSettingsPage}
+        {id: 'settings', title: 'SETTINGS', draw: renderSettingsPage},
+        {id: 'talents', title: 'TALENTS', draw: renderTalentsPage}
     ];
 
     const PAGE_W = 660, PAGE_H = 540;   // a page, as it shows facing you
     const CX = 400, CY = 372;           // the middle of the page facing you, on screen
-    const TURN = 360 / PAGES.length;    // degrees from one wall to the next
-    const HALF = Math.tan(Math.PI / PAGES.length);   // the walls are 1 from the middle of the room, 2 * HALF wide
-    const FOCAL = PAGE_W / 2 / HALF;
-    const WALL_H = 2 * HALF * PAGE_H / PAGE_W;
     const STRIP = 2;                    // screen columns per ray
     const TURN_RATE = 11;               // how quickly a turn eases in (per second)
-    const pageIndex = id => PAGES.findIndex(p => p.id === id);
-    const wrap = i => ((i % PAGES.length) + PAGES.length) % PAGES.length;
-    let lastPage = pageIndex('items');   // the page the menu was last left on
+    let lastPage = 'items';
     const canvases = [];                 // a canvas for each page, made when first drawn
+
+    const roots = Game.Combat.talents.filter(t => !t.parent);
+    const treeColors = ['#e8a16b', '#94c780', '#88bdf1'];
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const treeCenters = [120, 330, 540];
+    const layouts = [
+        [['bash'], ['slam','bulwark'], ['riposte','secondWind'], ['pummel','shieldWall'], [null,'lastStand'], ['unbroken']],
+        [['cheapShot'], ['ambush','precision','sidestep'], ['poisonBlade','countercut'], ['vanish']],
+        [['firebolt'], ['sear'], ['ignite','flashpoint'], ['combustion','frostNova'], ['meteor']]
+    ];
+    const talentNodes = layouts.flatMap((rows, tree) => rows.flatMap((row, tier) =>
+        row.flatMap((id, lane) => {
+            if (!id) return [];
+            const ranks = Game.Combat.ranksOf(id);
+            const spacing = row.length === 3 ? 65 : 98;
+            return [{talent: ranks[0], ranks, tree, tier,
+                x: treeCenters[tree] + (lane - (row.length - 1) / 2) * spacing,
+                y: 112 + Math.round(255 * tier / (rows.length - 1)), width: row.length === 3 ? 57 : 94}];
+        })));
+    const rankCount = ranks => ranks.filter(t => Game.state.talents.includes(t.id)).length;
 
     // --- The items page's layout ---
 
@@ -93,39 +109,52 @@
         // the item under the cursor couldn't be used, {text, index};
         // restarting: R was pressed once; setting: the row picked on the settings page.
         create() {
-            this.turn = lastPage;
-            this.yaw = lastPage * TURN - 24;   // swings in as it opens
+            this.pages = Game.state.trainedByMara ? PAGES : PAGES.filter(p => p.id !== 'talents');
+            this.angle = 360 / this.pages.length;
+            this.walls = this.pages.map((page, k) => {
+                const a = k * this.angle * Math.PI / 180;
+                return {nx: Math.sin(a), nz: Math.cos(a), rx: Math.cos(a), rz: -Math.sin(a)};
+            });
+            this.turn = this.pages.findIndex(p => p.id === lastPage);
+            if (this.turn < 0) this.turn = this.pages.findIndex(p => p.id === 'items');
+            this.yaw = this.turn * this.angle - 24;
             this.cursor = {area: 'pack', cell: 0};
             this.notice = null;
             this.restarting = false;
             this.setting = 0;
+            this.talent = roots[0];
         },
 
         /** The id of the page facing you (or being turned to). */
         page() {
-            return PAGES[wrap(this.turn)].id;
+            return this.pages[this.wrap(this.turn)].id;
+        },
+
+        wrap(i) {
+            const n = this.pages.length;
+            return ((i % n) + n) % n;
         },
 
         /** Turn the room by the given number of pages. */
         turnBy(by) {
             this.turn += by;
             this.notice = null;
-            lastPage = wrap(this.turn);
+            lastPage = this.page();
         },
 
         /** Turn straight to page `id` (the short way round). */
         showPage(id) {
-            const i = pageIndex(id);
+            const i = this.pages.findIndex(p => p.id === id);
             if (i < 0) return;
-            let by = wrap(i - this.turn);
-            if (by > PAGES.length / 2) by -= PAGES.length;
+            let by = this.wrap(i - this.turn);
+            if (by > this.pages.length / 2) by -= this.pages.length;
             this.turn += by;
             this.notice = null;
-            lastPage = i;
+            lastPage = id;
         },
 
         update(dt) {
-            const target = this.turn * TURN;
+            const target = this.turn * this.angle;
             this.yaw += (target - this.yaw) * (1 - Math.exp(-dt * TURN_RATE));
             if (Math.abs(target - this.yaw) < 0.05) this.yaw = target;
         },
@@ -170,6 +199,11 @@
                 return;
             }
             const step = Keys.direction(key);
+            if (page === 'talents') {
+                if (step) this.moveTalent(step[0], step[1]);
+                else if (!e.repeat && Keys.isConfirm(key, e)) this.learnSelected();
+                return;
+            }
             if (page === 'settings') {
                 if (step && step[1]) this.setting = Game.Settings.move(this.setting, step[1]);
                 else if (step) Game.Settings.change(this.setting, step[0]);
@@ -190,6 +224,38 @@
                     this.use();
                 }
             }
+        },
+
+        moveTalent(dx, dy) {
+            const current = talentNodes.find(n => n.talent === this.talent);
+            if (dx) {
+                const row = talentNodes.filter(n => n.tier === current.tier);
+                this.talent = row[Game.Util.clamp(row.indexOf(current) + dx, 0, row.length - 1)].talent;
+            } else {
+                // Follow the selected branch across sparse tiers.
+                const tree = talentNodes.filter(n => n.tree === current.tree);
+                let next = tree.filter(n => dy > 0
+                    ? current.ranks.some(r => r.id === n.talent.parent || r.id === n.talent.alternate)
+                    : n.ranks.some(r => r.id === current.talent.parent || r.id === current.talent.alternate));
+                if (!next.length) next = tree.filter(n => n.tier === current.tier + dy);
+                next.sort((a,b) => Math.abs(a.x-current.x) - Math.abs(b.x-current.x) || a.x-b.x);
+                if (next.length) this.talent = next[0].talent;
+            }
+        },
+
+        learnSelected() {
+            if (Game.Combat.learnTalent(this.talent.id)) Game.Controller.saveNow();
+        },
+
+        click(e) {
+            if (this.page() !== 'talents' || Math.abs(this.yaw - this.turn * this.angle) > 1) return;
+            const canvas = document.getElementById('gameCanvas');
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * canvas.width / rect.width - CX + PAGE_W / 2;
+            const y = (e.clientY - rect.top) * canvas.height / rect.height - CY + PAGE_H / 2;
+            const node = talentNodes.find(n => Math.abs(n.x - x) <= n.width / 2 && y >= n.y - 16 && y <= n.y + 31);
+            if (node) this.talent = node.talent;
+            else if (x >= 478 && x <= 628 && y >= 489 && y <= 527) this.learnSelected();
         },
 
         /** Move the cursor a square: around the pack, across to the gear and back. */
@@ -264,21 +330,18 @@
 
     // Wall k faces you when the room is turned k walls round: its normal
     // (pointing out, away from you) and the direction along it to the right.
-    const WALLS = PAGES.map((page, k) => {
-        const a = k * TURN * Math.PI / 180;
-        return {nx: Math.sin(a), nz: Math.cos(a), rx: Math.cos(a), rz: -Math.sin(a)};
-    });
-
     function renderMenu(screen, screenCtx) {
+        const HALF = Math.tan(Math.PI / screen.pages.length);
+        const FOCAL = PAGE_W / 2 / HALF, WALL_H = 2 * HALF * PAGE_H / PAGE_W;
         const canvas = screenCtx.canvas;
         const yaw = screen.yaw * Math.PI / 180;
         const fx = Math.sin(yaw), fz = Math.cos(yaw);   // straight ahead
-        const facing = wrap(screen.turn);
-        const atRest = screen.yaw === screen.turn * TURN;
+        const facing = screen.wrap(screen.turn);
+        const atRest = screen.yaw === screen.turn * screen.angle;
 
         // Draw the pages that can be seen (any not turned right away from you).
-        const visible = WALLS.map(w => w.nx * fx + w.nz * fz > -0.3);
-        PAGES.forEach((page, k) => {
+        const visible = screen.walls.map(w => w.nx * fx + w.nz * fz > -0.3);
+        screen.pages.forEach((page, k) => {
             if (!visible[k]) return;
             const c = pageCanvas(k);
             if (!c) return;
@@ -306,7 +369,7 @@
             const d = (x - CX) / FOCAL;
             return [d * cos + sin, -d * sin + cos];
         };
-        WALLS.forEach((w, k) => {
+        screen.walls.forEach((w, k) => {
             if (!visible[k] || !canvases[k] || (atRest && k === facing)) return;
             const src = canvases[k];
             const shade = 0.42 * (1 - Math.max(0, w.nx * fx + w.nz * fz));
@@ -351,19 +414,20 @@
     // to turn to them, and a dot for each page; the keys at the bottom.
     function renderOverlay(screen, canvas) {
         ctx.textBaseline = 'top';
-        const facing = wrap(screen.turn);
-        text(Game.controlHint('< Q  ', '') + PAGES[wrap(facing - 1)].title, 18, 18, '#99a', 15);
-        text(PAGES[wrap(facing + 1)].title + Game.controlHint('  E >', '  >'), canvas.width - 18, 18, '#99a', 15, 'right');
-        PAGES.forEach((page, i) => {
+        const facing = screen.wrap(screen.turn);
+        text(Game.controlHint('< Q  ', '') + screen.pages[screen.wrap(facing - 1)].title, 18, 18, '#99a', 15);
+        text(screen.pages[screen.wrap(facing + 1)].title + Game.controlHint('  E >', '  >'), canvas.width - 18, 18, '#99a', 15, 'right');
+        screen.pages.forEach((page, i) => {
             ctx.fillStyle = i === facing ? '#ffe066' : '#445';
             ctx.beginPath();
-            ctx.arc(CX + (i - (PAGES.length - 1) / 2) * 18, 27, i === facing ? 5 : 4, 0, Math.PI * 2);
+            ctx.arc(CX + (i - (screen.pages.length - 1) / 2) * 18, 27, i === facing ? 5 : 4, 0, Math.PI * 2);
             ctx.fill();
         });
         const page = screen.page();
         let keys;
         if (Game.handheld()) {
             const action = page === 'items' ? 'A: use/wear   '
+                : page === 'talents' ? 'Stick: choose   A: learn   '
                 : page === 'fishing' ? (Game.Tackle.owned() ? 'A: tackle box   ' : 'A: rigs / bait   ')
                 : page === 'settings' ? 'Stick: choose and change   ' : '';
             keys = action + 'Select: next page   B: close';
@@ -372,6 +436,7 @@
                 : page === 'items' ? 'Enter: use/wear   D: drop   ' + (Game.Tackle.owned() ? 'T: tackle   ' : '') + 'Q/E: turn   Esc: close'
                 : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : 'Enter: rigs / bait   ') + 'Left/Right: turn   Esc: close'
                 : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
+                : page === 'talents' ? 'Arrows: choose   Enter: learn   Q/E: turn   Esc: close'
                 : page === 'settings' ? 'Up/Down: choose   Left/Right: change   Q/E: turn   Esc: close'
                 : 'Left/Right: turn   Esc: close';
         }
@@ -418,6 +483,154 @@
         ctx.strokeRect(7.5, 7.5, PAGE_W - 15, PAGE_H - 15);
         text(page.title, 28, 20, '#ff6', 26);
         divider(60);
+    }
+
+    // ===== TALENTS =====
+
+    // Twelve-pixel emblems, from deep shadow (1) to a bright edge (3).
+    const emblems = {
+        bash: ['.....33.....','..33322333..','.3222332221.','.3212332121.','.3212332121.','.3212332121.','..32233221..','..32233221..','...322221...','....3221....','.....31.....','............'],
+        cheapShot: ['..........33','.........332','........332.','.......332..','......332...','..3..332....','..23332.....','...232......','...1232.....','..22..21....','.31.........','31..........'],
+        firebolt: ['..........3.','........322.','......3221..','.....3221.2.','...22221.2..','..2332221...','.23333221...','.2333221....','.222221.....','..1111......','............','............'],
+        slam: ['.3....3...3.','..2...2..2..','...1....1...','....33333...','..333222233.','..322222221.','..322222221.','...3222221..','....32221...','..2..321..2.','.3....1....3','............'],
+        bulwark: ['............','.33..33..33.','.32..32..32.','.3333333332.','.2221222121.','.3333333332.','.2122212221.','.3333333332.','.2221331221.','.2221..1221.','33331..13333','............'],
+        ambush: ['3..........3','33........33','.33......33.','..32....23..','...32..23...','....3223....','....2332....','..332..233..','...12..21...','..22....22..','.31......13.','............'],
+        precision: ['.....33.....','...222222...','..21.33.12..','.21......12.','.2...33...2.','333.3223.333','333.3223.333','.2...33...2.','.21......12.','..21.33.12..','...222222...','.....33.....'],
+        sear: ['......2.....','.....22.....','.....322..2.','..2.3322.22.','..223322222.','.2223332221.','.2233333221.','.2233333221.','..22333221..','...223221...','....1111....','............'],
+        flashpoint: ['.....3......','..2..3...2..','...223..2...','....2322....','..2223322...','333333333333','..2233322...','....2322....','...2.32.2...','..2..3...2..','.....3......','............']
+    };
+
+    // Compact pixel silhouettes for the deeper tiers.
+    const marks = {
+        riposte: ['.....33','....32.','.3.32..','.232...','..23...','.2..22.','3......'],
+        secondWind: ['.......','.333.33','...22.2','3333.22','..2222.','.22....','.......'],
+        pummel: ['.3.3.3.','.222222','3222222','3222221','.22221.','..211..','..211..'],
+        shieldWall: ['33.3.33','2233322','2221222','3333333','2122212','3333333','2211122'],
+        executioner: ['...333.','...2233','..2.222','.2...21','32.....','2......','.......'],
+        lastStand: ['.33.33.','3223222','322.222','.22222.','..222..','...2...','...3...'],
+        unbroken: ['3.....3','32.3.23','3223223','.33333.','.22222.','..323..','...3...'],
+        poisonBlade: ['.....33','....32.','...32..','.332..2','..23.22','.21...2','31.....'],
+        sidestep: ['..33...','..23..3','..22.32','.32.32.','32..2..','....222','....333'],
+        twist: ['..3333.','.32...3','..2...2','...2.2.','....3..','..32.3.','.3.....'],
+        countercut: ['33....3','.23..32','..2332.','...33..','..32.3.','.32...3','33.....'],
+        quickdraw: ['....333','...322.','33.22..','..32...','3323...','.2..2..','3......'],
+        feint: ['.33333.','32...23','....23.','.3332..','.32....','..2....','.......'],
+        vanish: ['..333..','.32223.','3211123','32.3.23','.22122.','..2.2..','.2...2.'],
+        ignite: ['...3...','..32.2.','.23222.','2233322','2233321','.22221.','..111..'],
+        frostNova: ['3..3..3','.32323.','..333..','3332333','..333..','.32323.','3..3..3'],
+        wildfire: ['.3...2.','.32.32.','232.232','2322322','2332332','.22222.','..111..'],
+        shatter: ['..3.3..','.32..32','322.222','.32.22.','..2..2.','.3..2..','....1..'],
+        combustion: ['.3...3.','..2.2..','3223223','.23332.','3223223','..2.2..','.3...3.'],
+        coldSnap: ['3...3..','.3..32.','333..32','.3..32.','3..32..','..32...','..3....'],
+        meteor: ['.....33','...332.','..322.2','.23322.','322322.','322221.','.2111..']
+    };
+
+    function drawTalentNode(node, selected) {
+        const {talent, x, y, tree} = node;
+        const count = rankCount(node.ranks), learned = count > 0;
+        const accent = treeColors[tree];
+        ctx.fillStyle = '#080b12';
+        ctx.fillRect(x - 15, y - 15, 30, 30);
+        ctx.strokeStyle = learned ? '#ffda75' : '#fff';
+        ctx.lineWidth = learned ? 3 : 2;
+        ctx.strokeRect(x - 14, y - 14, 28, 28);
+        const palette = learned ? ['', ['#824621', '#435a32', '#37527b'][tree], accent, '#fff4d8']
+            : ['', '#393939', '#696969', '#a1a1a1'];
+        const pixels = emblems[talent.id] || marks[talent.id];
+        const scale = pixels.length === 12 ? 2 : 3;
+        const half = Math.floor(pixels.length * scale / 2);
+        pixels.forEach((row, j) => {
+            for (let i = 0; i < row.length; i++) {
+                if (row[i] === '.') continue;
+                ctx.fillStyle = palette[row[i]];
+                ctx.fillRect(x - half + i * scale, y - half + j * scale, scale, scale);
+            }
+        });
+        if (selected) {
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.moveTo(x - 24, y - 4);
+            ctx.lineTo(x - 18, y);
+            ctx.lineTo(x - 24, y + 4);
+            ctx.fill();
+        }
+        if (node.ranks.length > 1) {
+            ctx.fillStyle = '#10141e';
+            ctx.fillRect(x+8, y+3, 23, 13);
+            text(count + '/' + node.ranks.length, x+19, y+3, learned ? '#ffe193' : '#c1c4ce', 11, 'center');
+        }
+        text(talent.name, x, y + 17, learned ? '#ffe193' : selected ? '#fff' : '#c1c4ce', 13, 'center', node.width);
+    }
+
+    function renderTalentsPage(screen) {
+        const points = Game.Combat.talentPoints();
+        const dashOffset = reducedMotion?.matches ? 0 : -(Date.now() % 1200) / 150;
+        text(points + (points === 1 ? ' point available' : ' points available'), 628, 25, '#ffe193', 18, 'right');
+        roots.forEach((root, i) => {
+            const x = treeCenters[i], accent = treeColors[i];
+            const bg = ctx.createLinearGradient(0, 74, 0, 365);
+            bg.addColorStop(0, ['#362722', '#243329', '#222e42'][i]);
+            bg.addColorStop(1, '#141722');
+            ctx.fillStyle = bg;
+            ctx.fillRect(x - 100, 68, 200, 332);
+            ctx.fillStyle = accent;
+            ctx.fillRect(x - 100, 68, 200, 2);
+            const nodes = talentNodes.filter(n => n.tree === i);
+            const count = Game.Combat.spentInTree(root);
+            text(root.tree.toUpperCase() + '  ' + count + '/10', x, 75, accent, 17, 'center');
+            for (const n of nodes) {
+                const owned = Game.state.talents.includes(n.talent.id);
+                const available = !owned && points > 0 && Game.Combat.unlocked(n.talent);
+                for (const p of nodes) {
+                    const prerequisite = p.ranks.find(r => r.id === n.talent.parent || r.id === n.talent.alternate);
+                    if (!prerequisite) continue;
+                    const connected = Game.state.talents.includes(prerequisite.id);
+                    const dashed = available && connected;
+                    ctx.save();
+                    ctx.strokeStyle = connected && owned ? accent : dashed ? '#aaa' : '#515665';
+                    if (dashed) {
+                        ctx.setLineDash([4, 4]);
+                        ctx.lineDashOffset = dashOffset;
+                    }
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y + 31);
+                    const bend = Math.round((p.y + 31 + n.y - 19) / 2);
+                    ctx.lineTo(p.x, bend);
+                    ctx.lineTo(n.x, bend);
+                    ctx.lineTo(n.x, n.y - 15);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+        });
+        talentNodes.forEach(node => drawTalentNode(node, screen.talent === node.talent));
+
+        const t = screen.talent;
+        const ranks = Game.Combat.ranksOf(t.id);
+        const count = rankCount(ranks), learned = count === ranks.length;
+        const next = ranks[count] || ranks[ranks.length - 1];
+        const locked = !learned && !Game.Combat.unlocked(next);
+        const status = learned ? 'Learned' : locked ? 'Locked' : points ? (count ? 'Upgrade · 1 point' : 'Learn · 1 point') : 'Needs 1 point';
+        const available = !learned && !locked && points > 0;
+        divider(405);
+        text(t.name + (ranks.length > 1 ? '  ' + count + '/' + ranks.length : ''), 32, 410, '#fff0c3', 24);
+        text(t.parent && !t.action ? 'Passive upgrade' : 'Battle ability', 628, 416, '#aab2c4', 15, 'right');
+        if (locked) {
+            const parents = [next.parent,next.alternate].filter(Boolean).map(id => {
+                const group = Game.Combat.ranksOf(id);
+                return group[0].name + (group.length > 1 ? ' ' + (group.findIndex(r => r.id === id) + 1) + '/' + group.length : '');
+            });
+            text('Requires ' + (next.alternate ? '5 tree points and ' : '') + parents.join(' or '), 32, 502, '#d2c5ac', 14, 'left', 436);
+        }
+        ctx.font = font(16);
+        const rankName = next === t ? '' : next.name + '. ';
+        const effect = (ranks.length > 1 ? 'Rank ' + (ranks.indexOf(next) + 1) + ' · ' + rankName : '') + next.desc;
+        Game.Draw.wrapLines(ctx, effect, 596).forEach((line, i) =>
+            text(line, 32, 438 + i * 18, '#e1e3ed', 16));
+        ctx.fillStyle = available ? '#584622' : '#252836';
+        ctx.fillRect(478, 489, 150, 38);
+        text(status, 553, 501, available ? '#ffe698' : '#c1c5ce', 15, 'center', 138);
     }
 
     // ===== SETTINGS =====

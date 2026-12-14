@@ -75,6 +75,8 @@
             this.queue = Game.Battle.opening();
             this.beat = null;
             this.command = 0;
+            this.commands = COMMANDS.concat(Game.Combat.talents.filter(t => (!t.parent || t.action) && Game.state.talents.includes(t.id))
+                .map(t => [t.name, 'talent', t.id]));
             this.target = 0;
             this.items = [];
             this.itemAt = 0;
@@ -142,9 +144,13 @@
                     break;
                 case 'command':
                     if (step) {
-                        // A 2×2 grid: left and right change the column, up and down the row.
-                        if (step[0]) this.command ^= 1;
-                        if (step[1]) this.command ^= 2;
+                        // Wrap vertically within the selected column.
+                        if (step[0] && (this.command ^ 1) < this.commands.length) this.command ^= 1;
+                        if (step[1]) {
+                            const col = this.command % 2;
+                            const rows = Math.ceil((this.commands.length - col) / 2);
+                            this.command = col + 2 * ((Math.floor(this.command / 2) + step[1] + rows) % rows);
+                        }
                         this.note = null;
                     } else if (confirm) {
                         this.choose(now);
@@ -153,11 +159,14 @@
                 case 'target': {
                     const standing = this.standing();
                     if (step) {
+                        this.note = null;
                         const at = standing.indexOf(this.target);
                         const by = step[0] || step[1];
                         this.target = standing[(at + by + standing.length) % standing.length];
                     } else if (confirm) {
-                        this.act({type: 'fight', target: this.target}, now);
+                        const why = Game.Battle.unavailable(this.attack.id, this.battle.foes[this.target]);
+                        if (why) this.note = why;
+                        else this.act({...this.attack, target: this.target}, now);
                     } else if (back) {
                         this.mode = 'command';
                     }
@@ -226,11 +235,21 @@
         },
 
         choose(now) {
-            const what = COMMANDS[this.command][1];
-            if (what === 'fight') {
+            const [, what, id] = this.commands[this.command];
+            if (what === 'fight' || what === 'talent') {
+                this.note = Game.Battle.unavailable(id);
+                if (this.note) {
+                    return;
+                }
+                const talent = Game.Combat.talents.find(t => t.id === id);
+                if (talent?.action === 'self' || talent?.action === 'all') {
+                    this.act({type: what, id}, now);
+                    return;
+                }
+                this.attack = {type: what, id};
                 const standing = this.standing();
                 if (standing.length === 1) {
-                    this.act({type: 'fight', target: standing[0]}, now);
+                    this.act({...this.attack, target: standing[0]}, now);
                 } else {
                     if (standing.indexOf(this.target) === -1) this.target = standing[0];
                     this.mode = 'target';
@@ -284,12 +303,15 @@
 
         // Start beat `b`'s animation: who lunges, what lands, the numbers.
         play(b, now) {
-            const lunges = !b.breath && b.actor !== undefined && b.actor !== 'item' && ['strike', 'miss', 'warded'].indexOf(b.kind) !== -1;
-            const hit = now + (b.breath ? 300 : lunges ? LUNGE * 0.55 : b.actor === 'item' ? 150 : 0);
+            const meteor = b.talent === 'meteor';
+            const fire = b.breath || b.talent === 'firebolt' || meteor;
+            const lingering = ['poison','burn','combustion'].includes(b.talent);
+            const lunges = !fire && !lingering && b.actor !== undefined && b.actor !== 'item' && ['strike', 'miss', 'warded'].indexOf(b.kind) !== -1;
+            const hit = now + (fire ? 300 : lunges ? LUNGE * 0.55 : b.actor === 'item' ? 150 : 0);
             if (lunges) this.anim(b.actor, 'lunge', now, LUNGE);
             const at = b.target !== undefined ? this.spot(b.target) : this.spot('hero');
             const onHero = b.target === 'hero';
-            if (b.breath) this.fx.push({kind: 'breath', from: this.spot(b.actor), to: at, at: now, dur: 500});
+            if (fire) this.fx.push({kind: 'breath', from: meteor ? {x: at.x - 110, y: -20} : this.spot(b.actor), to: at, at: now, dur: 500});
 
             const lands = {delay: Math.max(0, hit - now) / 1000};   // a sound, as the blow lands
             switch (b.kind) {
@@ -298,9 +320,10 @@
                     if (b.guarded) Game.Soundscape.combat('guard', lands);
                     else if (b.actor !== 'item') Game.Soundscape.combat(b.critical ? 'critical' : 'hit', lands);
                     this.anim(b.target, 'hurt', hit, 450);
-                    this.number(at, String(b.amount), b.critical ? '#ffe14d' : '#fff', hit, b.critical ? 40 : 32);
-                    if (b.actor === 'hero') this.fx.push({kind: 'slash', x: at.x, y: at.y, at: hit - 60, dur: 260});
-                    if (b.actor === 'item') this.fx.push({kind: 'boom', x: at.x, y: at.y, at: now, dur: 500});
+                    const numberColor = b.critical ? '#ffe14d' : b.talent === 'poison' ? '#91dc70' : lingering ? '#ff995c' : '#fff';
+                    this.number(at, String(b.amount), numberColor, hit, b.critical ? 40 : 32);
+                    if (b.actor === 'hero' && !fire && !lingering) this.fx.push({kind: 'slash', x: at.x, y: at.y, at: hit - 60, dur: 260});
+                    if (b.actor === 'item' || meteor || b.talent === 'combustion') this.fx.push({kind: 'boom', x: at.x, y: at.y, at: meteor ? hit : now, dur: 500});
                     if (onHero) {
                         this.shake = {at: hit, dur: 320, amp: b.critical ? 14 : 8};
                         this.flash = {at: hit, dur: 220, rgb: '200,0,0', alpha: 0.35};
@@ -862,7 +885,11 @@
                 ctx.imageSmoothingEnabled = false;
                 ctx.drawImage(portrait, x + 6, y + 5, 50, 50);
             }
-            const label = f.level ? 'Lv ' + f.level + '  ' + f.name : f.name;
+            let label = f.level ? 'Lv ' + f.level + '  ' + f.name : f.name;
+            if (!down && (s.mode === 'command' || s.mode === 'target')) {
+                const effects = [f.frozen && 'Frozen', f.burn && 'Burn ' + f.burn.turns, f.poison && 'Poison ' + f.poison.turns].filter(Boolean);
+                if (effects.length) label += ' · ' + effects.join(', ');
+            }
             ctx.fillText(fitText(ctx, label, w - 28 - inset), x + 14 + inset, y + 25);
             ctx.font = Game.font(14);
             ctx.fillStyle = '#ffd34d';
@@ -968,17 +995,19 @@
             ctx.font = Game.font(24);
             ctx.textAlign = 'left';
             ctx.fillStyle = s.note ? '#ffd0a0' : '#fff';
-            const prompt = s.note || (s.mode === 'target' ? 'Attack which foe?' : 'What will you do?');
+            const selected = Game.Combat.talents.find(t => t.id === s.commands[s.command][2]);
+            const prompt = s.note || (s.mode === 'target' ? 'Attack which foe?' : selected?.desc || 'What will you do?');
             Game.Draw.wrapLines(ctx, prompt, split - x - 48).forEach((line, i) => ctx.fillText(line, x + 24, y + 50 + i * 34));
             if (s.mode === 'target') hint('Arrows: pick   Enter: attack   Esc: back', 'Stick: pick   A: attack   B: back');
 
             const rx = split + 12;
             if (s.mode === 'command') {
-                ctx.font = Game.font(26);
-                COMMANDS.forEach(([label], i) => {
-                    const cx = rx + 54 + (i % 2) * 150, cy = y + 78 + Math.floor(i / 2) * 74;
-                    ctx.fillStyle = '#fff';
-                    ctx.fillText(label, cx, cy);
+                ctx.font = Game.font(s.commands.length > 4 ? 20 : 26);
+                const spacing = h / (Math.ceil(s.commands.length / 2) + 1);
+                s.commands.forEach(([label, , id], i) => {
+                    const cx = rx + 34 + (i % 2) * 152, cy = y + spacing * (1 + Math.floor(i / 2));
+                    ctx.fillStyle = Game.Battle.unavailable(id) ? '#8791a8' : '#fff';
+                    ctx.fillText(label, cx, cy, 140);
                     if (i === s.command && blink) cursor(ctx, cx - 30, cy - 9);
                 });
             } else {

@@ -188,7 +188,7 @@
         // the menu on the handheld).
         controls(handheld) {
             const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
-            if (Game.Luna.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
+            if (Game.Cottage.besideTrainer() || Game.Luna.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
             else if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
             if (!handheld && Game.Areas.outdoors()) keys.push(Game.Tackle.owned() ? 'T TACKLE' : 'T RIGS / BAIT');
             if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
@@ -225,6 +225,9 @@
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
             else if (Keys.is(key, 't') && Game.Areas.outdoors()) Screens.open('tackle');
+            else if (Keys.is(key,'f') && Game.Cottage.besideTrainer()) {
+                if (!e.repeat) Game.Events.emit('npc.talked', {npc: 'mara'});
+            }
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Luna.nearby() !== undefined) {
                 if (!e.repeat) Game.Events.emit('npc.talked', {eid: Game.Luna.nearby(), npc: 'luna'});
             }
@@ -233,6 +236,9 @@
             }
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Cottage.besideSeat(Game.world.playerEid)) {
                 if (!e.repeat) Screens.open('wait');
+            }
+            else if (key === 'Enter' && Game.Cottage.besideTrainer()) {
+                if (!e.repeat) Game.Events.emit('npc.talked', {npc: 'mara'});
             }
             else if (Keys.is(key, 'f')) { if (Game.Fishing.usePole()) Game.Turn.process(); }
             else if (Keys.is(key, 'l') && Game.Areas.where() === 'shore') Screens.open('log');
@@ -677,10 +683,12 @@
     // While carrying the bedroll outdoors, a small badge says when the
     // player is standing somewhere it would work.
     function renderCampHint(playerEid) {
+        const trainer = Game.Cottage.besideTrainer();
         const bed = Game.Cottage.besideBed(playerEid);
         const hearth = Game.Cottage.besideHearth(playerEid);
         const seat = !bed && Game.Cottage.besideSeat(playerEid);
-        const text = bed ? Game.controlHint('Enter: sleep in bed','A: sleep in bed')
+        const text = trainer ? Game.controlHint('F: talk to the trainer','A: talk to the trainer')
+            : bed ? Game.controlHint('Enter: sleep in bed','A: sleep in bed')
             : seat ? Game.controlHint('Enter: sit and wait 15 min','A: sit and wait 15 min')
             : hearth ? (Game.Cottage.climate().lit ? 'Use raw fillets to cook here' : 'Use a tinderbox to light the hearth')
                 : Game.Camp.campHint(playerEid);
@@ -689,7 +697,7 @@
         ctx.font = Game.font(18);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const icon = (hearth || seat) && !bed ? null : Game.Draw.sprite('bedroll');
+        const icon = trainer || ((hearth || seat) && !bed) ? null : Game.Draw.sprite('bedroll');
         const hasIcon = icon && icon.complete && icon.naturalWidth > 0;
         const w = ctx.measureText(text).width + (hasIcon ? 44 : 20);
         const h = 30;

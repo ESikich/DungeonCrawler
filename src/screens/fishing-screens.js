@@ -531,6 +531,42 @@
     // Walking into him (see Game.Turn).
     Game.Events.on('npc.talked', e => { if (e.npc === 'angler') Screens.open('angler'); });
     Game.Events.on('npc.talked', e => { if (e.npc === 'luna') Screens.open('luna', e); });
+    Game.Events.on('npc.talked', e => { if (e.npc === 'mara') Screens.open('trainer'); });
+
+    Screens.define('trainer', {
+        create() {
+            this.pages = Game.state.trainedByMara
+                ? ["Back for practice? Open Talents in your menu whenever you want to spend a point."]
+                : ["I'm Mara. I used to train adventurers out on the trail. These days I teach by the fire. Come warm your hands.",
+                    "Wet clothes chill you fast. Dry off by a fire. Pack food, too. You'll get hungry faster in the cold, and an empty belly makes for poor sleep. There's a bed here when you're tired.",
+                    "There's a dragon at the bottom of each dungeon. Bring one down and you'll earn gear for the road. The first one earns you a fishing pole.",
+                    "Here's a talent point. Pick a move that suits you. Each level earns another point, and you can train in more than one tree."];
+            this.page = 0;
+            this.say = this.pages[0];
+        },
+        input(key, e) {
+            e.preventDefault();
+            if (e.repeat) return;
+            if (key === 'Escape') { Screens.close(this); return; }
+            if (!Keys.isConfirm(key, e)) return;
+            if (++this.page < this.pages.length) { this.say = this.pages[this.page]; return; }
+            Screens.close(this);
+            if (Game.state.trainedByMara) return;
+            // Keep the starting point already spent by characters from before Mara's introduction.
+            if (Game.state.talents.length) Game.state.legacyTalentCredit = 1;
+            Game.state.trainedByMara = true;
+            Game.MessageSystem.add('Mara gave you a talent point.');
+            Screens.open('menu').showPage('talents');
+            Game.Controller.saveNow();
+        },
+        render(context) {
+            bind(context);
+            const last = this.page === this.pages.length - 1;
+            this.hint = last && !Game.state.trainedByMara ? Game.controlHint('Enter: accept point', 'A: accept point')
+                : last ? Game.controlHint('Enter: leave', 'A: leave') : Game.controlHint('Enter: continue', 'A: continue');
+            renderTraderOverlay(this, [], Game.Cottage.trainer, 'Cottage trainer');
+        }
+    });
 
     Screens.define('luna', {
         create({direction, boundary}) {
@@ -1573,7 +1609,7 @@
         ctx.font = Game.font(16);
         ctx.fillStyle = '#b98';
         ctx.fillText(role, tx + 2, panelY + 62);
-        if (!trading) {
+        if (!trading && trader !== Game.Cottage.trainer) {
             ctx.textAlign = 'center';
             ctx.font = Game.font(18);
             ctx.fillStyle = '#fc0';
@@ -1647,10 +1683,10 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(16);
         ctx.fillStyle = '#a98';
-        const keys = screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (trader === Game.Luna ? screen.pages.length : screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
+        const keys = screen.hint || (screen.mode === 'intro' ? Game.controlHint('Enter: go on (', 'A: next (') + (screen.page + 1) + '/' + (trader === Game.Luna ? screen.pages.length : screen.pages.length - 1) + Game.controlHint(')   Esc: skip', ')   B: skip')
             : screen.mode === 'offer' ? Game.controlHint('Up/Down pick   Enter: answer   Esc: decline', 'Stick: pick   A: answer   B: decline')
             : screen.mode === 'menu' ? Game.controlHint('Up/Down pick   Enter: say it   Esc: leave', 'Stick: pick   A: say it   B: leave')
-            : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back');
+            : screen.mode === 'buy' ? Game.controlHint('Up/Down pick   Enter: buy   Esc: back', 'Stick: pick   A: buy   B: back') : Game.controlHint('Up/Down pick   Enter: sell   Esc: back', 'Stick: pick   A: sell   B: back'));
         ctx.fillText(keys, canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
     }

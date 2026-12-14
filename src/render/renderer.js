@@ -1020,6 +1020,8 @@ Game.Renderer = (function() {
             loadTileImage('anglerPortrait', 'assets/sprites/portraits/angler.png');   // 128×128, for his dialog
             loadTileImage('luna', 'assets/sprites/npcs/luna.png');
             loadTileImage('lunaPortrait', 'assets/sprites/portraits/luna.png');
+            loadTileImage('mara', 'assets/sprites/npcs/mara.png');
+            loadTileImage('maraPortrait', 'assets/sprites/portraits/mara.png');
             loadTileImage('heroPortrait', 'assets/sprites/portraits/hero.png');   // 128×128, the hero's side of a dialog
             for (const name of ITEM_ART) loadTileImage(name, 'assets/sprites/items/' + name + '.png');
             loadTileImage('tipUpSet', 'assets/sprites/items/tipUpSet.png');
@@ -1553,16 +1555,17 @@ Game.Renderer = (function() {
             if (!vision) return;
             
             const entities = Game.ECS.getEntitiesWith(['position', 'descriptor']);
+            // The cottage displays its entire floor plan. Only dungeons use the sight mask.
+            const useSightMask = Game.Places.underground();
             
             for (const eid of entities) {
                 const pos = Game.ECS.getComponent(eid, 'position');
                 const desc = Game.ECS.getComponent(eid, 'descriptor');
                 const hp = Game.ECS.getComponent(eid, 'health');
-                const isOutdoors = Game.Areas.outdoors();
                 
                 // Skip dead entities or invisible ones; campfires are drawn
                 // over the night lighting (renderCampfires).
-                if ((hp && hp.hp <= 0) || (!isOutdoors && !vision.visible.has(`${pos.x},${pos.y}`))) {
+                if ((hp && hp.hp <= 0) || (useSightMask && !vision.visible.has(`${pos.x},${pos.y}`))) {
                     continue;
                 }
                 if (Game.ECS.getComponent(eid, 'campfire')) continue;
@@ -1587,7 +1590,7 @@ Game.Renderer = (function() {
             const screenX = Math.round(at.x * Game.config.TILE_SIZE + offset.x);
             const screenY = Math.round(at.y * Game.config.TILE_SIZE + offset.y);
             const color = parseColor(Game.VisualEffects.Glow.color(Game.ECS.getComponent(eid, 'glow'), desc.color) || desc.color);
-            const room = eid === Game.world.playerEid && cottageSurfaces.get(Game.world.grid);
+            const room = (eid === Game.world.playerEid || desc.sprite === 'mara') && cottageSurfaces.get(Game.world.grid);
 
             // A plate under anyone drawn as a glyph who has one (the hero and
             // Nils, until their sprites load), so they stand out from the ground.

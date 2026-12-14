@@ -48,6 +48,32 @@ Game.Battle = (function() {
     const health = eid => Game.ECS.getComponent(eid, 'health');
     const hpOf = eid => { const h = health(eid); return h ? Math.max(0, h.hp) : 0; };
     const alive = () => battle.foes.filter(f => f.alive);
+    const knows = id => Game.state.talents.includes(id);
+    const burnPower = burn => burn ? burn.turns * burn.damage : 0;
+
+    function extraAction(beats, source) {
+        battle.extraActions++;
+        beat(beats, {text: source + ' grants you another action!'});
+    }
+
+    function unbroken(beats, blockingFoe) {
+        if (!knows('unbroken') || battle.used.unbroken) return;
+        battle.used.unbroken = true;
+        if (blockingFoe === undefined) extraAction(beats, 'Unbroken');
+        else {
+            // This entire volley is blocked. Let the hero act before the next foe.
+            battle.resumeAt = blockingFoe + 1;
+            beat(beats, {text: 'Unbroken! Take an extra action now.'});
+        }
+    }
+
+    function unavailable(id, foe) {
+        if (id === 'cheapShot' && !battle.opener) return 'Cheap Shot needs an opening.';
+        if (id === 'combustion' && !(foe ? foe.burn : alive().some(f => f.burn))) return 'Combustion needs a burning foe.';
+        const limit = id === 'frostNova' && knows('coldSnap') ? 2 : 1;
+        if ((battle.used[id] || 0) >= limit) return 'No uses left this battle.';
+        return null;
+    }
     // 'a goblin', 'an orc'; a counted thing ('3 Gold') takes none.
     const article = name => (/^\d/.test(name) ? '' : /^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
     const the = name => 'the ' + name;
@@ -148,23 +174,70 @@ Game.Battle = (function() {
         f.alive = false;
         f.hp = 0;
         beat(beats, {kind: 'die', target: i, text: capital(the(f.name)) + ' is defeated!'});
+        if (f.burn?.turns && knows('wildfire') && alive().length) {
+            for (const other of alive()) {
+                if (burnPower(other.burn) < burnPower(f.burn)) other.burn = {...f.burn};
+            }
+            beat(beats, {text: 'Wildfire spreads the flames to the remaining foes.'});
+        }
         tell(beats, lines);
     }
 
     // The player strikes foe `i`.
-    function playerStrikes(beats, i) {
+    function playerStrikes(beats, i, talent, fixedDamage) {
         const f = battle.foes[i];
-        const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid, {guarding: !!f.braced}));
+        const id = talent?.id;
+        const learned = Game.state.talents;
+        const power = {
+            bash: (learned.includes('slam') ? 1 : 0.6) * (knows('executioner') && f.hp < f.maxHp / 4 ? 2 : 1),
+            cheapShot: learned.includes('ambush') ? 3 : 2,
+            firebolt: learned.includes('sear') ? 1 : 0.8,
+            meteor: 3
+        };
+        const options = {
+            guarding: !!f.braced && !['firebolt','meteor'].includes(id) && fixedDamage === undefined,
+            multiplier: power[id] ?? (!id && f.poison && knows('twist') ? 1.5 : 1),
+            fixedDamage,
+            sureHit: fixedDamage !== undefined || ['bash','firebolt','meteor'].includes(id) || (id === 'cheapShot' && knows('precision')),
+            critChance: id === 'firebolt' && f.frozen && knows('shatter') ? 1 : id === 'firebolt' && knows('flashpoint') ? 0.25 : 0.1
+        };
+        const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid, options));
         const name = the(f.name);
+        const attack = talent ? 'Your ' + talent.name : 'Your attack';
         if (r.missed) {
-            beat(beats, {kind: 'miss', actor: 'hero', target: i, text: 'You swing at ' + name + '... and miss!'});
+            beat(beats, {kind: 'miss', actor: 'hero', target: i, text: attack + ' misses ' + name + '!'});
+            return;
+        }
+        if (r.warded) {
+            beat(beats, {kind: 'warded', actor: 'hero', target: i, text: 'A ward turns aside your blow.'});
             return;
         }
         beat(beats, {
-            kind: 'strike', actor: 'hero', target: i, amount: r.amount, critical: r.critical,
-            text: (r.critical ? 'A critical hit! ' : '') + 'You hit ' + name + (f.braced ? ' through its shield' : '') + ' for ' + r.amount + '.'
+            kind: 'strike', actor: 'hero', target: i, amount: r.amount, critical: r.critical, talent: id,
+            text: (r.critical ? 'A critical hit! ' : '') + attack + ' hits ' + name + (f.braced ? ' through its shield' : '') + ' for ' + r.amount + '.'
         });
-        if (r.killed) fell(beats, i, lines);
+        f.frozen = false;
+        if (id === 'firebolt' && knows('ignite')) {
+            f.burn = {turns: 2, damage: Math.max(1, Math.floor(r.amount / 4))};
+        }
+        if (id === 'cheapShot' && knows('poisonBlade')) {
+            f.poison = {turns: 3, damage: Math.max(1, Math.floor(r.amount / 4))};
+        }
+        const stagger = id === 'bash' && knows('pummel') && !battle.used.pummel;
+        if (id === 'bash') battle.used.pummel = true;
+        if (r.killed) {
+            fell(beats, i, lines);
+            if (id === 'cheapShot' && knows('quickdraw') && alive().length) extraAction(beats, 'Quickdraw');
+        } else if (id === 'bash' && (f.windingUp || stagger)) {
+            const interrupt = f.windingUp;
+            f.interrupted = true;
+            f.windingUp = false;
+            beat(beats, {text: interrupt ? 'You interrupt ' + name + ' mid-windup!' : 'Pummel staggers ' + name + '!'});
+            if (interrupt) {
+                unbroken(beats);
+                if (knows('riposte')) playerStrikes(beats, i, {name: 'Riposte'});
+            }
+        }
     }
 
     function dungeonMove(f) {
@@ -178,8 +251,8 @@ Game.Battle = (function() {
             case 'goblin':
                 return turn % 2 ? {attack: 'jabs with its knife'} : {attack: 'slashes in a knife flurry', power: 0.6, hits: 2};
             case 'giantSpider':
-                if (turn % 3 === 1) return {message: 'anchors a web. Guard to fend off its lunge!'};
-                if (turn % 3 === 2) return battle.guarding ? {message: 'lunges down the web into your guard. You push it away!'}
+                if (turn % 3 === 1) return {windup: true, message: 'anchors a web. Guard to fend off its lunge!'};
+                if (turn % 3 === 2) return battle.guarding ? {blocked: true, message: 'lunges down the web into your guard. You push it away!'}
                     : {attack: 'lunges down the web', power: 1.75};
                 return {attack: 'nips with its fangs'};
             case 'skeletonWarrior':
@@ -187,7 +260,7 @@ Game.Battle = (function() {
                 return f.braced ? {message: 'raises its shield. Your next blows will deal half damage.'}
                     : {attack: turn % 3 === 2 ? 'bashes you with its shield' : 'cuts with its sword', power: turn % 3 === 2 ? 1.5 : 1};
             case 'orcWarrior':
-                if (turn % 3 === 2) return {message: 'raises its axe overhead. Guard against the cleave!'};
+                if (turn % 3 === 2) return {windup: true, message: 'raises its axe overhead. Guard against the cleave!'};
                 return turn % 3 ? {attack: 'hacks with its axe'} : {attack: 'cleaves downward', power: 2};
             case 'berserker':
                 return hpOf(f.eid) <= f.maxHp / 2 ? {attack: 'lashes out in a frenzy', power: 1.5}
@@ -201,19 +274,36 @@ Game.Battle = (function() {
     function foeStrike(beats, i, attack, multiplier, fire) {
         const f = battle.foes[i];
         const playerEid = Game.world.playerEid;
+        if (battle.wall) {
+            beat(beats, {kind: 'guard', actor: 'hero', text: 'Shield Wall blocks the attack.'});
+            unbroken(beats, i);
+            return {};
+        }
         const r = Game.Combat.strike(f.eid, playerEid, {
-            guarding: battle.guarding, multiplier
+            guarding: battle.guarding, multiplier, dodge: battle.sidestepping,
+            survive: knows('lastStand') && !battle.used.lastStand
         });
         if (r.missed) {
             beat(beats, {kind: 'miss', breath: fire, actor: i, target: 'hero', text: attack + '... you dodge!'});
+            if (battle.sidestepping && knows('feint')) {
+                battle.opener = true;
+                beat(beats, {text: 'Feint readies Cheap Shot.'});
+            }
+            battle.sidestepping = false;
+            if (knows('countercut')) playerStrikes(beats, i, {name: 'Countercut'});
         } else if (r.warded) {
             beat(beats, {kind: 'warded', breath: fire, actor: i, target: 'hero', text: attack + ', but the ward turns it aside.'});
+            unbroken(beats, i);
         } else {
             beat(beats, {
                 kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
                 breath: fire,
                 text: (r.critical ? 'A savage blow! ' : '') + attack + ' for ' + r.amount + '.'
             });
+        }
+        if (r.survived) {
+            battle.used.lastStand = true;
+            beat(beats, {text: 'Last Stand keeps you at 1 HP!'});
         }
         if (r.killed) {
             battle.over = 'lost';
@@ -225,8 +315,16 @@ Game.Battle = (function() {
     // Each foe still standing strikes the player (one hushed by a scroll
     // loses its turn). Ends the battle if the player falls.
     function foesTurn(beats) {
+        const start = battle.resumeAt ?? 0;
+        battle.resumeAt = null;
         battle.foes.forEach((f, i) => {
-            if (!f.alive || battle.over) return;
+            if (i < start || battle.resumeAt !== null || !f.alive || battle.over) return;
+            if (battle.hidden || f.frozen === 'fresh') {
+                if (f.frozen) f.frozen = 'thawing';
+                beat(beats, {text: capital(the(f.name)) + (battle.hidden ? ' loses track of you.' : ' is frozen solid.')});
+                return;
+            }
+            f.frozen = false;
             const ai = Game.ECS.getComponent(f.eid, 'ai');
             if (ai && ai.silenced > 0) {
                 ai.silenced--;
@@ -236,7 +334,14 @@ Game.Battle = (function() {
             const name = capital(the(f.name));
             const breath = Game.ECS.getComponent(f.eid, 'breath');
             f.turnsTaken++;
+            f.windingUp = false;
+            if (f.interrupted) {
+                f.interrupted = false;
+                beat(beats, {actor: i, text: name + ' staggers and loses its attack.'});
+                return;
+            }
             if (breath && f.turnsTaken % breath.interval === 0) {
+                f.windingUp = true;
                 beat(beats, {actor: i, text: name + ' draws a deep breath. Guard against the flames next turn!'});
                 return;
             }
@@ -245,6 +350,7 @@ Game.Battle = (function() {
             let attack = exhaling ? name + ' breathes fire' : name + ' attacks';
             if (f.species === 'bear') {
                 if (f.turnsTaken % 3 === 1) {
+                    f.windingUp = true;
                     beat(beats, {actor: i, text: name + ' rears up. Guard against its next swipe!'});
                     return;
                 }
@@ -261,14 +367,16 @@ Game.Battle = (function() {
             }
             const move = dungeonMove(f);
             if (move?.message) {
+                f.windingUp = !!move.windup;
                 beat(beats, {actor: i, text: name + ' ' + move.message});
+                if (move.blocked) unbroken(beats, i);
                 return;
             }
             if (move) {
                 attack = name + ' ' + move.attack;
                 multiplier = move.power ?? 1;
             }
-            for (let hit = 0; hit < (move?.hits ?? 1) && !battle.over; hit++) {
+            for (let hit = 0; hit < (move?.hits ?? 1) && f.alive && !battle.over; hit++) {
                 const r = foeStrike(beats, i, attack, multiplier, exhaling);
                 if (move?.drain && r.amount && !r.killed) {
                     const h = health(f.eid);
@@ -285,6 +393,7 @@ Game.Battle = (function() {
     // The round is over: a turn's time passes (its messages told: an
     // effect wearing off, a potion's regeneration).
     function endRound(beats) {
+        battle.wall = battle.hidden = false;
         battle.guarding = false;
         battle.actions = 0;
         battle.round++;
@@ -343,6 +452,7 @@ Game.Battle = (function() {
         const fallen = [];
         for (const i of hits) {
             const f = battle.foes[i];
+            f.frozen = false;
             const lost = foesBefore[i] - hpOf(f.eid);
             beat(beats, {kind: 'strike', actor: 'item', target: i, amount: lost,
                 text: capital(the(f.name)) + ' takes ' + lost + ' damage!'});
@@ -373,8 +483,64 @@ Game.Battle = (function() {
         return false;
     }
 
+    function guard(beats) {
+        battle.guarding = true;
+        beat(beats, {kind: 'guard', actor: 'hero', text: 'You raise your guard.'});
+        if (!knows('secondWind') || battle.used.secondWind) return;
+        battle.used.secondWind = true;
+        const eid = Game.world.playerEid, h = health(eid), max = Game.Effects.maxHp(eid);
+        const amount = Math.min(max - h.hp, Math.ceil(max * 0.1));
+        if (amount > 0) {
+            h.hp += amount;
+            Game.Events.emit('player.healed', {entityId: eid, position: Game.ECS.getComponent(eid, 'position'), amount, source: 'secondWind'});
+            beat(beats, {kind: 'heal', target: 'hero', amount, text: 'Second Wind restores ' + amount + ' HP.'});
+        }
+    }
+
+    function useTalent(beats, t, i) {
+        const f = battle.foes[i];
+        if (!t || (t.parent && !t.action) || !knows(t.id) || unavailable(t.id, f)) return false;
+        if (t.action && t.id !== 'combustion') battle.used[t.id] = (battle.used[t.id] || 0) + 1;
+        switch (t.id) {
+            case 'shieldWall': battle.wall = true; break;
+            case 'sidestep': battle.sidestepping = true; break;
+            case 'vanish': battle.hidden = true; break;
+            case 'frostNova': alive().forEach(foe => { foe.frozen = 'fresh'; }); break;
+            case 'meteor': battle.meteor = true; break;
+            case 'combustion': {
+                const damage = 3 * burnPower(f.burn);
+                f.burn = null;
+                playerStrikes(beats, i, t, damage);
+                return true;
+            }
+            default: playerStrikes(beats, i, t); return true;
+        }
+        beat(beats, {text: 'You use ' + t.name + '. ' + t.desc});
+        return true;
+    }
+
+    function lingeringDamage(beats) {
+        // Snapshot the effects so a newly spread Wildfire starts ticking next round.
+        const effects = battle.foes.map(f => [f.burn, f.poison]);
+        battle.foes.forEach((f, i) => {
+            for (const [j, key] of ['burn', 'poison'].entries()) {
+                const effect = effects[i][j];
+                if (!f.alive || !effect || effect !== f[key]) continue;
+                if (--effect.turns === 0) f[key] = null;
+                playerStrikes(beats, i, {name: key, id: key}, effect.damage);
+            }
+        });
+        if (battle.meteor) {
+            battle.meteor = false;
+            battle.foes.forEach((f, i) => {
+                if (f.alive) playerStrikes(beats, i, {name: 'Meteor', id: 'meteor'});
+            });
+        }
+    }
+
     return {
         MAX_FOES,
+        unavailable,
 
         /** The battle under way ({foes, over, round, guarding, ...}), or null. */
         current() {
@@ -393,7 +559,8 @@ Game.Battle = (function() {
                 return;
             }
             if (hpOf(Game.world.playerEid) <= 0) return;
-            battle = {foes: [], initiative, round: 0, actions: 0, runs: 0, guarding: false, over: null, opened: false};
+            battle = {foes: [], initiative, round: 0, actions: 0, runs: 0, guarding: false, over: null,
+                opened: false, opener: true, used: {}, extraActions: 0};
             join(eid);
             for (const other of beside()) if (ready(other)) join(other);
             Game.Events.emit('battle.started', {initiative, foes: battle.foes.map(f => f.eid)});
@@ -414,6 +581,10 @@ Game.Battle = (function() {
             if (battle.initiative === 'foes') {
                 beat(beats, {text: capital(names) + (battle.foes.length > 1 ? ' attack!' : ' attacks!')});
                 foesTurn(beats);
+                if (!battle.over && !alive().length) {
+                    battle.over = 'won';
+                    endRound(beats);
+                }
             } else {
                 beat(beats, {text: 'You face ' + names + '!'});
             }
@@ -446,19 +617,22 @@ Game.Battle = (function() {
             const playerEid = Game.world.playerEid;
 
             switch (action.type) {
+                case 'talent':
                 case 'fight': {
                     let i = action.target | 0;
                     if (!battle.foes[i] || !battle.foes[i].alive) i = battle.foes.indexOf(alive()[0]);
                     if (i < 0) return beats;
-                    playerStrikes(beats, i);
+                    if (action.type === 'talent') {
+                        const talent = Game.Combat.talents.find(t => t.id === action.id);
+                        if (!useTalent(beats, talent, i)) return beats;
+                    } else playerStrikes(beats, i);
                     break;
                 }
                 case 'item':
                     if (!useItem(beats, action.index)) return beats;
                     break;
                 case 'guard':
-                    battle.guarding = true;
-                    beat(beats, {kind: 'guard', actor: 'hero', text: 'You raise your guard.'});
+                    guard(beats);
                     break;
                 case 'run':
                     tryToRun(beats);
@@ -467,6 +641,7 @@ Game.Battle = (function() {
                     return beats;
             }
             beats.spent = true;
+            battle.opener = action.type === 'talent' && action.id === 'vanish';
 
             if (!battle.over && !alive().length) battle.over = 'won';
             if (battle.over === 'won') {
@@ -478,6 +653,10 @@ Game.Battle = (function() {
                 return beats;
             }
 
+            if (battle.extraActions > 0) {
+                battle.extraActions--;
+                return beats;
+            }
             // A speed boost: a second action before the foes move.
             if (Game.Effects.has(playerEid, 'speed') && battle.actions === 0) {
                 battle.actions = 1;
@@ -485,7 +664,12 @@ Game.Battle = (function() {
                 return beats;
             }
             foesTurn(beats);
-            if (battle.over !== 'lost') endRound(beats);
+            if (battle.resumeAt !== null) return beats;
+            if (battle.over !== 'lost') {
+                lingeringDamage(beats);
+                if (!alive().length) battle.over = 'won';
+                endRound(beats);
+            }
             return beats;
         },
 
