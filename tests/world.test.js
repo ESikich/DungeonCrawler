@@ -1358,8 +1358,16 @@ function testStarterCottage() {
         const exited = Game.world.grid === outside && p.x === door.x && p.y === door.y+1;
         move(0,-1);
         const revisited = entered && Game.world.grid === inside;
+        Game.state.timeMinutes = 23 * 60 + 59;
+        const clock = Game.Clock, before = clock.totalMinutes();
+        const walkUsesRealtime = clock.turnMinutes('walk') === 0;
+        Game.Controller.handleWait();
+        Game.Screens.update(30);
+        const beforeMinute = clock.totalMinutes() === before && clock.text(true) === '23:59:30';
+        Game.Screens.update(30);
+        const realtime = clock.totalMinutes() === before + 1 && clock.text(true) === '00:00:00';
         Game.Controller.initGame();
-        return {spaced,bridge,entered,hasHearth,exited,revisited};
+        return {spaced,bridge,entered,hasHearth,exited,revisited,walkUsesRealtime,beforeMinute,realtime};
     })()`);
     assert(Object.values(result).every(Boolean),'starter cottage wall, entrance, exit and revisit: '+JSON.stringify(result));
 }

@@ -65,6 +65,14 @@ function testSaveAndLoad() {
 
             // A new game, then load the saved one over it.
             Game.Controller.initGame();
+            const saved = saveProbe.records(store);
+            // Earlier local builds saved fishing guides both on the live map and at visited shores.
+            saved.core.state.outings = {active: 'float'};
+            saved.core.ecs.entities.push([saved.core.ecs.nextEntityId, {npc: {id: 'gary'}}]);
+            const visited = Object.keys(saved).map(key => saved[key]).find(place => Array.isArray(place.entities));
+            visited.entities.push({npc: {id: 'erik'}});
+            Game.Save.apply(saved);
+            out.retiredGuidesCleared = saveProbe.text() === text;
             Game.Save.apply(saveProbe.records(store));
             out.same = saveProbe.text() === text;
             if (!out.same) {
@@ -131,6 +139,7 @@ function testSaveAndLoad() {
     assert(result.wrote, 'the game should save with only ' + result.screensAtSave + ' open');
     assert(result.wrote && result.placeRecords === result.places, 'the first save should write every place: ' + show);
     assert(result.same, 'a loaded run should be the run saved: ' + JSON.stringify(result.differs));
+    assert(result.retiredGuidesCleared, 'loading an outing save should remove the retired guides and preserve the rest of the run');
     // Objects shared between records (a place's section, also the cottage's) come apart; none within one.
     const lost = result.lostShares.filter(pair => !/\.section = /.test(pair));
     assert(lost.length === 0, 'loading should keep objects that were one object as one: ' + lost.join('; '));

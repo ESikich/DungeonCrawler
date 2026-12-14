@@ -112,13 +112,15 @@ function testScreenStack() {
             key('Escape'); out.resumed = S.name();
             // The menu's pages turn with Q and E (and left/right off the items
             // page), wrap round the box, and it opens on the page left on. The
-            // fishing page is passed by till there's a fishing pole.
+            // fishing page offers bait gathering even before there is a pole.
             key('i');
             const menu = S.top();
             const pages = [menu.page()];
             key('e'); pages.push(menu.page());
+            key('Enter'); out.earlyBait = S.is('tackle');
+            key('Escape');
             key('e'); pages.push(menu.page());
-            key('ArrowLeft'); pages.push(menu.page());
+            key('q'); pages.push(menu.page());
             key('q'); key('q'); key('q'); pages.push(menu.page());
             for (let i = 0; i < 40; i++) S.update(0.05, Date.now());
             out.menuSettles = menu.yaw === menu.turn * 72;
@@ -191,8 +193,8 @@ function testScreenStack() {
 
     assert(result.base === 'game', 'a new game should start with only the game screen');
     assert(result.inventory === 'menu' && result.closedInventory === 'game', 'I should open the menu and Esc close it');
-    assert(result.pages === 'items,settings,status,settings,status' && result.reopensOn === 'status',
-        'Q/E and left/right should turn the menu round its pages (passing fishing without a pole), and it should reopen on the last: ' + JSON.stringify(result));
+    assert(result.earlyBait && result.pages === 'items,fishing,settings,fishing,status' && result.reopensOn === 'status',
+        'Q/E and left/right should turn the menu round its pages (including bait gathering without a pole), and it should reopen on the last: ' + JSON.stringify(result));
     assert(result.withPole === 'fishing', 'with a fishing pole the menu should show the fishing page: ' + JSON.stringify(result));
     assert(result.menuSettles, 'the menu box should finish turning onto the page');
     assert(result.paused === 'menu' && result.pauseIgnoresMoves === 'menu' && result.resumed === 'game', 'Esc should open the menu and close it: ' + JSON.stringify(result));

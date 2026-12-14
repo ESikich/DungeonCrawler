@@ -57,8 +57,8 @@
         controls(handheld) {
             const tackle = Game.Tackle.owned();
             return handheld
-                ? ['STICK AIM', 'A CAST', 'B PUT AWAY'].concat(tackle ? 'SELECT TACKLE' : 'SELECT GATHER BAIT')
-                : ['ARROWS AIM', 'ENTER CAST', 'ESC PUT AWAY'].concat(tackle ? 'T TACKLE' : 'T GATHER BAIT', 'L LOG');
+                ? ['STICK AIM', 'A CAST', 'B PUT AWAY'].concat(tackle ? 'SELECT TACKLE' : 'SELECT RIGS / BAIT')
+                : ['ARROWS AIM', 'ENTER CAST', 'ESC PUT AWAY'].concat(tackle ? 'T TACKLE' : 'T RIGS / BAIT', 'L LOG');
         },
 
         /** Move the aim a tile, within range of the player (for what's tied on). */
@@ -363,6 +363,8 @@
                 fish.forEach((f, i) => F.markStringer(i, 'release'));
             } else if (key === 'Enter') {
                 this.done();
+            } else if (Keys.is(key, 'k')) {
+                this.carry();
             } else if (key === 'Escape') {
                 Screens.close(this);   // keep fishing
             }
@@ -379,8 +381,14 @@
                 Game.Fishing.markStringer(s.row, want);
                 if (fish[s.row].choice === want) s.row = Math.min(s.row + 1, fish.length - 1);   // (no room for the fillets: stays)
             } else if (button === 'Start') this.done();
+            else if (button === 'Select') this.carry();
             else Screens.close(this);
             return true;
+        },
+
+        carry() {
+            Screens.close(this);
+            Screens.close('cast');
         },
 
         /** Done choosing: cleaning plays out over time, or with nothing to clean, the pole goes away now. */
@@ -443,7 +451,18 @@
         input(key, e) {
             e.preventDefault();
             const step = Keys.direction(key);
-            if (step && step[1] !== 0) Game.Tackle.moveRow(step[1]);
+            if (step && step[0]) {
+                this.storage = !this.storage;
+                this.storageRow = 0;
+            } else if (this.storage && (step || Keys.isConfirm(key,e))) {
+                const rows = Game.Tackle.storageRows();
+                if (step) this.storageRow = (this.storageRow + step[1] + rows.length) % rows.length;
+                else {
+                    const row = rows[Math.min(this.storageRow,rows.length-1)];
+                    if (row.ok) row.move();
+                    this.storageRow = Math.min(this.storageRow,Game.Tackle.storageRows().length-1);
+                }
+            } else if (step && step[1] !== 0) Game.Tackle.moveRow(step[1]);
             else if (Keys.isConfirm(key, e)) {
                 const picked = Game.Tackle.choose();
                 if (picked && picked.gather) Screens.open('gather', {gather: picked.gather});
@@ -453,7 +472,15 @@
 
         render(context) {
             bind(context);
-            renderTackleOverlay(Game.Tackle.card());
+            const card = Game.Tackle.card();
+            if (this.storage) {
+                const all = Game.Tackle.storageRows();
+                const first = Math.max(0,Math.min(this.storageRow-5,all.length-12));
+                card.rows = all.slice(first,first+12);
+                card.row = this.storageRow-first;
+                card.title = Game.Tackle.owned() ? 'Tackle box storage' : 'Stringer';
+            }
+            renderTackleOverlay(card);
         }
     });
 
@@ -1047,6 +1074,26 @@
             const t = Math.min(1, ((f.reeled || 0) + f.carry) / f.plan.land);
             bx += (px - bx) * t * 0.85; by += (py - by) * t * 0.85;
         }
+        const method = f.plan.rig?.method;
+        if (method === 'bottom' || method === 'jig') {
+            const jig = method === 'jig';
+            if (jig && f.phase === 'wait') by -= 5 * Math.max(0, Math.sin(now / 380));
+            const slack = f.phase === 'wait' && !jig ? 10 : 0;
+            const twitch = f.phase === 'bite' ? Math.sin(now / 55) * 3 : 0;
+            ctx.strokeStyle = f.phase === 'bite' ? '#fff8c8' : 'rgba(240,240,220,0.7)';
+            ctx.lineWidth = f.phase === 'bite' ? 2 : 1;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.quadraticCurveTo((px + bx) / 2 + twitch, (py + by) / 2 + slack + twitch, bx, by);
+            ctx.stroke();
+            if (jig) {
+                ctx.fillStyle = '#c3bf87';
+                ctx.fillRect(bx - 2, by, 4, 2);
+            }
+            Game.Camera.end(ctx);
+            renderFishingPanel(f, now, cast);
+            return;
+        }
         const bob = f.phase === 'wait' ? Math.sin(now / 350) * 1.5 : f.phase === 'bite' ? 3 + Math.sin(now / 60) * 2 : 0;
         if (f.phase === 'wait' && !Game.Fishing.isIced(f.plan.t, f.plan.h.ocean)) {
             const age = (f.waited + f.carry) / Game.Fishing.WAIT_MINUTES_PER_SECOND;
@@ -1285,7 +1332,7 @@
         ctx.textAlign = 'center';
         ctx.font = Game.font(17);
         ctx.fillStyle = 'lime';
-        ctx.fillText(Game.controlHint('[Enter] Done   [Esc] Keep fishing', '[Start] Done   [Select] Keep fishing'), canvas.width / 2, panelY + panelHeight - 44);
+        ctx.fillText(Game.controlHint('[Enter] Finish   [K] Carry fish   [Esc] Back', '[Start] Finish   [Select] Carry fish'), canvas.width / 2, panelY + panelHeight - 44);
         ctx.fillStyle = '#9ab';
         ctx.fillText(Game.controlHint('Up/Down pick, Space switch, [C] clean all, [R] let all go', 'Up/Down: pick   A: clean it   B: let it go'), canvas.width / 2, panelY + panelHeight - 22);
         ctx.restore();
@@ -1355,7 +1402,7 @@
         ctx.fillStyle = '#9ab';
         const hint = rigs ? Game.controlHint('Up/Down pick   Enter: tie on / gather   Esc: close', 'Stick: pick   A: tie on / gather   B: close')
             : Game.controlHint('Up/Down pick   Enter: gather   Esc: close', 'Stick: pick   A: gather   B: close');
-        ctx.fillText(hint, canvas.width / 2, panelY + panelHeight - 18);
+        ctx.fillText(rigs ? hint + '   Left/Right: storage' : 'Up/Down: pick   A/Enter: open or move   Left/Right: rigs', canvas.width / 2, panelY + panelHeight - 18, panelWidth-36);
         ctx.restore();
     }
 

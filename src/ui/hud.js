@@ -268,8 +268,8 @@ Game.HUD = (function() {
         // the moon are on the menu's time and weather page.
         renderClock(ctx, rightX, y, maxWidth) {
             const isDay = Game.Clock.phase() === 'day';
-            const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text()}`;
             const indoors = Game.Areas.where() === 'cottage';
+            const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text(indoors)}`;
             const air = indoors ? Game.Cottage.climate().temp : Game.Weather.conditions().temp;
             const temp = (indoors ? 'Indoors ' : '') + Math.round(air) + '°F' + feelsText(air);
             ctx.save();

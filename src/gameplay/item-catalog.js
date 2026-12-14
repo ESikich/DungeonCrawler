@@ -348,7 +348,7 @@
             kind: 'gear', spawns: false, effect: 'stringer', reusable: true, fishingGear: true,
             name: 'Stringer', glyph: '~', color: 'silver',
             desc: 'Holds your current catches outside the pack until you clean or release them.',
-            notice: {title: 'You found a Stringer!', lines: ['Your catches now go on the stringer.', 'Only the cleaned fillets take pack space.']}
+            notice: {title: 'You found a Stringer!', lines: ['Keep whole fish together on your stringer.', 'Only the cleaned fillets take pack space.']}
         },
         'tackleBox': {
             kind: 'gear',
@@ -358,7 +358,7 @@
             glyph: '=',
             color: 'green',
             rarity: 'common',
-            desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. Open it to change rigs or gather bait.',
+            desc: 'Hooks, bobbers, sinkers, a couple of jigs, a spinner and a few worms. It also holds ordinary pack items. Switch to storage with Left or Right.',
             notice: {
                 title: 'You found a Tackle Box!',
                 lines: [

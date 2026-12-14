@@ -68,7 +68,7 @@
          */
         minutesPerTurn(activity = 'walk') {
             const where = Game.Areas.where();
-            if (where === 'cottage' && activity === 'walk') return 15 / 60;
+            if (where === 'cottage') return 0;   // elapsed play time already runs the indoor clock
             if (where === 'dungeon') return this.DUNGEON_MINUTES_PER_TURN;
             if (where === 'shore') return this.shoreStepMinutes();
             return this.MINUTES_PER_TURN * (where === 'forest' && activity === 'walk' ? Game.Areas.stepScale() : 1);
@@ -236,11 +236,14 @@
             return Number.isFinite(Game.state.day) ? Game.state.day : 0;
         },
 
-        text() {
+        text(showSeconds = false) {
             const m = this.minutes();
             const hh = String(Math.floor(m / 60)).padStart(2, '0');
             const mm = String(m % 60).padStart(2, '0');
-            return hh + ':' + mm;
+            const time = hh + ':' + mm;
+            if (!showSeconds) return time;
+            const seconds = Math.floor(this._realtimeCarry * 60);
+            return time + ':' + String(seconds).padStart(2, '0');
         },
 
         /** Today's date, e.g. "Fri Sep 6, 2019". */

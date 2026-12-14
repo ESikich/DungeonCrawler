@@ -71,6 +71,23 @@ function testFishingStorageRewards() {
             inv.items.splice(stack, 1);
             return tied;
         });
+        Game.world.grid[p.y][p.x + 1] = Game.Tile.sand();
+        Game.state.day = 140;  // winter, away from the water, before earning any gear
+        const earlyBait = ['worm', 'minnow'].every(id => {
+            Game.Screens.input('t', {key: 't', preventDefault() {}});
+            if (!Game.Screens.is('tackle')) return false;
+            T.state().row = T.rows().findIndex(row => row.id === id);
+            Game.Screens.input('Enter', {key: 'Enter', preventDefault() {}});
+            const g = Game.Screens.top().gather;
+            if (!g || g.id !== id) return false;
+            let draws = 0;
+            const result = T.updateGather(g, 60, () => draws++ === 0 ? 0 : 0.99);   // empty net roll, no bonus lure
+            Game.Screens.reset('game');
+            const index = inv.items.findIndex(it => it.bait === id);
+            if (result.got !== 1 || index < 0) return false;
+            inv.items.splice(index, 1);
+            return true;
+        });
         inv.capacity = 4;
         Game.state.playerGold = 50;
         pickup('fishingPole');
@@ -78,18 +95,31 @@ function testFishingStorageRewards() {
         Game.Angler.buy('worm');
         const land = () => Game.Fishing.decide({species: 'bluegill', size: {lb: 0.4, inches: 7}}, true).kept;
         const slots = () => Game.Items.packItems(inv).length;
-        const packed = land() && slots() === 4 && !land() && Game.Fishing.stringerFish().length === 1;
+        const packed = land() && slots() === 3 && Game.Fishing.stringerFish().length === 1;
+        inv.capacity = 3;
         const full = !Game.Angler.buy('spoon').ok && Game.state.playerGold === 46;
+        T.state().row = T.rows().findIndex(r => r.id === 'bottom-worm');
+        const looseBottom = T.choose()?.rig === 'bottom-worm' && T.current()?.id === 'bottom-worm';
         const worms = inv.items.findIndex(it => it.bait === 'worm');
         Game.Items.useInventoryItem(worms);
         Game.Tackle.spendBait(Game.Tackle.current());
-        pickup('stringer');
+        const price = Game.Angler.stock().find(row => row.id === 'stringer').price;
+        const gold = Game.state.playerGold;
+        const bought = Game.Angler.buy('stringer', false).ok && Game.Fishing.hasStringer()
+            && !Game.Angler.buy('stringer', false).ok && Game.state.playerGold === gold - price;
         const strung = slots() === 3 && land() && slots() === 3 && Game.Fishing.stringerFish().length === 2;
         pickup('tackleBox');
         const stowed = slots() === 0 && Game.Tackle.count('bait', 'worm') === 11
             && Game.Tackle.count('lure', 'spinner') === 2;
         Game.Fishing.updateCleaning(Game.Fishing.startCleaning(), 100);
-        return {gatherLoose, packed, full, strung, stowed, fillets: slots() === 1 && Game.Items.packItems(inv)[0].id === 'fillets'};
+        const stone = {kind:'stone',name:'Lake stone'};
+        inv.items.push(stone);
+        T.storageRows().find(r => r.name === 'Stow Lake stone').move();
+        const stored = !inv.items.includes(stone) && slots() === 1;
+        T.storageRows().find(r => r.name === 'Unpack Lake stone').move();
+        const returned = inv.items.some(it => it.name === stone.name);
+        inv.items = inv.items.filter(it => it.name !== stone.name);
+        return {bought, stored, returned, looseBottom, earlyBait, gatherLoose, packed, full, strung, stowed, fillets: slots() === 1 && Game.Items.packItems(inv)[0].id === 'fillets'};
     })()`);
     assert(Object.values(result).every(Boolean), 'dragon fishing storage: ' + JSON.stringify(result));
 }
@@ -942,7 +972,7 @@ function testTackle() {
         'a topwater plug should fish the warm surface over deep water too (only the depth rule halves it): ' + JSON.stringify(r.layers.topwater));
     assert(r.reach.lure === 8 && r.reach.bottom === 6 && r.reach.bobber === 4 && r.reach.jig === 4 && r.reach.bare === 4, 'lures cast 8 tiles, bottom rigs 6, everything else 4: ' + JSON.stringify(r.reach));
     assert(r.reach.far <= 4 || r.bobberFar === 'range', 'a bobber should not reach where only a lure can: ' + JSON.stringify(r.reach) + ' ' + r.bobberFar);
-    assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && !r.sandWorms, 'worms in any grass (not sand), minnows by the water: ' + JSON.stringify(r));
+    assert(r.gatherOk.worm && r.gatherOk.minnow && r.plainGrassWorms && r.sandWorms, 'worms on grass or sand, minnows by the water: ' + JSON.stringify(r));
     assert(r.gathered.res && r.gathered.took === r.gathered.minutes && r.gathered.more, 'gathering should take its time: ' + JSON.stringify(r.gathered));
     assert(r.gatherOnce, 'a finished gathering should not pay out again');
     assert(r.liveBaitCounts, 'worm and minnow counts should update during gathering and hold when stopped');
@@ -1094,8 +1124,11 @@ function testHandheldFishingButtons() {
             S.control('A');
             out.reCleaned = s.fish[1].choice;
             S.control('Select');
-            out.selectBack = S.name();
-            S.find('cast').cancel();
+            out.carried = S.is('game') && F.stringerFish().length === 2;
+            S.open('tackle');
+            S.input('ArrowRight', {preventDefault() {}});
+            S.input('Enter', {key:'Enter',preventDefault() {}});
+            out.review = S.is('stringer');
             S.control('Start');
             out.startDone = S.name();
             Game.Weather.force = null;
@@ -1110,7 +1143,7 @@ function testHandheldFishingButtons() {
     assert(r.two === 2 && r.stringer === 'stringer', 'two fish on the stringer: ' + JSON.stringify(r));
     assert(r.afterB.first === 'release' && r.afterB.row === 1 && r.afterLast.second === 'release' && r.afterLast.row === 1 && r.reCleaned === 'clean',
         'on the stringer, B should let the fish go and A clean it, each moving down to the last: ' + JSON.stringify(r));
-    assert(r.selectBack === 'cast' && r.startDone !== 'stringer', 'Select should go back to fishing, Start finish: ' + JSON.stringify(r));
+    assert(r.carried && r.review && r.startDone !== 'stringer', 'Select should carry the fish and storage should reopen them for cleaning: ' + JSON.stringify(r));
 }
 
 // Frozen lakes: they freeze in early winter and thaw in spring, by the

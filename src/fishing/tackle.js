@@ -157,6 +157,7 @@ Game.Tackle = (function() {
     }
 
     function stow(inv) {
+        if (state().looseRig) state().rig = state().looseRig;
         inv.items = inv.items.filter(it => {
             if (it.kind !== 'bait' && it.kind !== 'lure') return true;
             change(it.kind, it[it.kind], Game.Items.countOf(it));
@@ -385,13 +386,13 @@ Game.Tackle = (function() {
         const grassy = Tile.isGrass(at.tile);
         const frozen = env.iced || water < 38;
         const ground = !at.tile ? 0 : at.tile.color && at.tile.color[1] <= 110 ? 1.3 : at.tile.color && at.tile.color[1] >= 150 ? 0.8 : 1;
-        add('worm', grassy && !frozen, frozen ? 'the ground is frozen' : 'stand on grass',
-            5 * (1 + 1.5 * rainedLately(env.t)) * (1 + 0.6 * env.night) * ground);
-        // Minnows and leeches: in or beside the shallows, in open water.
+        add('worm', true, '',
+            (grassy && !frozen ? 5 : 1) * (1 + 1.5 * rainedLately(env.t)) * (1 + 0.6 * env.night) * ground);
+        // Starting in open freshwater improves the minnow haul. Leeches need warm shallows.
         const by = waterBy(at);
         const ok = !!by && by.open && !by.ocean;
         const why = !by ? 'stand by shallow water' : by.ocean ? 'not in the big water' : 'the water is frozen';
-        add('minnow', ok, why, 7 * (0.3 + 0.7 * smooth((water - 40) / 20)) * (1 + 0.3 * (by ? by.cover : 0)));
+        add('minnow', true, '', (ok ? 7 : 1) * (0.3 + 0.7 * smooth((water - 40) / 20)) * (1 + 0.3 * (by ? by.cover : 0)));
         add('leech', ok && water >= 55, ok ? 'leeches hide when the water is cold' : why,
             4 * (by && by.cover > 0 ? 1.4 : 0.6) * (1 + 0.5 * env.night));
         return out;
@@ -423,17 +424,21 @@ Game.Tackle = (function() {
         if (!g || g.finished) return null;
         g.finished = true;
         const share = g.done / g.minutes;
+        if (g.done >= g.minutes && !g.got && (g.id === 'worm' || g.id === 'minnow')) {
+            g.got = change('bait', g.id, 1);
+        }
         const got = g.got;
         const words = {worm: ['worm', 'worms'], minnow: ['minnow', 'minnows'], leech: ['leech', 'leeches']}[g.id];
         addMessage(got ? 'After ' + g.done + ' minutes you have ' + got + ' more ' + words[got === 1 ? 0 : 1] + ' (' + count('bait', g.id) + ' in all).'
             : 'After ' + g.done + ' minutes: not a single ' + words[0] + '.');
         // Wading the shallows, now and then a lure someone lost.
         let lure = null;
-        if (g.id !== 'worm' && rng() < LOST_LURE_CHANCE * share) {
+        const at = g.id !== 'worm' && playerTile();
+        const by = at && waterBy(at);
+        if (by && by.open && !by.ocean && rng() < LOST_LURE_CHANCE * share) {
             lure = pickLostLure(rng);
             if (addLure(lure)) addMessage('In the shallows you find a lost ' + LURES[lure].one + '!');
             else {
-                const at = playerTile();
                 Game.Items.createFromData(supply('lure', lure), at.p.x, at.p.y);
                 addMessage('Your pack is full. The ' + LURES[lure].one + ' lies at your feet.');
             }
@@ -473,16 +478,15 @@ Game.Tackle = (function() {
     /** Rows of the tackle box screen: the rigs, then gathering. */
     function rows() {
         const iced = Game.Fishing.environment().iced && !openWaterInReach();
-        const s = state();
-        const out = (owned() ? RIGS : []).map(r => {
+        const out = RIGS.map(r => {
             const u = usable(r, iced);
-            const count = r.bait ? s.bait[r.bait] : r.lure ? s.lures[r.lure] : null;
-            return {kind: 'rig', id: r.id, name: r.name, desc: r.desc, ok: u.ok, why: u.why || '', selected: s.rig === r.id, count};
+            const stock = r.bait ? count('bait', r.bait) : count('lure', r.lure);
+            return {kind: 'rig', id: r.id, name: r.name, desc: r.desc, ok: u.ok, why: u.why || '', selected: current()?.id === r.id, count: stock};
         });
         for (const o of gatherOptions()) {
             out.push({kind: 'gather', id: o.id, name: o.name + ' (' + o.minutes + ' min)', ok: o.ok, why: o.why,
-                desc: {worm: 'Dig in damp grass; best after rain, and at night when nightcrawlers come up.',
-                    minnow: 'Sweep the shallows with a net; slow when the water is cold.',
+                desc: {worm: 'Search for worms. Damp grass after rain gives the best yield.',
+                    minnow: 'Look for a minnow pool. Starting by open freshwater gives you more time to net them.',
                     leech: 'Turn over rocks and weeds in warm shallows; best at night.'}[o.id]});
         }
         return out;
@@ -493,10 +497,10 @@ Game.Tackle = (function() {
         const list = rows();
         const row = Math.max(0, Math.min(s.row || 0, list.length - 1));
         return {
-            title: owned() ? 'Tackle box' : 'Gather bait', rows: list, row,
+            title: owned() ? 'Tackle box' : 'Fishing rigs and bait', rows: list, row,
             bait: Object.keys(BAIT).map(k => BAIT[k].name + ' ' + count('bait', k)).join('   '),
             lures: Object.keys(LURES).map(k => LURES[k].name + ' ' + count('lure', k)).join('   '),
-            rig: (RIG[s.rig] || RIGS[0]).name
+            rig: current()?.name || 'Bare hook'
         };
     }
 
@@ -514,7 +518,7 @@ Game.Tackle = (function() {
             return null;
         }
         if (r.kind === 'rig') {
-            state().rig = r.id;
+            state()[owned() ? 'rig' : 'looseRig'] = r.id;
             addMessage('You tie on: ' + r.name + '.');
             return {rig: r.id};
         }
@@ -527,6 +531,34 @@ Game.Tackle = (function() {
         state().row = ((state().row || 0) + d + n) % n;
     }
 
+    function storageRows() {
+        const inv = inventory(), box = inv.items.find(item => item.effect === 'tackle');
+        const rows = [];
+        if (box) {
+            box.contents ||= [];
+            const items = Game.Items;
+            for (const item of items.packItems(inv)) {
+                rows.push({name: 'Stow ' + items.nameWithCount(item), ok: true, move() {
+                    box.contents.push(item);
+                    inv.items.splice(inv.items.indexOf(item), 1);
+                }});
+            }
+            for (const item of box.contents) {
+                const ok = !items.packFull(inv);
+                rows.push({name: 'Unpack ' + items.nameWithCount(item), ok, why: 'Pack full', move() {
+                    if (!ok) return;
+                    inv.items.push(item);
+                    box.contents.splice(box.contents.indexOf(item),1);
+                }});
+            }
+        }
+        const catches = Game.Fishing.stringerFish().length;
+        rows.push({name: 'Stringer (' + catches + ' fish)', ok: !!catches, why: 'Empty', move() {
+            Game.Events.emit('fishing.reviewCatch');
+        }});
+        return rows;
+    }
+
     /** A found lure (an item of kind 'lure'): into the tackle box. */
     function addLure(id, n = 1) {
         if (!LURES[id]) return false;
@@ -535,7 +567,7 @@ Game.Tackle = (function() {
 
     return {
         BAIT, LURES, RIGS, RIG, LIKES, GATHER, GATHER_MINUTES_PER_SECOND,
-        supply, count, change, stow, tieLoose, state, fresh, owned, current, usable, factor, snagChance, spendBait, baitTakenNote, snag, bestFor,
+        supply, count, change, stow, storageRows, tieLoose, state, fresh, owned, current, usable, factor, snagChance, spendBait, baitTakenNote, snag, bestFor,
         gatherOptions, startGather, updateGather, finishGather, rows, card, choose, moveRow, addLure
     };
 })();

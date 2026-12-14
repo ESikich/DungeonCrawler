@@ -92,6 +92,30 @@ Game.Angler = (function() {
         return best && {x: best.x, y: best.y};
     }
 
+    function greetingSpot(grid, p) {
+        const queue = [{x:p.x,y:p.y,steps:0}], seen = new Set([p.x+','+p.y]);
+        let landing = null, closeBank = null;
+        const directions = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (const {x,y,steps} of queue) {
+            if (steps && Math.hypot(x-p.x,y-p.y) <= Game.Effects.visionRadius(Game.world.playerEid) &&
+                Game.Vision.hasLineOfSight(p.x,p.y,x,y)) {
+                landing ||= {x,y};
+                if (directions.some(([dx,dy]) => grid[y+dy]?.[x+dx] && Tile.isWater(grid[y+dy][x+dx]))) {
+                    if (Math.hypot(x-p.x,y-p.y) >= 1.5) return {x,y};
+                    closeBank ||= {x,y};
+                }
+            }
+            if (steps === 3) continue;
+            for (const [dx,dy] of directions) {
+                const nx=x+dx, ny=y+dy, key=nx+','+ny, tile=grid[ny]?.[nx];
+                if (seen.has(key) || !tile?.walkable || Tile.isWater(tile) || Game.ECS.getEntitiesAt(nx,ny).length) continue;
+                seen.add(key);
+                queue.push({x:nx,y:ny,steps:steps+1});
+            }
+        }
+        return closeBank || landing;
+    }
+
     const PRESENT_CHANCE = 1 / 3;   // once you've met him: the share of days he's out fishing
 
     /**
@@ -134,8 +158,13 @@ Game.Angler = (function() {
             }
         }
         const p = playerPos();
-        const spot = p && spotFor(Game.world.grid, p.x, p.y);
+        const shore = Game.Places.live();
+        const saved = shore.anglerSpot;
+        const vacant = saved && Game.world.grid[saved.y]?.[saved.x]?.walkable &&
+            !Game.ECS.getEntitiesAt(saved.x,saved.y).length;
+        const spot = vacant ? saved : p && (greetingSpot(Game.world.grid,p) || spotFor(Game.world.grid, p.x, p.y));
         if (!spot) return null;
+        if (!saved) shore.anglerSpot = {x:spot.x,y:spot.y};
         const eid = Game.ECS.createEntity();
         Game.ECS.addComponent(eid, 'position', {x: spot.x, y: spot.y});
         Game.ECS.addComponent(eid, 'descriptor', descriptor());
@@ -430,9 +459,9 @@ Game.Angler = (function() {
         `Casting is easy. Get your pole out (press ${Game.controlHint('F', 'A')}) down here at the water, pick a spot with the ${Game.controlHint('arrow keys', 'stick')} and press ${Game.controlHint('Enter', 'A')}. Then wait. When a fish bites, a marker sweeps across a bar: strike with ${Game.controlHint('Space', 'A')} while it's in the green. Too soon or too late and it spits the hook.`,
         "Where you cast matters. Fish like cover: weeds, lily pads, rocks. Best of all are the edges, where the cover meets open water, and the drop-offs where it gets deep. Some kinds like it shallow, some deep.",
         "When you fish matters too. Dawn and dusk are best for most fish. Clouds, a little wind and weather coming in all help. A bright, calm noon is slow going.",
-        `Use bait or a lure from your pack to tie it on. Once you earn the tackle box, press ${Game.controlHint('T', 'Select')} while you're aiming. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.`,
-        "Keep what the law allows and let the rest go. When you put your pole away, clean your catch into fillets. Cook them over a fire and eat them to fill up and heal, or sell them to me. And don't fish one spot to death. Walk the shore.",
-        "I move around, so I won't be at every shore. But I hope to see you around. Now, what can I do for you?"
+        `To choose a rig or gather bait, press ${Game.controlHint('T', 'Select')} while you're aiming. A bobber and worm for panfish, a jig for walleye, lures for pike and bass. Live bait runs out, so dig worms or net minnows. Or buy some from me.`,
+        "Keep what the law allows and let the rest go. Keep your fish on the stringer and clean them into fillets when you like. Cook them over a fire and eat them to fill up and heal, or sell them to me. And don't fish one spot to death. Walk the shore.",
+        "I move around, so I won't be at every shore. Hope to see you around. Now, what can I do for you?"
     ];
 
     /**
@@ -481,6 +510,7 @@ Game.Angler = (function() {
         {id: 'spoon', lure: 'spoon', price: 12, name: 'Spoon', desc: 'A wobbling spoon: pike, lake trout and salmon.'},
         {id: 'crankbait', lure: 'crankbait', price: 15, name: 'Crankbait', desc: 'Dives and wiggles like a baitfish: walleye, bass, pike, muskie.'},
         {id: 'topwater', lure: 'topwater', price: 18, name: 'Topwater plug', desc: 'For calm, warm evenings. Bass and pike blow up on it.'},
+        {id: 'stringer', item: 'stringer', price: 8, name: 'Stringer', desc: 'Keep your whole catch together and review it for cleaning.'},
         {id: 'bedroll', item: 'bedroll', price: Game.Items.dataFor('bedroll').price, name: 'Sleeping Bag', desc: 'Roll it out to camp overnight, nap, or shelter from a storm.'},
         {id: 'waders', item: 'waders', price: 30, name: 'Waders', desc: 'His old chest waders. Walk the shallows and stay dry, but they\'re heavy going.'},
         {id: 'skinningKnife', item: 'skinningKnife', price: Game.Items.dataFor('skinningKnife').price, name: 'Skinning Knife', desc: 'Work a pelt into leather and fur. One knife lasts.'},
@@ -503,6 +533,7 @@ Game.Angler = (function() {
         const gold = Game.state.playerGold || 0;
         const out = [];
         for (const s of STOCK) {
+            if (s.item === 'stringer' && Game.Fishing.hasStringer()) continue;
             if (s.item === 'bedroll' && inv?.items.some(it => it.effect === 'sleep')) continue;
             if (s.item === 'waders' && inv && inv.items.some(it => it.effect === 'waders')) continue;
             if (s.item === 'skinningKnife' && inv?.items.some(it => it.effect === 'skinningKnife')) continue;
@@ -548,6 +579,7 @@ Game.Angler = (function() {
             : s.lure ? 'Good choice. Try not to leave it in the rocks.'
             : s.item === 'thermos' ? 'Careful, it\'s hot.'
             : s.item === 'sandwich' ? 'Made it this morning. Ham and cheese, nothing fancy.'
+            : s.item === 'stringer' ? 'Thread your catch on here. Clean it when you get home.'
             : s.item === 'bedroll' ? 'Find a spot by the water before dark.'
             : s.item === 'skinningKnife' ? 'Pick a pelt from your pack and put that blade to work.'
             : s.item === 'waders' ? 'Mind you don\'t go in over the top. They fill up quick.'

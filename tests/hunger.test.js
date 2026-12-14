@@ -368,7 +368,7 @@ function testDragonRewards() {
         return results;
     })()`);
     assert(JSON.stringify(rewards) === JSON.stringify([['Fishing Pole'], ['Tinderbox'],
-        ['Stringer'], ['Tackle Box'], [], []]), 'dragon rewards follow defeat order: ' + JSON.stringify(rewards));
+        ['Tackle Box'], [], [], []]), 'dragon rewards follow defeat order: ' + JSON.stringify(rewards));
 }
 
 function testOpeningDungeonGold() {

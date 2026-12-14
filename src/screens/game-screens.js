@@ -190,6 +190,7 @@
             const keys = handheld ? ['STICK MOVE', 'SELECT MAP'] : ['WASD MOVE', 'M MAP'];
             if (Game.Luna.nearby() !== undefined) keys.push(handheld ? 'A TALK' : 'F TALK');
             else if (Game.Fishing.canFish()) keys.push(handheld ? 'A FISH' : 'F FISH');
+            if (!handheld && Game.Areas.outdoors()) keys.push(Game.Tackle.owned() ? 'T TACKLE' : 'T RIGS / BAIT');
             if (Game.Areas.where() === 'shore' && !handheld) keys.push('L LOG');
             keys.push(handheld ? 'START MENU' : 'ESC MENU');
             return keys;
@@ -223,6 +224,7 @@
             // The menu (screens/menu-screen.js) is the pack too; the catch log only while fishing.
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
+            else if (Keys.is(key, 't') && Game.Areas.outdoors()) Screens.open('tackle');
             else if ((key === 'Enter' || Keys.is(key,'f')) && Game.Luna.nearby() !== undefined) {
                 if (!e.repeat) Game.Events.emit('npc.talked', {eid: Game.Luna.nearby(), npc: 'luna'});
             }

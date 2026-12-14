@@ -215,7 +215,7 @@ function testAngler() {
     `);
     const r = result;
     assert(r.noNilsOverworld && r.atShore, 'the pole should take the player down to a shore, with no Nils up top: ' + JSON.stringify(r));
-    assert(r.gus && r.dry && r.byWater && r.distance >= 1.5 && r.distance <= 6,
+    assert(r.gus && r.dry && r.byWater && r.distance >= 1 && r.distance <= 3,
         'Nils should stand on dry land at the water\'s edge a few steps from the player: ' + JSON.stringify(r));
     assert(r.talking && r.stayed && r.nilsStayed, 'walking into Nils should open the talk without moving either of you: ' + JSON.stringify(r));
     assert(r.waits && r.waitsOnlyThere, 'until you have met him, Nils should wait at the first shore, and not be at others: ' + JSON.stringify(r));

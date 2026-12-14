@@ -109,7 +109,8 @@
          */
         enterShore(wdx, wdy, waterTile) {
             if (!Game.Chunks.enterShore(wdx, wdy, waterTile)) return false;
-            Game.Angler.arrive();   // Nils fishes every shore
+            const nils = Game.Angler.arrive();
+            if (nils && !Game.Angler.state().met) addMessage('Old Nils waves from the bank. Walk up to him to talk.');
             return true;
         },
 

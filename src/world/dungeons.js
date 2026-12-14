@@ -145,18 +145,18 @@ Game.Dungeons = (function() {
         if (!downStairs() && p) Game.DungeonGen.placeStairsFarthestFrom({grid}, p.x, p.y);
     }
 
-    const dragonRewards = ['fishingPole', 'tinderbox', 'stringer', 'tackleBox'];
+    const rewardAfter = {fishingPole: 'tinderbox', tinderbox: 'tackleBox', tackleBox: null};
 
     function dragonDefeated(pos) {
         const dungeon = active();
         if (!dungeon || dungeon.dragonDefeated) return;
         dungeon.dragonDefeated = true;
-        const reward = dragonRewards[Game.state.dragonRewardsEarned];
+        const reward = Game.state.nextDragonReward;
         if (!reward) return;
-        Game.state.dragonRewardsEarned++;
+        Game.state.nextDragonReward = rewardAfter[reward];
         Game.Items.create(reward, pos.x, pos.y);
         addMessage('The dragon dropped a ' + Game.Items.dataFor(reward).name + '!');
-        const next = dragonRewards[Game.state.dragonRewardsEarned];
+        const next = Game.state.nextDragonReward;
         if (next) addMessage('Defeat a dragon in another dungeon for the ' + Game.Items.dataFor(next).name + '.');
     }
 
@@ -245,7 +245,7 @@ Game.Dungeons = (function() {
             }
             if (!Number.isInteger(dungeon.maxDepth)) dungeon.maxDepth = playerLevel();
             Game.world.activeDungeonId = dungeon.id;
-            const next = dragonRewards[Game.state.dragonRewardsEarned];
+            const next = Game.state.nextDragonReward;
             const hint = dungeon.dragonDefeated ? 'You have defeated the dragon here.'
                 : 'A dragon waits on floor ' + dungeon.maxDepth + (next ? ' with a ' + Game.Items.dataFor(next).name : '') + '.';
             goToFloor(-1, 'up', hint);

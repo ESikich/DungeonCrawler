@@ -102,6 +102,26 @@ Game.Renderer = (function() {
         if (!image || !image.complete || image.naturalWidth === 0) return false;
         if (tile.sprite === 'starterCottage') {
             target.drawImage(image,tile.cell%3*32,Math.floor(tile.cell/3)*32,32,32,x,y,32,32);
+            // The covered log rack sits inside the right wall's footprint,
+            // even where the cottage is built right against the shoreline.
+            if (tile.cell === 8) {
+                target.fillStyle = '#3a2d25';
+                target.fillRect(x+3,y+14,27,17);
+                for (let row=0;row<3;row++) {
+                    const offset = row%2*3;
+                    for (let log=0;log<3;log++) {
+                        const lx=x+4+offset+log*7, ly=y+15+row*5;
+                        target.fillStyle = '#997148';
+                        target.fillRect(lx,ly,6,4);
+                        target.fillStyle = '#d7ad75';
+                        target.fillRect(lx,ly+1,4,2);
+                    }
+                }
+                target.fillStyle = '#514034';
+                target.fillRect(x+1,y+11,30,5);
+                target.fillStyle = '#aa8662';
+                target.fillRect(x+2,y+10,28,3);
+            }
             return true;
         }
 
@@ -141,6 +161,122 @@ Game.Renderer = (function() {
         }
     }
 
+    // Dress the ground against the cottage foundation. Looking up its cells
+    // also gives cottages in existing saves the same yard.
+    function paintCottageYard(brush, grid, x, y, size) {
+        const tile = grid[y][x];
+        if (!(Tile.isGrass(tile) || tile.kind === 'sand') || tile.features) return;
+        const cottageCell = (col, row) => {
+            const neighbor = grid[row]?.[col];
+            return neighbor?.sprite === 'starterCottage' ? neighbor.cell : -1;
+        };
+        const above = cottageCell(x,y-1);
+        const approach = cottageCell(x,y-2) === 7 && cottageCell(x,y-1) < 0;
+        const woodpile = cottageCell(x+1,y) === 6;
+        const border = above === 6 || above === 8 || cottageCell(x-1,y) === 5;
+        if (!woodpile && !border && above !== 7 && !approach) return;
+        const rect = (color, dx, dy, w, h) => {
+            brush.fillStyle = color;
+            brush.fillRect(x*size+dx,y*size+dy,w,h);
+        };
+        if (above === 7 || approach) {
+            // Three worn, uneven flagstones lead up to the threshold.
+            rect('#827050',4,0,24,approach ? 24 : 32);
+            for (const [dx,dy,w] of [[5,0,21],[9,9,19],[4,19,16]]) {
+                rect('#615c4c',dx,dy+2,w,5);
+                rect('#928976',dx+1,dy,w-3,5);
+                rect('#afa590',dx+3,dy,w-8,1);
+            }
+        } else if (woodpile) {
+            rect('rgba(33,28,19,0.35)',4,23,27,4);
+            for (const [dx,dy] of [[3,17],[8,20],[11,15],[7,12]]) {
+                rect('#49382e',dx,dy+1,17,5);
+                rect('#775238',dx+1,dy,15,4);
+                rect('#966945',dx+2,dy,12,1);
+                rect('#b99264',dx+14,dy+1,4,4);
+                rect('#76543a',dx+15,dy+2,2,2);
+            }
+        } else {
+            const side = above === 8 ? 4 : 1;
+            const dormant = seasonTint.fade > 0.5;
+            // Split rails frame each planting bed and leave the door gap open.
+            rect('#493729',1,12,30,5);
+            rect('#bd9566',1,12,30,2);
+            rect('#614431',1,21,30,4);
+            for (const dx of [2,26]) {
+                rect('#513d30',dx,8,5,20);
+                rect('#ab8054',dx,6,3,20);
+                rect('#d1af7f',dx,6,4,2);
+            }
+            for (const [dx,dy,w] of [[side+1,8,11],[side+8,3,13],[side+14,9,12]]) {
+                rect('rgba(29,36,24,0.35)',dx,dy+6,w+1,4);
+                rect(dormant?'#555142':'#394e37',dx,dy+2,w,6);
+                rect(dormant?'#746b50':'#526947',dx+1,dy,w-3,6);
+                rect(dormant?'#96855e':'#829058',dx+3,dy-1,4,2);
+                if (!dormant) {
+                    rect('#e1bd76',dx+2,dy+1,3,3);
+                    rect('#ead6a5',dx+7,dy+3,3,2);
+                }
+            }
+        }
+    }
+
+    // A cutaway yard behind the indoor room. Keep its path aligned with the
+    // actual exit, since both the floor plan and door vary between cottages.
+    function drawIndoorSurroundings(room, grid, origin, offsetX, offsetY) {
+        const width = Game.config.SCREEN_PIXEL_WIDTH, height = Game.config.SCREEN_PIXEL_HEIGHT;
+        const tree = imageReady('tree');
+        if (!room.yard || room.yard.width !== width || room.yard.height !== height || room.yardTree !== tree) {
+            const yard = document.createElement('canvas');
+            yard.width = width;
+            yard.height = height;
+            const g = yard.getContext('2d');
+            g.imageSmoothingEnabled = false;
+            const size = Game.config.TILE_SIZE;
+            const bottom = origin.y + grid.length*size;
+            const right = origin.x + grid[0].length*size;
+            const door = origin.x + (Game.Places.live().entryX+0.5)*size;
+            let seed = (Game.world.overworldSeed >>> 0) || 1;
+            const random = () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296);
+            g.fillStyle = '#4b553b';
+            g.fillRect(0,0,width,height);
+            for (let y=0;y<height;y+=5) {
+                for (let x=0;x<width;x+=7) {
+                    const px = x+Math.floor(random()*6), py = y+Math.floor(random()*4);
+                    g.fillStyle = random()<0.5 ? '#414d36' : '#606748';
+                    g.fillRect(px,py,4,1);
+                    g.fillRect(px+1,py-2,1,2);
+                }
+            }
+            const pathCenter = y => door + Math.round(Math.sin((y-bottom)/40)*12);
+            for (let y=bottom-16;y<height;y+=2) {
+                const x = pathCenter(y);
+                g.fillStyle = '#8d795a';
+                g.fillRect(x-14-Math.floor(random()*3),y,30+Math.floor(random()*4),2);
+                g.fillStyle = '#706449';
+                g.fillRect(x-12+Math.floor(random()*24),y,3,1);
+            }
+            if (tree) {
+                for (let y=-32;y<height;y+=31) {
+                    for (let x=-24;x<width;x+=35) {
+                        const px = x+Math.floor(random()*18), py = y+Math.floor(random()*12);
+                        const span = 34+Math.floor(random()*17);
+                        if (random()<0.32 || (px+span>origin.x-9 && px<right+9 &&
+                            py+span>origin.y-8 && py<bottom+7)) continue;
+                        if (py+span>=bottom && Math.abs(px+span/2-pathCenter(py+span/2))<span/2+21) continue;
+                        g.drawImage(tree,px,py,span,span);
+                    }
+                }
+            }
+            room.yard = yard;
+            room.yardTree = tree;
+        }
+        ctx.drawImage(room.yard,offsetX,offsetY);
+        const light = Game.Weather.ambient(Game.Clock.minutes());
+        ctx.fillStyle = 'rgba(14,21,31,' + (0.28+0.58*(1-light[1]/255)) + ')';
+        ctx.fillRect(offsetX,offsetY,width,height);
+    }
+
     // Keep the current ground and the adjoining screen during a slide. Shore
     // plants, tree canopies, shadows, actors and weather are separate passes.
     const groundCache = new Map();
@@ -178,6 +314,7 @@ Game.Renderer = (function() {
                 const i = y * cols + x;
                 if (redraw || entry.cells[i] !== tile || entry.features[i] !== !!tile.features) {
                     paintGroundTile(entry.brush, tile, x * size, y * size, true, x, y);
+                    paintCottageYard(entry.brush, grid, x, y, size);
                     entry.cells[i] = tile;
                     entry.features[i] = !!tile.features;
                 }
@@ -889,6 +1026,7 @@ Game.Renderer = (function() {
                             room.ready = true;
                         });
                     }
+                    drawIndoorSurroundings(room,grid,origin,offsetX,offsetY);
                     if (room.ready) {
                         // Just come in (not drawn a moment ago): the room as it was when we left is
                         // out of date, so it's lit afresh before it's shown, not swapped in frames later.

@@ -18,8 +18,7 @@
  *    FISHING           the fishing pole, the tackle box
  *                      (the rig on the line, the bait and lures), the
  *                      stringer, what's been kept today, and the catch log;
- *                      only once you have a fishing pole (till then the
- *                      turns pass its wall by)
+ *                      gathering bait is available from the start
  *    SETTINGS          the volumes and the controls' layout (Game.Settings)
  *
  *  On the items page the cursor moves over the gear slots and the pack.
@@ -53,7 +52,7 @@
         {id: 'status', title: 'HEALTH & STATS', draw: renderStatusPage},
         {id: 'time', title: 'TIME & WEATHER', draw: renderTimePage},
         {id: 'items', title: 'ITEMS & GEAR', draw: renderItemsPage},
-        {id: 'fishing', title: 'FISHING', draw: renderFishingPage, available: () => !!Game.Fishing.pole()},
+        {id: 'fishing', title: 'FISHING', draw: renderFishingPage},
         {id: 'settings', title: 'SETTINGS', draw: renderSettingsPage}
     ];
 
@@ -65,12 +64,6 @@
     const WALL_H = 2 * HALF * PAGE_H / PAGE_W;
     const STRIP = 2;                    // screen columns per ray
     const TURN_RATE = 11;               // how quickly a turn eases in (per second)
-    const available = i => !PAGES[i].available || PAGES[i].available();
-    // The next page that can be shown from `i`, going `dir` (1 or -1) round the room.
-    const nextAvailable = (i, dir) => {
-        for (let k = 1; k <= PAGES.length; k++) if (available(wrap(i + dir * k))) return wrap(i + dir * k);
-        return i;
-    };
     const pageIndex = id => PAGES.findIndex(p => p.id === id);
     const wrap = i => ((i % PAGES.length) + PAGES.length) % PAGES.length;
     let lastPage = pageIndex('items');   // the page the menu was last left on
@@ -100,7 +93,6 @@
         // the item under the cursor couldn't be used, {text, index};
         // restarting: R was pressed once; setting: the row picked on the settings page.
         create() {
-            if (!available(lastPage)) lastPage = pageIndex('items');
             this.turn = lastPage;
             this.yaw = lastPage * TURN - 24;   // swings in as it opens
             this.cursor = {area: 'pack', cell: 0};
@@ -114,16 +106,9 @@
             return PAGES[wrap(this.turn)].id;
         },
 
-        /**
-         * Turn the room `by` pages (1: the next page, to the right; -1: back),
-         * passing by any page that can't be shown yet.
-         */
+        /** Turn the room by the given number of pages. */
         turnBy(by) {
-            const dir = Math.sign(by);
-            for (let n = 0; n < Math.abs(by); n++) {
-                const from = wrap(this.turn), to = nextAvailable(from, dir);
-                this.turn += dir * (wrap((to - from) * dir) || PAGES.length);
-            }
+            this.turn += by;
             this.notice = null;
             lastPage = wrap(this.turn);
         },
@@ -131,7 +116,7 @@
         /** Turn straight to page `id` (the short way round). */
         showPage(id) {
             const i = pageIndex(id);
-            if (i < 0 || !available(i)) return;
+            if (i < 0) return;
             let by = wrap(i - this.turn);
             if (by > PAGES.length / 2) by -= PAGES.length;
             this.turn += by;
@@ -178,7 +163,7 @@
             const page = this.page();
             if (Keys.is(key, 'q') || key === '[' || (key === 'Tab' && e.shiftKey)) { this.turnBy(-1); return; }
             if (Keys.is(key, 'e') || key === ']' || key === 'Tab') { this.turnBy(1); return; }
-            if (Keys.is(key, 't')) { if (Game.Tackle.owned()) Screens.open('tackle'); return; }
+            if (Keys.is(key, 't')) { Screens.open('tackle'); return; }
             if (Keys.is(key, 'r')) {
                 if (this.restarting) Game.Controller.resetGame();
                 else this.restarting = true;
@@ -301,13 +286,8 @@
             ctx.save();
             ctx.textBaseline = 'top';
             ctx.clearRect(0, 0, PAGE_W, PAGE_H);
-            // A page that can't be shown yet is a bare wall.
-            if (available(k)) {
-                renderPageFrame(page);
-                page.draw(screen);
-            } else {
-                Game.Draw.panel(ctx, 1, 1, PAGE_W - 2, PAGE_H - 2, 'rgba(16,16,34,1)', '#448');
-            }
+            renderPageFrame(page);
+            page.draw(screen);
             ctx.restore();
         });
 
@@ -372,26 +352,25 @@
     function renderOverlay(screen, canvas) {
         ctx.textBaseline = 'top';
         const facing = wrap(screen.turn);
-        text(Game.controlHint('< Q  ', '') + PAGES[nextAvailable(facing, -1)].title, 18, 18, '#99a', 15);
-        text(PAGES[nextAvailable(facing, 1)].title + Game.controlHint('  E >', '  >'), canvas.width - 18, 18, '#99a', 15, 'right');
-        const shown = PAGES.map((p, i) => i).filter(available);
-        shown.forEach((i, n) => {
+        text(Game.controlHint('< Q  ', '') + PAGES[wrap(facing - 1)].title, 18, 18, '#99a', 15);
+        text(PAGES[wrap(facing + 1)].title + Game.controlHint('  E >', '  >'), canvas.width - 18, 18, '#99a', 15, 'right');
+        PAGES.forEach((page, i) => {
             ctx.fillStyle = i === facing ? '#ffe066' : '#445';
             ctx.beginPath();
-            ctx.arc(CX + (n - (shown.length - 1) / 2) * 18, 27, i === facing ? 5 : 4, 0, Math.PI * 2);
+            ctx.arc(CX + (i - (PAGES.length - 1) / 2) * 18, 27, i === facing ? 5 : 4, 0, Math.PI * 2);
             ctx.fill();
         });
         const page = screen.page();
         let keys;
         if (Game.handheld()) {
             const action = page === 'items' ? 'A: use/wear   '
-                : page === 'fishing' ? (Game.Tackle.owned() ? 'A: tackle box   ' : 'A: gather bait   ')
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'A: tackle box   ' : 'A: rigs / bait   ')
                 : page === 'settings' ? 'Stick: choose and change   ' : '';
             keys = action + 'Select: next page   B: close';
         } else {
             keys = screen.restarting ? 'Press R again to restart, any other key to keep playing'
                 : page === 'items' ? 'Enter: use/wear   D: drop   ' + (Game.Tackle.owned() ? 'T: tackle   ' : '') + 'Q/E: turn   Esc: close'
-                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : 'Enter: gather bait   ') + 'Left/Right: turn   Esc: close'
+                : page === 'fishing' ? (Game.Tackle.owned() ? 'Enter: tackle box   ' : 'Enter: rigs / bait   ') + 'Left/Right: turn   Esc: close'
                 : page === 'status' ? 'Left/Right: turn   R: restart   Esc: close'
                 : page === 'settings' ? 'Up/Down: choose   Left/Right: change   Q/E: turn   Esc: close'
                 : 'Left/Right: turn   Esc: close';
@@ -1045,14 +1024,18 @@
 
     function renderFishingPage() {
         const x = 28, right = PAGE_W - 28;
-        renderPole(x, 70);
-        divider(144);
-        let catchesY = 154;
-        if (Game.Tackle.owned()) {
-            renderTackle(x, 154);
-            divider(256);
-            catchesY = 264;
+        if (!Game.Fishing.pole()) {
+            heading('GATHER BAIT', x, 70);
+            text(Game.controlHint('Press Enter to dig for worms or net minnows.', 'Press A to dig for worms or net minnows.'), x, 99, '#8f8', 17);
+            text('Worms: ' + Game.Tackle.count('bait', 'worm') + '     Minnows: ' + Game.Tackle.count('bait', 'minnow'), x, 126, '#cde', 16);
+            text('The first dungeon dragon drops the fishing pole.', x, 165, '#aab', 15);
+            return;
         }
+        renderPole(x, 60);
+        divider(144);
+        renderTackle(x, 154);
+        divider(256);
+        const catchesY = 264;
         renderStringer(x, catchesY, right - x);
         divider(catchesY + 44);
         renderCatchLog(x, catchesY + 52, right - x);
@@ -1064,22 +1047,24 @@
         heading('POLE', x, y);
         slot(x, y + 22, 46, pole, false);
         text(pole ? pole.name : 'Fishing Pole', x + 62, y + 26, '#fff', 17);
-        text(Game.controlHint('Press F beside water to fish.', 'Press A beside water to fish.'), x + 62, y + 50, '#8f8', 15);
+        const action = Game.Areas.where() === 'shore'
+            ? Game.controlHint('F at the water to aim', 'A at the water to aim')
+            : Game.controlHint('F beside water to enter the shore', 'A beside water to enter the shore');
+        text(action, x + 62, y + 48, '#8f8', 15);
     }
 
     // The tackle box: the rig on the line, then a square for each bait and
     // lure with how many are left (the ones the rig uses outlined).
     function renderTackle(x, y) {
         const T = Game.Tackle;
-        heading('TACKLE BOX', x, y);
-        const s = T.state();
+        heading(T.owned() ? 'TACKLE BOX' : 'TACKLE', x, y);
         const rig = T.current();
         text('On the line: ', x + 140, y - 1, '#aab', 15);
         ctx.font = font(15);
         text(rig ? rig.name : '-', x + 140 + ctx.measureText('On the line: ').width, y - 2, '#ffe066', 16);
         const size = 50, gap = 18;
-        const cells = Object.keys(T.BAIT).map(k => ({group: 'bait', id: k, name: T.BAIT[k].name, n: s.bait[k] || 0}))
-            .concat(Object.keys(T.LURES).map(k => ({group: 'lure', id: k, name: T.LURES[k].name, n: s.lures[k] || 0})));
+        const cells = Object.keys(T.BAIT).map(k => ({group: 'bait', id: k, name: T.BAIT[k].name, n: T.count('bait', k)}))
+            .concat(Object.keys(T.LURES).map(k => ({group: 'lure', id: k, name: T.LURES[k].name, n: T.count('lure', k)})));
         let cx = x;
         cells.forEach((cell, i) => {
             if (i === Object.keys(T.BAIT).length) cx += 24;   // bait, then lures
@@ -1119,7 +1104,7 @@
     // What's on the stringer, and what's been kept today against the limits.
     function renderStringer(x, y, w) {
         const F = Game.Fishing;
-        heading(F.hasStringer() ? 'STRINGER' : 'CATCHES', x, y);
+        heading('STRINGER', x, y);
         const fish = F.stringerFish();
         const line = fish.length
             ? fish.map(f => (F.BY_ID[f.species] ? F.BY_ID[f.species].name : f.species) + ' ' + F.weightText(f.size.lb)).join(', ')
