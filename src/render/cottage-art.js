@@ -2,6 +2,7 @@ const CottageArt = (() => {
 const assetRoot = new URL("../../assets/sprites/house-interior/", document.currentScript.src).href;
 const names = ['floor','straight','corner','tee','cross','end','doorway',
   'rug','runner','window','fireplace','chair','couch','bed','table','fern','flowers','coat-rack'];
+names.push('kitchen-dresser','blanket-chest','bookcase','chest-quilt');
 names.push('casement','door','wall-fireplace','wall-fireplace-flames','fireplace-flames','wall-fireplace-cold','fireplace-cold');
 const sprites = {};
 const ready = Promise.all(names.map(async name => {
@@ -136,6 +137,7 @@ function drawTableLamp(ctx, x, y, pulse, lit = true) {
 // Ground footprint radii and object height in scene pixels.
 const footprints = {
   bed:[14,23,10], couch:[28,10,16], chair:[9,8,14], table:[28,10,16],
+  'kitchen-dresser':[29,12,19], 'blanket-chest':[28,10,10], bookcase:[12,10,17],
   'coat-rack':[5,4,30], fern:[10,5,15], flowers:[6,4,10], fireplace:[23,12,22]
 };
 // Spread reflected window light across an eight-pixel grid when the room lighting changes.
@@ -506,14 +508,15 @@ function* prepareSteps(canvas,rows,furniture,perspective,windowBay,{night=true,f
   props.width = canvas.width;
   props.height = canvas.height;
   const propCtx = props.getContext('2d');
-  propCtx.drawImage(cache.props,0,0);
-  propCtx.globalCompositeOperation = 'source-atop';
-  propCtx.drawImage(lighting.receiverLayer,0,0);
   const furnished = document.createElement('canvas');
   furnished.width = canvas.width;
   furnished.height = canvas.height;
   let lastPalette, lastTick;
   function paintBase(colors) {
+    document.querySelectorAll('#rug-dye feComponentTransfer > *').forEach((channel,i) => {
+      const values = colors.map(hex => parseInt(hex.slice(1+i*2,3+i*2),16)/255);
+      channel.setAttribute('tableValues',values.join(' '));
+    });
     if (!cache.floor || colors !== cache.palette) {
       const floor = document.createElement('canvas');
       floor.width = shell.width;
@@ -522,10 +525,6 @@ function* prepareSteps(canvas,rows,furniture,perspective,windowBay,{night=true,f
       const grade = 'saturate(1.30) contrast(1.12)';
       ground.filter = grade;
       ground.drawImage(shell,0,0);
-      document.querySelectorAll('#rug-dye feComponentTransfer > *').forEach((channel,i) => {
-        const values = colors.map(hex => parseInt(hex.slice(1+i*2,3+i*2),16)/255);
-        channel.setAttribute('tableValues',values.join(' '));
-      });
       ground.filter = 'url(#rug-dye) '+grade;
       for (const [name,x,y] of furniture) {
         if (name === 'rug' || name === 'runner') ground.drawImage(sprites[name],Math.round(x*32),Math.round(y*32));
@@ -533,6 +532,17 @@ function* prepareSteps(canvas,rows,furniture,perspective,windowBay,{night=true,f
       cache.floor = floor;
       cache.palette = colors;
     }
+    propCtx.clearRect(0,0,props.width,props.height);
+    propCtx.drawImage(cache.props,0,0);
+    propCtx.save();
+    propCtx.filter = 'url(#rug-dye) saturate(1.30) contrast(1.12)';
+    for (const [name,x,y] of furniture) {
+      if (name === 'blanket-chest') propCtx.drawImage(sprites['chest-quilt'],Math.round(x*32),Math.round(y*32));
+    }
+    propCtx.filter = 'none';
+    propCtx.globalCompositeOperation = 'source-atop';
+    propCtx.drawImage(lighting.receiverLayer,0,0);
+    propCtx.restore();
     ctx.clearRect(0,0,shell.width,shell.height);
     ctx.drawImage(cache.floor,0,0);
     ctx.drawImage(lighting.shadow,0,0);

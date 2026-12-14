@@ -92,11 +92,15 @@ const furnishings = {
 const palettes = {
   Madder: ['#483936','#985f53','#c89878','#e2d4b4'],
   Indigo: ['#39424b','#4b5c66','#889f9e','#e2d4b4'],
-  Moss: ['#39453f','#6a795c','#adb28b','#e2d4b4']
+  Moss: ['#39453f','#6a795c','#adb28b','#e2d4b4'],
+  Ochre: ['#4a3327','#a16b31','#dcb460','#f5e5bb'],
+  Heather: ['#392c43','#755080','#b595bd','#ead9e4'],
+  Fjord: ['#203b43','#357783','#84bcb5','#dce7cf'],
+  Charcoal: ['#292a2e','#585960','#a4a29d','#e8e3d4']
 };
 const params = new URLSearchParams(location.search);
 const gallery = !params.has('examples');
-const seed = Number(params.get('seed') ?? 17) >>> 0;
+const seed = Number(params.get('seed') ?? 0) >>> 0;
 const form = document.querySelector('#generator');
 form.elements.seed.value = seed;
 document.querySelector('#next').onclick = () => {
@@ -108,7 +112,7 @@ if (gallery) {
   for (const key of Object.keys(plans)) delete plans[key];
   for (let i=0;i<3;i++) {
     const id = (seed+i) >>> 0;
-    const {rows,furniture,count,windowBay} = generateCottage(id);
+    const {rows,furniture,count,windowBay} = generateCottage(id,{requireFireplace:true});
     const title = 'Seed '+id+' · '+count+(count === 1 ? ' room' : ' rooms');
     plans[title] = rows;
     furnishings[title] = furniture;
@@ -128,7 +132,8 @@ for (const [title,rows] of Object.entries(plans)) {
   document.querySelector('main').append(figure);
   const perspective = gallery || title === 'One-room cottage';
   views.push(CottageArt.prepare(canvas,rows,furnishings[title],perspective,
-    gallery ? windowBays[title] : Math.round(rows[0].length*32/34)-2));
+    gallery ? windowBays[title] : Math.round(rows[0].length*32/34)-2,
+    gallery ? {night:false,sky:{up:true,dirX:0.6,dirY:0.8,length:1.3,strength:0.8}} : {}));
 }
 function drawFurnishings(now) {
   for (const view of views) view.paint(palettes[selector.value],now/1000);
