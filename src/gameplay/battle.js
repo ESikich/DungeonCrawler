@@ -2,8 +2,8 @@
  *  Battle: a fight between the player and the monsters beside them, round
  *  by round, on its own screen (screens/battle-screen.js).
  *
- *  A battle starts when the player walks into a monster (the player has
- *  the first move) or an awake monster reaches the player (the monsters
+ *  A battle starts when the player bumps a monster or steps beside an awake
+ *  one (the player has the first move), or an awake monster reaches the player (the monsters
  *  strike first): begin(), from Game.Turn. Every other awake monster
  *  beside the player joins in, up to MAX_FOES. The world waits meanwhile.
  *
@@ -327,7 +327,7 @@ Game.Battle = (function() {
 
         /**
          * A battle with monster `eid` starts (or it joins the one starting
-         * this turn): `initiative` 'player' if the player walked into it,
+         * this turn): `initiative` 'player' if the player approached it,
          * 'foes' if it came at the player. The other awake monsters beside
          * the player join in.
          */
@@ -343,10 +343,10 @@ Game.Battle = (function() {
             Game.Events.emit('battle.started', {initiative, foes: battle.foes.map(f => f.eid)});
         },
 
-        /** Awake monsters beside the player at the end of a turn start a battle (they strike first). */
-        engageAdjacent() {
+        /** Start a battle with nearby awake monsters. The approaching side acts first. */
+        engageAdjacent(initiative) {
             const first = beside().find(ready);
-            if (first !== undefined) this.begin(first, 'foes');
+            if (first !== undefined) this.begin(first, initiative);
         },
 
         /** The first beats: who's here, and the foes' first blows if they came at the player. */

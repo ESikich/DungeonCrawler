@@ -71,6 +71,18 @@ function testBumpingStartsABattleAndWinningIt() {
     assert(result.logClear, "what the battle told shouldn't be left in the play area's log: " + show);
 }
 
+function testSteppingBesideAMonsterGivesPlayerInitiative() {
+    const result = run(`(() => {
+        ${ARENA}
+        ppos.x--;
+        Game.ECS.getComponent(goblin, 'ai').active = true;
+        Game.Controller.handleMove(1, 0);
+        return B.current()?.initiative === 'player' &&
+            !S.top().queue.some(beat => beat.target === 'hero');
+    })()`);
+    assert(result, 'stepping beside an awake monster should give the player the opening action');
+}
+
 function testBattleHungerAndEffects() {
     const result = run(`
         (function() {
@@ -342,6 +354,7 @@ function testLosingABattle() {
 }
 
 module.exports = {
+    testSteppingBesideAMonsterGivesPlayerInitiative,
     testBattleHungerAndEffects,
     testFourEnemiesReachPlayerTogether,
     testDragonBreath,

@@ -54,6 +54,7 @@ const {
     testOverworldWaterAndBridgeShapes,
     testCombatDamageEvent,
     testBumpingStartsABattleAndWinningIt,
+    testSteppingBesideAMonsterGivesPlayerInitiative,
     testMonstersStartBattlesAndStrikeFirst,
     testFourEnemiesReachPlayerTogether,
     testDragonBreath,
@@ -188,6 +189,7 @@ testScreenSeams();
 testFallFoliage();
 testCombatDamageEvent();
 testBumpingStartsABattleAndWinningIt();
+testSteppingBesideAMonsterGivesPlayerInitiative();
 testMonstersStartBattlesAndStrikeFirst();
 testFourEnemiesReachPlayerTogether();
 testDragonBreath();

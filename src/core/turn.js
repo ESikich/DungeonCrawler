@@ -199,13 +199,14 @@ Game.Turn = (function() {
             const intended = moves.some(m => m.eid === playerEid) ? 'walk' : 'rest';
             if (Game.Tiredness.nodsOff(Game.Clock.minutesPerTurn(intended))) moves = moves.filter(m => m.eid !== playerEid);
             processMoves();
-            // Walking into a monster starts a battle: its rounds are the turns from here.
+            const moved = !!pos && pos.x + ',' + pos.y !== from;
+            // Resolve the player's approach before monsters get their steps.
+            if (moved && !changedArea && !Game.Battle.current()) Game.Battle.engageAdjacent('player');
             if (Game.Battle.current()) {
                 speedActions = 0;
                 moves = [];
                 return false;
             }
-            const moved = !!pos && pos.x + ',' + pos.y !== from;
             const activity = playerAttacked ? 'fight' : (moved ? 'walk' : 'rest');
 
             if (Game.Effects.has(Game.world.playerEid, 'speed')) {
@@ -222,7 +223,7 @@ Game.Turn = (function() {
 
             // Awake monsters next to the player start a battle (one that
             // walked into them already has).
-            if (!playerAttacked && !changedArea) Game.Battle.engageAdjacent();
+            if (!playerAttacked && !changedArea) Game.Battle.engageAdjacent('foes');
 
             changedArea = false;
             passTime(activity);
