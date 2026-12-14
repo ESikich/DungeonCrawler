@@ -43,7 +43,6 @@ Game.Controller = (function() {
     function newRun() {
         const spawn = Game.Areas.newOverworld();
         Game.world.playerEid = createPlayer(spawn.x, spawn.y);
-        addMessage('Follow the trail to the dungeon. Defeat its dragon to earn a Fishing Pole.');
         addMessage('Someone is tending the cottage. Step inside and say hello.');
 
         const vision = ecs.getComponent(Game.world.playerEid, 'vision');
