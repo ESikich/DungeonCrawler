@@ -154,7 +154,7 @@ Game.Battle = (function() {
     // The player strikes foe `i`.
     function playerStrikes(beats, i) {
         const f = battle.foes[i];
-        const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid));
+        const {result: r, lines} = heard(() => Game.Combat.strike(Game.world.playerEid, f.eid, {guarding: !!f.braced}));
         const name = the(f.name);
         if (r.missed) {
             beat(beats, {kind: 'miss', actor: 'hero', target: i, text: 'You swing at ' + name + '... and miss!'});
@@ -162,15 +162,69 @@ Game.Battle = (function() {
         }
         beat(beats, {
             kind: 'strike', actor: 'hero', target: i, amount: r.amount, critical: r.critical,
-            text: (r.critical ? 'A critical hit! ' : '') + 'You hit ' + name + ' for ' + r.amount + '.'
+            text: (r.critical ? 'A critical hit! ' : '') + 'You hit ' + name + (f.braced ? ' through its shield' : '') + ' for ' + r.amount + '.'
         });
         if (r.killed) fell(beats, i, lines);
+    }
+
+    function dungeonMove(f) {
+        const turn = f.turnsTaken;
+        switch (f.sprite) {
+            case 'slime':
+                return turn % 2 ? {attack: 'splashes you'} : {attack: 'drains you', drain: true};
+            case 'giantRat':
+                return alive().some(other => other !== f && other.sprite === 'giantRat')
+                    ? {attack: 'bites at your heels with its pack', power: 1.25} : {attack: 'gnaws at you'};
+            case 'goblin':
+                return turn % 2 ? {attack: 'jabs with its knife'} : {attack: 'slashes in a knife flurry', power: 0.6, hits: 2};
+            case 'giantSpider':
+                if (turn % 3 === 1) return {message: 'anchors a web. Guard to fend off its lunge!'};
+                if (turn % 3 === 2) return battle.guarding ? {message: 'lunges down the web into your guard. You push it away!'}
+                    : {attack: 'lunges down the web', power: 1.75};
+                return {attack: 'nips with its fangs'};
+            case 'skeletonWarrior':
+                f.braced = turn % 3 === 1;
+                return f.braced ? {message: 'raises its shield. Your next blows will deal half damage.'}
+                    : {attack: turn % 3 === 2 ? 'bashes you with its shield' : 'cuts with its sword', power: turn % 3 === 2 ? 1.5 : 1};
+            case 'orcWarrior':
+                if (turn % 3 === 2) return {message: 'raises its axe overhead. Guard against the cleave!'};
+                return turn % 3 ? {attack: 'hacks with its axe'} : {attack: 'cleaves downward', power: 2};
+            case 'berserker':
+                return hpOf(f.eid) <= f.maxHp / 2 ? {attack: 'lashes out in a frenzy', power: 1.5}
+                    : {attack: 'swings its blade'};
+            case 'caveTroll':
+                if (turn % 3 === 0) return {message: 'wrenches its club free of the floor.'};
+                return turn % 3 === 1 ? {attack: 'sweeps its club'} : {attack: 'smashes its club into the floor', power: 1.75};
+        }
+    }
+
+    function foeStrike(beats, i, attack, multiplier, fire) {
+        const f = battle.foes[i];
+        const playerEid = Game.world.playerEid;
+        const r = Game.Combat.strike(f.eid, playerEid, {
+            guarding: battle.guarding, multiplier
+        });
+        if (r.missed) {
+            beat(beats, {kind: 'miss', breath: fire, actor: i, target: 'hero', text: attack + '... you dodge!'});
+        } else if (r.warded) {
+            beat(beats, {kind: 'warded', breath: fire, actor: i, target: 'hero', text: attack + ', but the ward turns it aside.'});
+        } else {
+            beat(beats, {
+                kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
+                breath: fire,
+                text: (r.critical ? 'A savage blow! ' : '') + attack + ' for ' + r.amount + '.'
+            });
+        }
+        if (r.killed) {
+            battle.over = 'lost';
+            beat(beats, {kind: 'fall', target: 'hero', text: 'You collapse...'});
+        }
+        return r;
     }
 
     // Each foe still standing strikes the player (one hushed by a scroll
     // loses its turn). Ends the battle if the player falls.
     function foesTurn(beats) {
-        const playerEid = Game.world.playerEid;
         battle.foes.forEach((f, i) => {
             if (!f.alive || battle.over) return;
             const ai = Game.ECS.getComponent(f.eid, 'ai');
@@ -205,23 +259,25 @@ Game.Battle = (function() {
                 attack = name + ' pounces from ambush';
                 multiplier = 1.75;
             }
-            const r = Game.Combat.strike(f.eid, playerEid, {
-                guarding: battle.guarding, multiplier
-            });
-            if (r.missed) {
-                beat(beats, {kind: 'miss', breath: exhaling, actor: i, target: 'hero', text: attack + '... you dodge!'});
-            } else if (r.warded) {
-                beat(beats, {kind: 'warded', breath: exhaling, actor: i, target: 'hero', text: attack + ', but the ward turns it aside.'});
-            } else {
-                beat(beats, {
-                    kind: 'strike', actor: i, target: 'hero', amount: r.amount, critical: r.critical, guarded: battle.guarding,
-                    breath: exhaling,
-                    text: (r.critical ? 'A savage blow! ' : '') + (multiplier !== 1 ? attack : name + ' hits you') + ' for ' + r.amount + '.'
-                });
+            const move = dungeonMove(f);
+            if (move?.message) {
+                beat(beats, {actor: i, text: name + ' ' + move.message});
+                return;
             }
-            if (r.killed) {
-                battle.over = 'lost';
-                beat(beats, {kind: 'fall', target: 'hero', text: 'You collapse...'});
+            if (move) {
+                attack = name + ' ' + move.attack;
+                multiplier = move.power ?? 1;
+            }
+            for (let hit = 0; hit < (move?.hits ?? 1) && !battle.over; hit++) {
+                const r = foeStrike(beats, i, attack, multiplier, exhaling);
+                if (move?.drain && r.amount && !r.killed) {
+                    const h = health(f.eid);
+                    const restored = Math.min(h.maxHp - h.hp, Math.ceil(r.amount / 2));
+                    if (restored > 0) {
+                        h.hp += restored;
+                        beat(beats, {actor: i, text: name + ' absorbs ' + restored + ' HP.'});
+                    }
+                }
             }
         });
     }

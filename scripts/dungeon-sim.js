@@ -1,5 +1,5 @@
-// --compare-clears [trials]: play the boss route, a supply hunt, and a full sweep at levels 1 through 10.
-// --floors: 100 first floors. --progression [trials]: XP audit and boss route.
+// --compare-clears or --progression [trials]: continuous campaigns through a level-10 dungeon.
+// --floors: 100 first floors. --xp-audit [trials]: isolated kill rewards at fixed entry levels.
 const {initializeSession, run} = require('../tests/harness');
 
 function sampleFights() {
@@ -76,141 +76,156 @@ function routeTo(goal, targets) {
     return [];
 }
 
-function sampleDungeons(level, trials, audit, usePotions = true, fullClear = false, huntSupplies = false, allowHealing = true, seedOffset = 0) {
+function playDungeon({fullClear = false, huntSupplies = false, allowHealing = true, usePotions = true, audit = false}) {
+    const ecs = Game.ECS;
+    const hero = Game.world.playerEid;
+    const killsBefore = Game.stats.enemiesKilled;
+    Game.Dungeons.enter();
+    const level = Game.Dungeons.active().maxDepth;
+    let regularEnemies = 0;
+    let hadGroup = false, defeatedDragon = false, spawned = 0;
+    for (let floor = 1; floor <= level; floor++) {
+        const dragon = ecs.getEntitiesWith(['breath'])[0];
+        const enemies = ecs.getEntitiesWith(['ai']);
+        spawned += enemies.length;
+        regularEnemies += enemies.length - (dragon === undefined ? 0 : 1);
+        if (audit) {
+            // Account for every generated kill through its real XP award, without simulating survival.
+            for (const eid of enemies) if (eid !== dragon) Game.Combat.kill(eid, hero);
+            if (dragon !== undefined) {
+                Game.Combat.kill(dragon, hero);
+                defeatedDragon = true;
+            }
+            else {
+                Object.assign(ecs.getComponent(hero, 'position'), Game.Dungeons.downStairs());
+                Game.Dungeons.descend();
+            }
+            continue;
+        }
+        const pos = ecs.getComponent(hero, 'position');
+        const hp = ecs.getComponent(hero, 'health');
+        const inventory = ecs.getComponent(hero, 'inventory');
+        const goal = dragon === undefined ? Game.Dungeons.downStairs() : ecs.getComponent(dragon, 'position');
+        const killsAtArrival = Game.stats.enemiesKilled;
+        let path = routeTo(goal);
+        const usablePotion = () => usePotions && allowHealing ? inventory.items.findIndex(item =>
+            item.effect === 'heal' && hp.hp <= hp.maxHp - item.amount) : -1;
+        for (let turn = 0; turn < (fullClear || huntSupplies ? 1200 : 300); turn++) {
+            const battle = Game.Battle.current();
+            if (battle) {
+                if (battle.foes.length > 1) hadGroup = true;
+                while (!battle.over) {
+                    const potion = usablePotion();
+                    const scroll = inventory.items.findIndex(item => item.utilityType === 'warding');
+                    const threatened = battle.foes.filter(f => f.alive).length > 1 ||
+                        hp.hp < hp.maxHp * 0.65 || battle.foes.some(f => ecs.getComponent(f.eid, 'breath'));
+                    if (scroll >= 0 && threatened && !Game.Effects.has(hero, 'warding')) Game.Battle.act({type: 'item', index: scroll});
+                    else if (potion >= 0) Game.Battle.act({type: 'item', index: potion});
+                    else {
+                        const weakest = battle.foes.filter(f => f.alive).sort((a,b) => a.hp - b.hp)[0];
+                        Game.Battle.act({type: 'fight', target: battle.foes.indexOf(weakest)});
+                    }
+                }
+                Game.Battle.end();
+                Game.Screens.reset('game');
+                defeatedDragon = dragon !== undefined && !ecs.getEntitiesWith(['breath']).length;
+                if (battle.over === 'lost') break;
+                if (defeatedDragon) path = routeTo(goal);
+            } else {
+                if (defeatedDragon && pos.x === goal.x && pos.y === goal.y &&
+                    (!fullClear || !ecs.getEntitiesWith(['ai']).length)) break;
+                const potion = usablePotion();
+                if (potion >= 0 && Game.Items.useInventoryItem(potion)) {
+                    Game.Controller.handleWait();
+                    continue;
+                }
+                // Collect usable supplies within one step, then resume the route.
+                const drop = usePotions && ecs.getEntitiesWith(['item', 'position']).find(eid => {
+                    const at = ecs.getComponent(eid, 'position');
+                    const item = ecs.getComponent(eid, 'item');
+                    return (item.effect === 'heal' || item.utilityType === 'warding') &&
+                        Game.Items.roomFor(inventory, item) > 0 &&
+                        Math.abs(pos.x-at.x) + Math.abs(pos.y-at.y) === 1 &&
+                        Game.world.grid[at.y][at.x].kind === 'floor' &&
+                        !ecs.getEntitiesAt(at.x, at.y).some(e => ecs.getComponent(e, 'blocker')?.passable === false);
+                });
+                if (drop) {
+                    const at = ecs.getComponent(drop, 'position');
+                    Game.Controller.handleMove(at.x - pos.x, at.y - pos.y);
+                    if (!fullClear && !huntSupplies) path = routeTo(goal);
+                    continue;
+                }
+                if (fullClear || huntSupplies) {
+                    const live = ecs.getEntitiesWith(['ai']);
+                    const regulars = live.filter(e => !ecs.getComponent(e, 'breath'));
+                    const stocked = inventory.items.some(it => it.effect === 'heal') &&
+                        inventory.items.some(it => it.utilityType === 'warding');
+                    const quarry = fullClear || (huntSupplies && !stocked && Game.stats.enemiesKilled - killsAtArrival < 2)
+                        ? regulars : [];
+                    const targets = quarry.map(e => ecs.getComponent(e, 'position')).map(p => p.x + ',' + p.y);
+                    path = routeTo(goal, targets.length ? new Set(targets) : null);
+                    if (!path.length) {
+                        // The up stair can be the only doorway between two rooms.
+                        // Walk upstairs and back down to enter from that doorway.
+                        const up = Game.Util.findTile(Game.world.grid, tile => tile.kind === 'dungeonExit');
+                        const toUp = routeTo(up, new Set([up.x + ',' + up.y]));
+                        const step = toUp.pop();
+                        if (!step) break;
+                        Game.Controller.handleMove(step.x - pos.x, step.y - pos.y);
+                        if (Game.state.floor === -floor) continue;
+                        if (floor === 1) {
+                            Game.Controller.handleMove(0, -1);
+                        } else {
+                            const stair = {...pos};
+                            const away = [[1,0], [-1,0], [0,1], [0,-1]].find(([dx,dy]) =>
+                                Game.world.grid[pos.y+dy]?.[pos.x+dx]?.kind === 'floor');
+                            if (!away) break;
+                            Game.Controller.handleMove(...away);
+                            if (pos.x !== stair.x || pos.y !== stair.y) Game.Controller.handleMove(stair.x-pos.x, stair.y-pos.y);
+                        }
+                        if (Game.state.floor !== -floor) break;
+                        continue;
+                    }
+                }
+                const next = path[path.length - 1];
+                if (!next) break;
+                Game.Controller.handleMove(next.x - pos.x, next.y - pos.y);
+                if (Game.state.floor !== -floor) break;
+                if (pos.x === next.x && pos.y === next.y) path.pop();
+            }
+        }
+        if (hp.hp <= 0 || Game.state.floor !== -(floor + 1)) break;
+    }
+    const kills = Game.stats.enemiesKilled - killsBefore;
+    const lost = ecs.getComponent(hero, 'health').hp <= 0;
+    const won = !lost && defeatedDragon && (!fullClear || (kills === spawned && Game.state.floor === -level));
+    return {won, lost, hadGroup, regularEnemies};
+}
+
+function sampleDungeons(level, trials, audit, usePotions = true) {
     const ecs = Game.ECS;
     const row = {level, trials, won: 0, lost: 0, unfinished: 0, groupRuns: 0, regularEnemies: 0,
         xpOnWin: 0, threshold: 0, minLevels: Infinity, maxLevels: 0, kills: 0, lostBeforeLevelUp: 0,
         killsOnWin: 0, potions: 0, scrolls: 0};
     for (let trial = 1; trial <= trials; trial++) {
-        balanceSeed = (trial + seedOffset) * 99991 + level - 1;
+        balanceSeed = trial * 99991 + level - 1;
         Game.Controller.initGame();
         const hero = Game.world.playerEid;
         const prog = ecs.getComponent(hero, 'progress');
         while (prog.level < level) Game.Combat.gainXP(prog.next - prog.xp);
         row.threshold = prog.next;
         const before = Game.stats.totalXpGained;
-        Game.Dungeons.enter();
-        let hadGroup = false, defeatedDragon = false, spawned = 0;
-        for (let floor = 1; floor <= level; floor++) {
-            const dragon = ecs.getEntitiesWith(['breath'])[0];
-            const enemies = ecs.getEntitiesWith(['ai']);
-            spawned += enemies.length;
-            row.regularEnemies += enemies.length - (dragon === undefined ? 0 : 1);
-            if (audit) {
-                // Account for every generated kill through its real XP award, without simulating survival.
-                for (const eid of enemies) if (eid !== dragon) Game.Combat.kill(eid, hero);
-                if (dragon !== undefined) {
-                    Game.Combat.kill(dragon, hero);
-                    defeatedDragon = true;
-                }
-                else {
-                    Object.assign(ecs.getComponent(hero, 'position'), Game.Dungeons.downStairs());
-                    Game.Dungeons.descend();
-                }
-                continue;
-            }
-            const pos = ecs.getComponent(hero, 'position');
-            const hp = ecs.getComponent(hero, 'health');
-            const inventory = ecs.getComponent(hero, 'inventory');
-            const goal = dragon === undefined ? Game.Dungeons.downStairs() : ecs.getComponent(dragon, 'position');
-            const killsAtArrival = Game.stats.enemiesKilled;
-            let path = routeTo(goal);
-            const usablePotion = () => usePotions && allowHealing ? inventory.items.findIndex(item =>
-                item.effect === 'heal' && hp.hp <= hp.maxHp - item.amount) : -1;
-            for (let turn = 0; turn < (fullClear || huntSupplies ? 1200 : 300); turn++) {
-                const battle = Game.Battle.current();
-                if (battle) {
-                    if (battle.foes.length > 1) hadGroup = true;
-                    while (!battle.over) {
-                        const potion = usablePotion();
-                        const scroll = inventory.items.findIndex(item => item.utilityType === 'warding');
-                        const threatened = battle.foes.filter(f => f.alive).length > 1 ||
-                            hp.hp < hp.maxHp * 0.65 || battle.foes.some(f => ecs.getComponent(f.eid, 'breath'));
-                        if (scroll >= 0 && threatened && !Game.Effects.has(hero, 'warding')) Game.Battle.act({type: 'item', index: scroll});
-                        else if (potion >= 0) Game.Battle.act({type: 'item', index: potion});
-                        else {
-                            const weakest = battle.foes.filter(f => f.alive).sort((a,b) => a.hp - b.hp)[0];
-                            Game.Battle.act({type: 'fight', target: battle.foes.indexOf(weakest)});
-                        }
-                    }
-                    Game.Battle.end();
-                    Game.Screens.reset('game');
-                    defeatedDragon = dragon !== undefined && !ecs.getEntitiesWith(['breath']).length;
-                    if (battle.over === 'lost' || (defeatedDragon && (!fullClear || !ecs.getEntitiesWith(['ai']).length))) break;
-                } else {
-                    const potion = usablePotion();
-                    if (potion >= 0 && Game.Items.useInventoryItem(potion)) {
-                        Game.Controller.handleWait();
-                        continue;
-                    }
-                    // Collect usable supplies within one step, then resume the route.
-                    const drop = usePotions && ecs.getEntitiesWith(['item', 'position']).find(eid => {
-                        const at = ecs.getComponent(eid, 'position');
-                        const item = ecs.getComponent(eid, 'item');
-                        return (item.effect === 'heal' || item.utilityType === 'warding') &&
-                            Game.Items.roomFor(inventory, item) > 0 &&
-                            Math.abs(pos.x-at.x) + Math.abs(pos.y-at.y) === 1 &&
-                            Game.world.grid[at.y][at.x].kind === 'floor' &&
-                            !ecs.getEntitiesAt(at.x, at.y).some(e => ecs.getComponent(e, 'blocker')?.passable === false);
-                    });
-                    if (drop) {
-                        const at = ecs.getComponent(drop, 'position');
-                        Game.Controller.handleMove(at.x - pos.x, at.y - pos.y);
-                        if (!fullClear && !huntSupplies) path = routeTo(goal);
-                        continue;
-                    }
-                    if (fullClear || huntSupplies) {
-                        const live = ecs.getEntitiesWith(['ai']);
-                        if (defeatedDragon && !live.length) break;
-                        const regulars = live.filter(e => !ecs.getComponent(e, 'breath'));
-                        const stocked = inventory.items.some(it => it.effect === 'heal') &&
-                            inventory.items.some(it => it.utilityType === 'warding');
-                        const quarry = fullClear || (huntSupplies && !stocked && Game.stats.enemiesKilled - killsAtArrival < 2)
-                            ? regulars : [];
-                        if (pos.x === goal.x && pos.y === goal.y && defeatedDragon && !quarry.length) break;
-                        const targets = quarry.map(e => ecs.getComponent(e, 'position')).map(p => p.x + ',' + p.y);
-                        path = routeTo(goal, targets.length ? new Set(targets) : null);
-                        if (!path.length) {
-                            // The up stair can be the only doorway between two rooms.
-                            // Walk upstairs and back down to enter from that doorway.
-                            const up = Game.Util.findTile(Game.world.grid, tile => tile.kind === 'dungeonExit');
-                            const toUp = routeTo(up, new Set([up.x + ',' + up.y]));
-                            const step = toUp.pop();
-                            if (!step) break;
-                            Game.Controller.handleMove(step.x - pos.x, step.y - pos.y);
-                            if (Game.state.floor === -floor) continue;
-                            if (floor === 1) {
-                                Game.Controller.handleMove(0, -1);
-                            } else {
-                                const stair = {...pos};
-                                const away = [[1,0], [-1,0], [0,1], [0,-1]].find(([dx,dy]) =>
-                                    Game.world.grid[pos.y+dy]?.[pos.x+dx]?.kind === 'floor');
-                                if (!away) break;
-                                Game.Controller.handleMove(...away);
-                                if (pos.x !== stair.x || pos.y !== stair.y) Game.Controller.handleMove(stair.x-pos.x, stair.y-pos.y);
-                            }
-                            if (Game.state.floor !== -floor) break;
-                            continue;
-                        }
-                    }
-                    const next = path[path.length - 1];
-                    if (!next) break;
-                    Game.Controller.handleMove(next.x - pos.x, next.y - pos.y);
-                    if (Game.state.floor !== -floor) break;
-                    if (pos.x === next.x && pos.y === next.y) path.pop();
-                }
-            }
-            if (hp.hp <= 0 || Game.state.floor !== -(floor + 1)) break;
-        }
+        const result = playDungeon({usePotions, audit});
+        row.regularEnemies += result.regularEnemies;
         row.kills += Game.stats.enemiesKilled;
         row.potions += Game.stats.potionsUsed;
         row.scrolls += Game.stats.scrollsUsed;
-        if (hadGroup) row.groupRuns++;
-        if (ecs.getComponent(hero, 'health').hp <= 0) {
+        if (result.hadGroup) row.groupRuns++;
+        if (result.lost) {
             row.lost++;
             if (prog.level === level) row.lostBeforeLevelUp++;
         }
-        else if (defeatedDragon && (!fullClear || (spawned === Game.stats.enemiesKilled && Game.state.floor === -level))) {
+        else if (result.won) {
             row.won++;
             row.killsOnWin += Game.stats.enemiesKilled - 1;
             row.xpOnWin += Game.stats.totalXpGained - before;
@@ -223,40 +238,87 @@ function sampleDungeons(level, trials, audit, usePotions = true, fullClear = fal
     return row;
 }
 
+// Skip overworld travel between dungeons. Use real entrances on the hero's seeded map.
+function visitNextEntrance() {
+    Game.Dungeons.exit();
+    Game.Places.save();
+    const section = {...Game.world.overworldSection};
+    do {
+        section.x++;
+    } while (!Game.OverworldGen.sectionHasDungeon(section));
+    Game.Places.showOverworld(section);
+    const entrance = Game.Dungeons.entranceHere();
+    if (!entrance) throw new Error('Missing dungeon entrance in section ' + section.x + ',' + section.y);
+    Object.assign(Game.ECS.getComponent(Game.world.playerEid, 'position'), entrance);
+}
+
+function playCampaign(seed, options) {
+    balanceSeed = seed * 99991;
+    Game.Controller.initGame();
+    const progress = Game.ECS.getComponent(Game.world.playerEid, 'progress');
+    let cleared = 0;
+    let outcome = 'unfinished';
+    while (true) {
+        const entryLevel = progress.level;
+        const result = playDungeon(options);
+        if (!result.won) {
+            if (result.lost) outcome = 'died';
+            break;
+        }
+        cleared++;
+        if (entryLevel >= 10) {
+            outcome = 'completed';
+            break;
+        }
+        visitNextEntrance();
+    }
+    return {seed, outcome, cleared, finalLevel: progress.level, xp: Game.stats.totalXpGained,
+        potions: Game.stats.potionsUsed, scrolls: Game.stats.scrollsUsed};
+}
+
+function compareCampaigns(strategies, trials, offset) {
+    const rows = [];
+    for (const [strategy, options] of strategies) {
+        const runs = [];
+        for (let i = 1; i <= trials; i++) {
+            runs.push(run('playCampaign(' + (i + offset) + ',' + JSON.stringify(options) + ')'));
+        }
+        const count = outcome => runs.filter(r => r.outcome === outcome).length;
+        rows.push({strategy, trials, completed: count('completed'), died: count('died'), unfinished: count('unfinished'),
+            reachedLevel10: runs.filter(r => r.finalLevel >= 10).length,
+            highestLevel: Math.max(...runs.map(r => r.finalLevel)),
+            dungeonsCleared: runs.reduce((total, r) => total + r.cleared, 0)});
+        console.table(runs.map(r => ({strategy, ...r})));
+    }
+    console.table(rows);
+}
+
 run(routeTo.toString());
-if (process.argv.includes('--compare-clears')) {
-    const trials = Number(process.argv[process.argv.indexOf('--compare-clears') + 1]) || 12;
-    const seedArg = process.argv.indexOf('--seed-offset');
-    const seedOffset = seedArg < 0 ? 0 : Number(process.argv[seedArg + 1]);
-    if (!Number.isSafeInteger(seedOffset) || seedOffset < 0) throw new Error('--seed-offset needs a nonnegative integer');
+run(playDungeon.toString());
+run(visitNextEntrance.toString());
+run(playCampaign.toString());
+const campaignFlag = ['--compare-clears', '--progression', '--compare-healing'].find(flag => process.argv.includes(flag));
+if (campaignFlag) {
+    const readNumber = (flag, fallback) => {
+        const index = process.argv.indexOf(flag);
+        const value = process.argv[index + 1];
+        return index < 0 || !value || value.startsWith('--') ? fallback : Number(value);
+    };
+    const trials = readNumber(campaignFlag, campaignFlag === '--compare-healing' ? 4 : 12);
+    const offset = readNumber('--seed-offset', 0);
+    if (!Number.isSafeInteger(trials) || trials < 1 || !Number.isSafeInteger(offset) || offset < 0) {
+        throw new Error('Expected positive trials and a nonnegative seed offset');
+    }
+    const strategies = campaignFlag === '--compare-healing'
+        ? [['supply hunt with healing', {huntSupplies: true}], ['supply hunt without healing', {huntSupplies: true, allowHealing: false}]]
+        : [['boss route', {}], ['supply hunt', {huntSupplies: true}], ['full clear', {fullClear: true}]];
+    compareCampaigns(strategies, trials, offset);
+} else if (process.argv.includes('--xp-audit')) {
+    const trials = Number(process.argv[process.argv.indexOf('--xp-audit') + 1]) || 12;
+    console.log('Isolated full-clear XP audit');
     const rows = [];
     for (let level = 1; level <= 10; level++) {
-        for (const strategy of ['boss route', 'supply hunt', 'full clear']) {
-            const result = run('(' + sampleDungeons.toString() + ')(' +
-                [level, trials, false, true, strategy === 'full clear', strategy === 'supply hunt', true, seedOffset].join(',') + ')');
-            rows.push({strategy, ...result});
-        }
+        rows.push(run('(' + sampleDungeons.toString() + ')(' + [level, trials, true].join(',') + ')'));
     }
     console.table(rows);
-} else if (process.argv.includes('--compare-healing')) {
-    const trials = Number(process.argv[process.argv.indexOf('--compare-healing') + 1]) || 4;
-    const rows = [];
-    for (let level = 1; level <= 10; level++) {
-        for (const allowHealing of [false, true]) {
-            const result = run('(' + sampleDungeons.toString() + ')(' +
-                [level, trials, false, true, false, true, allowHealing].join(',') + ')');
-            rows.push({allowHealing, ...result});
-        }
-    }
-    console.table(rows);
-} else if (process.argv.includes('--progression')) {
-    const trials = Number(process.argv[process.argv.indexOf('--progression') + 1]) || 12;
-    for (const audit of [true, false]) {
-        console.log(audit ? 'Full-clear XP audit' : 'Shortest route, using found potions and scrolls');
-        const rows = [];
-        for (let level = 1; level <= 10; level++) {
-            rows.push(run('(' + sampleDungeons.toString() + ')(' + [level, trials, audit].join(',') + ')'));
-        }
-        console.table(rows);
-    }
 } else if (process.argv.includes('--floors')) console.table([run('(' + sampleDungeons.toString() + ')(1, 100, false, false)')]);

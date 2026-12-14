@@ -103,8 +103,8 @@ function testDungeonKillXPByEnemyLevel() {
         const monsters = Object.values(Game.Monsters.registry);
         const dragon = Game.Monsters.dataFor('dragon');
         const deep = Game.Monsters.scaleForFloor(dragon, -10);
-        if (deep.xpValue.xp !== 43 || deep.health.maxHp !== 54 ||
-            dragon.xpValue.xp !== 30 || dragon.health.maxHp !== 38) return 'depth scaling';
+        if (deep.xpValue.xp !== 43 || deep.health.maxHp !== 86 ||
+            dragon.xpValue.xp !== 30 || dragon.health.maxHp !== 60) return 'depth scaling';
         for (const entryLevel of [1, 5, 10]) {
             Game.Controller.initGame();
             const hero = Game.world.playerEid, prog = ecs.getComponent(hero, 'progress');

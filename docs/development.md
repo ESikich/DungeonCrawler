@@ -36,13 +36,13 @@ Choose **Save mix** and select the existing project file `src/audio/sound-mix.js
 
 ## Combat simulations
 
-Run `node scripts/dungeon-sim.js` to replay the seeded combat trials. Add `--floors` for 100 first-floor runs, or `--progression 12` for twelve trials at each entry level from 1 through 10. The progression test counts all available XP and separately plays the route to the dragon using found potions and scrolls.
+Run `node scripts/dungeon-sim.js --compare-clears 12` (or `--progression 12`) to play 12 campaigns per strategy on matching starting seeds. Each campaign starts one level-1 hero and keeps their XP, health, pack, equipment, and status effects between dungeons. A hero who needs more XP at the same level must clear another dungeon. The report counts reaching level 10 separately from winning a dungeon entered at level 10 or above. Death ends that campaign. An unfinished dungeon counts as unfinished.
 
-Use `--compare-clears 12` to play three strategies on matching starting seeds. The boss route heads straight for the stairs or dragon. The supply hunter hunts up to two regular enemies per floor when short on healing potions or warding scrolls. The full-clear hero pursues every enemy. All three pick up nearby usable supplies and use the same combat rules.
+The boss route heads straight for the stairs or dragon. The supply hunter hunts up to two regular enemies per floor when short on healing potions or warding scrolls. The full-clear hero pursues every enemy. The hero walks through dungeon floors and fights using the same policy across all three routes. Between dungeons the harness moves directly to the next generated entrance to the east, skipping the return climb, overworld travel, shopping, and fishing.
 
-Add `--seed-offset 100` to repeat the comparison on a fresh batch of seeds.
+Add `--seed-offset 100` for another batch. Use `--compare-healing 4` to compare four continuous supply-hunting campaigns per condition, with and without drinking healing potions.
 
-Use `--compare-healing 4` to run the supply hunter on matching seeds with and without drinking healing potions. Both versions can use scrolls.
+Running the script without flags samples individual fights. Use `--floors` for 100 isolated first-floor runs or `--xp-audit 12` to count available kill XP in fresh dungeons at fixed entry levels.
 
 ## Save compatibility
 

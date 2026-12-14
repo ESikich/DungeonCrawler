@@ -325,7 +325,7 @@ Game.Monsters = (function() {
         {sprite: 'caveTroll'}
     ));
     registerMonster('dragon', Object.assign(
-        MonsterHelpers.meleeMonster('Dragon', 38, 12, 7, 8, 3, 'D', 'crimson', 30, 1),
+        MonsterHelpers.meleeMonster('Dragon', 60, 15, 7, 8, 3, 'D', 'crimson', 30, 1),
         {sprite: 'dragon', behavior: 'stationary', breath: {interval: 3, multiplier: 2}}
     ));
 
@@ -425,7 +425,7 @@ Game.Monsters = (function() {
 
     // Relative encounter costs, calibrated against a fresh 100-HP hero with the foes striking first.
     const challengeRatings = Object.freeze({
-        rat: 1, slime: 2, goblin: 2, spider: 2, skeleton: 3, orc: 4, berserker: 6, dragon: 6, troll: 8
+        rat: 1, slime: 2, goblin: 2, spider: 2, skeleton: 3, orc: 4, berserker: 6, dragon: 9, troll: 8
     });
     const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
     const pick = choices => choices[randInt(0, choices.length - 1)];
@@ -494,9 +494,9 @@ Game.Monsters = (function() {
                 const loot = ecs.getComponent(eid, 'lootTable');
                 loot.drops = loot.drops.filter(drop => drop.type !== 'potion' && drop.type !== 'scrollWarding');
                 if (sidePassages.has(tileKey(p))) {
-                    loot.drops.push({type: 'potion', chance: 0.55}, {type: 'scrollWarding', chance: 0.24});
+                    loot.drops.push({type: 'potion', chance: 0.70}, {type: 'scrollWarding', chance: 0.35});
                 } else if (types[i] === 'rat') {
-                    loot.drops.push({type: 'potion', chance: 0.12, maxChance: 0.32});
+                    loot.drops.push({type: 'potion', chance: 0.28, maxChance: 0.45});
                 }
             });
             placed.push(...pack);

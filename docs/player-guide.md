@@ -50,7 +50,11 @@ Each way the clock fast-forwards over 5 seconds and you can't act until it's don
 
 Walk into a monster to start a battle and take the first action. When monsters reach you on their turn, they finish moving before combat begins. Up to four awake monsters beside you can attack in the opening round. The world waits while you fight.
 
-The dragon on the deepest floor holds its ground. Every third action it draws breath. Its next attack breathes fire for double damage. Guard halves the damage from the flames.
+Goblins alternate a knife jab with two lighter slashes. Each slash can hit or miss independently. Rats bite harder while another rat is fighting beside them. Slimes try to drain you every other turn, recovering half the damage they deal, rounded up.
+
+Watch what the larger foes do between hits. Guard when a spider anchors its web to stop its next lunge completely. Guard after an orc raises its axe to soften the cleave. A skeleton's raised shield halves your weapon damage until it strikes with the shield. A cave troll sweeps, smashes, then spends a turn pulling its club free. A berserker hits harder as soon as its health falls to half or less.
+
+The dragon on the deepest floor holds its ground. A first-floor dragon has 60 HP. Fighting through side passages first gives you chances to collect healing potions and warding scrolls for the lair. Every third action it draws breath. Its next attack breathes fire for double damage. Guard halves the damage from the flames.
 
 Rats nest along walls and try to flee when you get close. The generator aims for one rat per 13 eligible wall-side floor tiles (up to ten) and one slime per two rooms, rounding up. First-floor packs start alone or in pairs worth up to four challenge points. A rat costs one point and a slime or goblin costs two. A goblin can share a slime's room. Deeper floors can have one stronger inhabitant, and packs of three can appear from depth four. Separate packs can meet during play.
 
@@ -67,7 +71,7 @@ Each round is a turn: effects count down, and the clock, tiredness (as fighting)
 
 ## XP
 
-Dungeon depth sets an enemy's level when it spawns. On floor 1 a giant rat gives 3 XP, a slime 5, a goblin 8, and a dragon 30. Deeper enemies gain HP, combat stats and XP. XP uses the same multiplier as HP, rounded to the nearest whole point. A floor-10 dragon has 54 HP and gives 43 XP. Returning later or changing kill order preserves the reward. The first level-up costs 65 XP, and each subsequent level costs 38 more than the previous one. This curve applies to all XP sources. Fishing and exploring also give XP:
+Dungeon depth sets an enemy's level when it spawns. On floor 1 a giant rat gives 3 XP, a slime 5, a goblin 8, and a dragon 30. Deeper enemies gain HP, combat stats and XP. XP uses the same multiplier as HP, rounded to the nearest whole point. A floor-10 dragon has 86 HP and gives 43 XP. Returning later or changing kill order preserves the reward. The first level-up costs 65 XP, and each subsequent level costs 38 more than the previous one. This curve applies to all XP sources. Fishing and exploring also give XP:
 
 - **Landing a fish:** 2, plus 1 for every 2 lb (up to 4 more), plus 3 the first time you land its kind. Letting it go still counts.
 - **Cleaning a fish:** 1, plus 1 for every 15 minutes it takes (a bluegill 1, the biggest muskie 4).

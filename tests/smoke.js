@@ -57,6 +57,7 @@ const {
     testSteppingBesideAMonsterGivesPlayerInitiative,
     testMonstersStartBattlesAndStrikeFirst,
     testFourEnemiesReachPlayerTogether,
+    testDungeonMoves,
     testDragonBreath,
     testNightWildlife,
     testSkinningKnife,
@@ -192,6 +193,7 @@ testBumpingStartsABattleAndWinningIt();
 testSteppingBesideAMonsterGivesPlayerInitiative();
 testMonstersStartBattlesAndStrikeFirst();
 testFourEnemiesReachPlayerTogether();
+testDungeonMoves();
 testDragonBreath();
 testNightWildlife();
 testSkinningKnife();

@@ -169,6 +169,55 @@ function testFourEnemiesReachPlayerTogether() {
     assert(result, 'all four attackers should act in the opening, including those still moving when the first makes contact');
 }
 
+function testDungeonMoves() {
+    const result = run(`(() => {
+        ${ARENA}
+        Game.ECS.destroyEntity(goblin);
+        hp.hp = hp.maxHp = 9999;
+        const random = Math.random;
+        try {
+            Math.random = () => 0.25;
+            function rounds(type, actions, pair = false) {
+                const data = Game.Monsters.dataFor(type);
+                const enemy = Game.Monsters.createFromData(data, ppos.x + 1, ppos.y);
+                const mate = pair && Game.Monsters.createFromData(data, ppos.x - 1, ppos.y);
+                const health = Game.ECS.getComponent(enemy, 'health');
+                health.hp = health.maxHp = 1000;
+                B.begin(enemy, 'player');
+                const history = actions.map(type => B.act({type}));
+                B.end(); S.close('battle');
+                Game.ECS.destroyEntity(enemy);
+                if (mate) Game.ECS.destroyEntity(mate);
+                return history;
+            }
+            const blows = round => round.filter(b => b.actor === 0 && b.kind === 'strike');
+            const damage = round => blows(round)[0]?.amount;
+            const fight = ['fight', 'fight', 'fight'];
+            const goblin = rounds('goblin', fight);
+            const slime = rounds('slime', fight);
+            const spider = rounds('spider', ['fight', 'guard', 'fight']);
+            const orc = rounds('orc', fight);
+            const skeleton = rounds('skeleton', fight);
+            const troll = rounds('troll', fight);
+            stats.strength = 1540; // Wound the berserker past half HP with one blow.
+            const rage = rounds('berserker', ['guard', 'fight']);
+            return {
+                goblin: blows(goblin[1]).length === 2,
+                slime: slime[1].some(b => b.text.includes('absorbs') && b.hp.foes[0] > blows(slime[1])[0].hp.foes[0]),
+                spider: !blows(spider[0]).length && !blows(spider[1]).length && damage(spider[2]) > 0,
+                orc: !blows(orc[1]).length && damage(orc[2]) === damage(orc[0]) * 2,
+                skeleton: skeleton[1][0].amount === Math.floor(skeleton[0][0].amount / 2),
+                troll: damage(troll[1]) > damage(troll[0]) && !blows(troll[2]).length,
+                berserker: blows(rage[1])[0].text.includes('frenzy'),
+                rat: damage(rounds('rat', ['guard'], true)[0]) > damage(rounds('rat', ['guard'])[0])
+            };
+        } finally {
+            Math.random = random;
+        }
+    })()`);
+    for (const [type, passed] of Object.entries(result)) assert(passed, type + ' should use its dungeon move');
+}
+
 function testDragonBreath() {
     const result = run(`(() => {
         ${ARENA}
@@ -357,6 +406,7 @@ module.exports = {
     testSteppingBesideAMonsterGivesPlayerInitiative,
     testBattleHungerAndEffects,
     testFourEnemiesReachPlayerTogether,
+    testDungeonMoves,
     testDragonBreath,
     testNightWildlife,
     testBumpingStartsABattleAndWinningIt,
