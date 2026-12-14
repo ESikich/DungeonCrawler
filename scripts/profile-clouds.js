@@ -7,7 +7,7 @@ const planLeg = require('./overworld-leg');
 const root = path.join(__dirname, '..');
 function source(mode = 'baseline') {
     const bytes = fs.readFileSync(path.join(root, 'perf-results/cloud-field.wasm')).toString('base64');
-    let renderer = fs.readFileSync(path.join(root, 'weather-view.js'), 'utf8');
+    let renderer = fs.readFileSync(path.join(root, 'src/render/weather-view.js'), 'utf8');
     function replace(needle, replacement) {
         if (renderer.split(needle).length !== 2) throw Error('Missing cloud benchmark hook: ' + needle);
         renderer = renderer.replace(needle, replacement);

@@ -1,5 +1,5 @@
 const CottageArt = (() => {
-const assetRoot = new URL("assets/sprites/house-interior/", document.currentScript.src).href;
+const assetRoot = new URL("../../assets/sprites/house-interior/", document.currentScript.src).href;
 const names = ['floor','straight','corner','tee','cross','end','doorway',
   'rug','runner','window','fireplace','chair','couch','bed','table','fern','flowers','coat-rack'];
 names.push('casement','door','wall-fireplace','wall-fireplace-flames','fireplace-flames','wall-fireplace-cold','fireplace-cold');

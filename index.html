@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Dungeon Durgon</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="src/ui/styles.css">
 </head>
 <body>
   <main class="handheld">
@@ -36,86 +36,86 @@
   </main>
 
   <!-- Load scripts in correct order -->
-  <script src="globals.js"></script>
-  <script src="profiler.js"></script>
-  <script src="sound-loops.js"></script>
-  <script src="sound-mix.js"></script>
-  <script src="sound.js"></script>
-  <script src="utils.js"></script>
-  <script src="slide.js"></script>
-  <script src="stairs.js"></script>
-  <script src="walk.js"></script>
-  <script src="messages.js"></script>
-  <script src="tiles.js"></script>
-  <script src="clock.js"></script>
-  <script src="ambience.js"></script>
-  <script src="astro.js"></script>
-  <script src="climate.js"></script>
-  <script src="weather.js"></script>
-  <script src="ice.js"></script>
-  <script src="ecs.js"></script>
-  <script src="effects.js"></script>
-  <script src="overworld-gen.js"></script>
-  <script src="dungeon-gen.js"></script>
-  <script src="items.js"></script>
-  <script src="item-catalog.js"></script>
-  <script src="camp.js"></script>
-  <script src="tiredness.js"></script>
-  <script src="hunger.js"></script>
-  <script src="campfire.js"></script>
-  <script src="body-heat.js"></script>
-  <script src="waders.js"></script>
-  <script src="monsters.js"></script>
-  <script src="vision.js"></script>
-  <script src="combat.js"></script>
-  <script src="turn.js"></script>
-  <script src="battle.js"></script>
-  <script src="places.js"></script>
-  <script src="dungeons.js"></script>
-  <script src="water-features.js"></script>
-  <script src="fishing-rules.js"></script>
-  <script src="tackle.js"></script>
-  <script src="fishing.js"></script>
-  <script src="fishing-catch.js"></script>
-  <script src="tipups.js"></script>
-  <script src="angler.js"></script>
-  <script src="luna.js"></script>
-  <script src="chunks.js"></script>
-  <script src="generate-cottage.js"></script>
-  <script src="cottage.js"></script>
-  <script src="areas.js"></script>
-  <script src="save.js"></script>
-  <script src="thunderbolts.js"></script>
-  <script src="foliage.js"></script>
-  <script src="foliage-art.js"></script>
-  <script src="hud.js"></script>
-  <script src="tree-art.js"></script>
-  <script src="weather-view.js"></script>
-  <script src="shadows.js"></script>
-  <script src="camera.js"></script>
+  <script src="src/core/globals.js"></script>
+  <script src="src/ui/profiler.js"></script>
+  <script src="src/audio/sound-loops.js"></script>
+  <script src="src/audio/sound-mix.js"></script>
+  <script src="src/audio/sound.js"></script>
+  <script src="src/core/utils.js"></script>
+  <script src="src/render/slide.js"></script>
+  <script src="src/world/stairs.js"></script>
+  <script src="src/gameplay/walk.js"></script>
+  <script src="src/ui/messages.js"></script>
+  <script src="src/world/tiles.js"></script>
+  <script src="src/core/clock.js"></script>
+  <script src="src/audio/ambience.js"></script>
+  <script src="src/world/astro.js"></script>
+  <script src="src/world/climate.js"></script>
+  <script src="src/world/weather.js"></script>
+  <script src="src/world/ice.js"></script>
+  <script src="src/core/ecs.js"></script>
+  <script src="src/gameplay/effects.js"></script>
+  <script src="src/world/overworld-gen.js"></script>
+  <script src="src/world/dungeon-gen.js"></script>
+  <script src="src/gameplay/items.js"></script>
+  <script src="src/gameplay/item-catalog.js"></script>
+  <script src="src/gameplay/camp.js"></script>
+  <script src="src/gameplay/tiredness.js"></script>
+  <script src="src/gameplay/hunger.js"></script>
+  <script src="src/gameplay/campfire.js"></script>
+  <script src="src/gameplay/body-heat.js"></script>
+  <script src="src/gameplay/waders.js"></script>
+  <script src="src/gameplay/monsters.js"></script>
+  <script src="src/gameplay/vision.js"></script>
+  <script src="src/gameplay/combat.js"></script>
+  <script src="src/core/turn.js"></script>
+  <script src="src/gameplay/battle.js"></script>
+  <script src="src/world/places.js"></script>
+  <script src="src/world/dungeons.js"></script>
+  <script src="src/world/water-features.js"></script>
+  <script src="src/fishing/fishing-rules.js"></script>
+  <script src="src/fishing/tackle.js"></script>
+  <script src="src/fishing/fishing.js"></script>
+  <script src="src/fishing/fishing-catch.js"></script>
+  <script src="src/fishing/tipups.js"></script>
+  <script src="src/gameplay/angler.js"></script>
+  <script src="src/gameplay/luna.js"></script>
+  <script src="src/world/chunks.js"></script>
+  <script src="src/world/generate-cottage.js"></script>
+  <script src="src/world/cottage.js"></script>
+  <script src="src/world/areas.js"></script>
+  <script src="src/core/save.js"></script>
+  <script src="src/world/thunderbolts.js"></script>
+  <script src="src/world/foliage.js"></script>
+  <script src="src/render/foliage-art.js"></script>
+  <script src="src/ui/hud.js"></script>
+  <script src="src/render/tree-art.js"></script>
+  <script src="src/render/weather-view.js"></script>
+  <script src="src/render/shadows.js"></script>
+  <script src="src/render/camera.js"></script>
   <svg width="0" height="0" aria-hidden="true"><filter id="rug-dye" color-interpolation-filters="sRGB">
   <feComponentTransfer>
     <feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/>
   </feComponentTransfer>
 </filter></svg>
-  <script src="cottage-art.js"></script>
-  <script src="renderer.js"></script>
-  <script src="visual-effects.js"></script>
-  <script src="visual-integration.js"></script>
-  <script src="soundscape.js"></script>
-  <script src="fanfare.js"></script>
-  <script src="main.js"></script>
-  <script src="screens/screens.js"></script>
-  <script src="screens/draw.js"></script>
-  <script src="screens/game-screens.js"></script>
-  <script src="screens/menu-screen.js"></script>
-  <script src="screens/settings-screen.js"></script>
-  <script src="screens/fishing-screens.js"></script>
-  <script src="screens/battle-screen.js"></script>
-  <script src="mobile-controls.js"></script>
-  <script src="devpanel.js"></script>
-  <script src="crt-shader.js"></script>
-  <script src="tv-noise.js"></script>
+  <script src="src/render/cottage-art.js"></script>
+  <script src="src/render/renderer.js"></script>
+  <script src="src/render/visual-effects.js"></script>
+  <script src="src/render/visual-integration.js"></script>
+  <script src="src/audio/soundscape.js"></script>
+  <script src="src/audio/fanfare.js"></script>
+  <script src="src/core/main.js"></script>
+  <script src="src/screens/screens.js"></script>
+  <script src="src/screens/draw.js"></script>
+  <script src="src/screens/game-screens.js"></script>
+  <script src="src/screens/menu-screen.js"></script>
+  <script src="src/screens/settings-screen.js"></script>
+  <script src="src/screens/fishing-screens.js"></script>
+  <script src="src/screens/battle-screen.js"></script>
+  <script src="src/ui/mobile-controls.js"></script>
+  <script src="src/ui/devpanel.js"></script>
+  <script src="src/render/crt-shader.js"></script>
+  <script src="src/render/tv-noise.js"></script>
   <script>
     if (new URLSearchParams(location.search).get('playtest') === 'bobber') {
       window.addEventListener('load', () => import('./scripts/bobber-playtest.js'));

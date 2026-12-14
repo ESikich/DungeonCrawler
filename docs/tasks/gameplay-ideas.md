@@ -1,4 +1,7 @@
-Special items:
+# Gameplay ideas
+
+## Special items
+
 - map
 - raft
 - axe
@@ -10,7 +13,8 @@ Special items:
 - jump
 - wings
 
-Todo:
+## Todo
+
 - special items
 - NPCs
 - cave tunnels

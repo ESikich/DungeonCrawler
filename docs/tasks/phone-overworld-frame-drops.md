@@ -77,7 +77,7 @@ battles there were.
 ### Keeping it representative (the user asked for this)
 
 - **Touch only, never key events.** A `keydown` sent over DevTools is a
-  trusted keyboard press, and `globals.js` then drops the handheld layout:
+  trusted keyboard press, and `src/core/globals.js` then drops the handheld layout:
   no controls, and no quarter turn when the phone is upright. The whole run
   then measures a different layout, and the user is left with a sideways
   screen. `phone-play.js` only touches the stick and the A button.
@@ -110,7 +110,7 @@ battles there were.
    with no `forest` rows.
    For the dungeon, keep battles out of the numbers. Either clear the floor's
    monsters as setup after entering, or skip the dungeon walk; it already
-   holds 60. Monsters are ECS entities; see `monsters.js` and
+   holds 60. Monsters are ECS entities; see `src/gameplay/monsters.js` and
    `tests/battle.test.js`.
 2. **Baseline.** `node scripts/phone-play.js --runs 3 --label baseline`.
    Note the overworld and slide rows.
@@ -137,8 +137,8 @@ battles there were.
 ## Files
 
 - `scripts/phone-play.js`: the playthrough and frame recorder (this task).
-- `profiler.js`: `Game.Perf`: feature switches, bench scenes,
+- `src/ui/profiler.js`: `Game.Perf`: feature switches, bench scenes,
   `setupScene`.
 - `scripts/profile.js`: the same benchmark in desktop Chrome (no phone).
-- `globals.js` (`autoHandheld`, `use`): why key events change the layout.
-- `mobile-controls.js`: how the stick reads touches.
+- `src/core/globals.js` (`autoHandheld`, `use`): why key events change the layout.
+- `src/ui/mobile-controls.js`: how the stick reads touches.

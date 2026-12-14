@@ -3,7 +3,7 @@
 // The regular game does not load this file or pay for the full-day table.
 const fs = require('node:fs');
 const path = require('node:path');
-let source = fs.readFileSync(path.join(__dirname, '..', 'shadows.js'), 'utf8');
+let source = fs.readFileSync(path.join(__dirname, '..', 'src/render/shadows.js'), 'utf8');
 const schedule = require.main === module && process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : null;
 function insert(anchor, addition) {
     if (source.split(anchor).length !== 2) throw new Error('Expected one renderer hook: ' + anchor);

@@ -168,7 +168,7 @@ function testRainSoundscape() {
     assert(missing.length === 0, 'missing sound loops (node scripts/build-sound-loops.js): ' + missing.join(', '));
     // Each loop's true length is noted, so it loops round without the decoder's padding.
     const unmeasured = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url).filter(url => !(Game.SoundLoops[url] && Game.SoundLoops[url].frames > 0))');
-    assert(unmeasured.length === 0, 'loops missing from sound-loops.js (node scripts/build-sound-loops.js): ' + unmeasured.join(', '));
+    assert(unmeasured.length === 0, 'loops missing from src/audio/sound-loops.js (node scripts/build-sound-loops.js): ' + unmeasured.join(', '));
 }
 
 function testCampfireSound() {

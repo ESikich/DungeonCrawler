@@ -27,7 +27,7 @@
 // (keep them lossless: FLAC, or WAV); the loops are written as Ogg Vorbis,
 // a tenth of the size. A compressed file can come out of a decoder with a
 // little padding at its end, which looped would be a gap, so the loops'
-// true lengths go in sound-loops.js (Game.SoundLoops), and Game.Sound loops
+// true lengths go in src/audio/sound-loops.js (Game.SoundLoops), and Game.Sound loops
 // exactly that much. Each loop is decoded again here to check its length.
 //
 // Every loop is brought to the same loudness, TARGET_LUFS, so they mix
@@ -80,7 +80,7 @@ const {execFileSync} = require('child_process');
 const rootDir = path.resolve(__dirname, '..');
 const SOURCE = path.join(rootDir, 'assets', 'source', 'sound');
 const OUT = path.join(rootDir, 'assets', 'sound');
-const LENGTHS = path.join(rootDir, 'sound-loops.js');
+const LENGTHS = path.join(rootDir, 'src/audio/sound-loops.js');
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const TARGET_LUFS = -26;   // every loop's bed of rain, as loud as this
 const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as music/rain.mp3)

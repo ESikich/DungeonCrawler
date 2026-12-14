@@ -3,7 +3,7 @@ const path = require('path');
 const {spawnSync} = require('child_process');
 
 const rootDir = path.resolve(__dirname, '..');
-const ignoredDirs = new Set(['.git', 'node_modules']);
+const ignoredDirs = new Set(['.git', 'node_modules', 'perf-results']);
 
 function collectJsFiles(dir) {
     const files = [];

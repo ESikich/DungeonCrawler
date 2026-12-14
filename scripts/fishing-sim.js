@@ -1,4 +1,4 @@
-// Simulates fishing to check the odds in fishing.js against how fishing goes
+// Simulates fishing to check the odds in src/fishing/fishing.js against how fishing goes
 // in Minnesota.
 //
 // Generates real shore chunks (lake and ocean, several worlds), then fishes

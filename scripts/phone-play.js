@@ -43,7 +43,7 @@
  *
  * Kept representative on purpose:
  *  - Touch only. Never key events: a keydown is a real keyboard to the game
- *    (globals.js), and it drops the handheld layout (no controls, no turn
+ *    (src/core/globals.js), and it drops the handheld layout (no controls, no turn
  *    when the phone is upright), so the run would measure another layout.
  *  - The layout and the shader canvas size are read before and after; a run
  *    where they changed is flagged.

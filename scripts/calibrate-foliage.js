@@ -17,7 +17,7 @@ const context = vm.createContext({
     console, navigator: {userAgent: 'calibrate'}, window: {},
     document: {addEventListener() {}, getElementById() { return null; }, createElement() { return {}; }}
 });
-for (const file of ['globals.js', 'utils.js', 'clock.js', 'astro.js', 'climate.js', 'foliage.js']) {
+for (const file of ['src/core/globals.js', 'src/core/utils.js', 'src/core/clock.js', 'src/world/astro.js', 'src/world/climate.js', 'src/world/foliage.js']) {
     vm.runInContext(fs.readFileSync(path.join(rootDir, file), 'utf8'), context, {filename: file});
 }
 const Game = vm.runInContext('Game', context);

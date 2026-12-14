@@ -641,7 +641,7 @@ function testItemSpritesExist() {
     const fileFor = name => name.startsWith('lure.') ? path.join('lures', name.slice(5) + '.png') : path.join('items', name + '.png');
     const missing = sprites.map(fileFor).concat(cookedAndFish(species)).filter(f => !fs.existsSync(path.join(root, f)));
     assert(missing.length === 0, 'item and fish sprites should all exist; missing: ' + missing.join(', '));
-    const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer.js'), 'utf8');
+    const renderer = fs.readFileSync(path.join(__dirname, '..', 'src/render/renderer.js'), 'utf8');
     const unloaded = species.filter(id => !renderer.includes("'" + id + "'"));
     assert(unloaded.length === 0, 'the renderer should load art for every fish (FISH_ART); missing: ' + unloaded.join(', '));
 }

@@ -5,7 +5,7 @@
 //
 //   node scripts/calibrate-weather.js            report how the current CAL compares
 //   node scripts/calibrate-weather.js --fit      fit CAL and print it
-//   node scripts/calibrate-weather.js --write    fit CAL and write it into climate.js
+//   node scripts/calibrate-weather.js --write    fit CAL and write it into src/world/climate.js
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -15,7 +15,7 @@ const context = vm.createContext({
     console, navigator: {userAgent: 'calibrate'}, window: {},
     document: {addEventListener() {}, getElementById() { return null; }, createElement() { return {}; }}
 });
-for (const file of ['globals.js', 'utils.js', 'clock.js', 'astro.js', 'climate.js']) {
+for (const file of ['src/core/globals.js', 'src/core/utils.js', 'src/core/clock.js', 'src/world/astro.js', 'src/world/climate.js']) {
     vm.runInContext(fs.readFileSync(path.join(rootDir, file), 'utf8'), context, {filename: file});
 }
 const Game = vm.runInContext('Game', context);
@@ -122,12 +122,12 @@ if (args.includes('--fit') || args.includes('--write')) {
     fit(10);
     console.log(calText());
     if (args.includes('--write')) {
-        const file = path.join(rootDir, 'climate.js');
+        const file = path.join(rootDir, 'src/world/climate.js');
         const src = fs.readFileSync(file, 'utf8');
         const start = src.indexOf('    CAL: {');
         const end = src.indexOf('    },\n', start) + 7;
         fs.writeFileSync(file, src.slice(0, start) + calText() + src.slice(end));
-        console.log('Wrote CAL into climate.js');
+        console.log('Wrote CAL into src/world/climate.js');
     }
 }
 report(stats());

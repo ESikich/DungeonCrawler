@@ -206,7 +206,7 @@ function testScreenStack() {
 }
 
 function testModulesKeepTheirNames() {
-    // items.js, camp.js and monsters.js keep their helpers to themselves:
+    // src/gameplay/items.js, src/gameplay/camp.js and src/gameplay/monsters.js keep their helpers to themselves:
     // other files go through Game.Items, Game.Camp and Game.Monsters.
     const names = ['ItemEffects', 'ItemHelpers', 'ItemRegistry', 'registerItem', 'itemDataFor',
         'createItem', 'createItemFromData', 'spawnItemsAvoiding', 'dropLoot', 'pickupItemsAt',
@@ -228,7 +228,7 @@ function testHelpersComeFromTheirModules() {
         .map(l => l.replace(/\/\/.*$/, '')).join('\n');
     const missing = [];
     for (const file of browserScripts) {
-        if (file === 'utils.js' || file === 'tiles.js') continue;
+        if (file === 'src/core/utils.js' || file === 'src/world/tiles.js') continue;
         const text = code(fs.readFileSync(path.join(rootDir, file), 'utf8'));
         const declared = new Set();
         for (const m of text.matchAll(/const \{([^}]*)\} = Game(?:\.Util|\.MessageSystem)?;/g)) {
@@ -245,18 +245,18 @@ function testHelpersComeFromTheirModules() {
 function testRulesDontOpenScreens() {
     // The game's rules report what happened (events, return values); the
     // screens decide what to show. So the rules run without any screens.
-    const rules = ['vision.js', 'combat.js', 'turn.js', 'battle.js', 'items.js', 'camp.js', 'monsters.js', 'areas.js', 'chunks.js',
-        'fishing.js', 'fishing-catch.js', 'fishing-rules.js', 'tackle.js', 'clock.js', 'thunderbolts.js'];
+    const rules = ['src/gameplay/vision.js', 'src/gameplay/combat.js', 'src/core/turn.js', 'src/gameplay/battle.js', 'src/gameplay/items.js', 'src/gameplay/camp.js', 'src/gameplay/monsters.js', 'src/world/areas.js', 'src/world/chunks.js',
+        'src/fishing/fishing.js', 'src/fishing/fishing-catch.js', 'src/fishing/fishing-rules.js', 'src/fishing/tackle.js', 'src/core/clock.js', 'src/world/thunderbolts.js'];
     const offenders = rules.filter(file => /Game\.Screens\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'rule modules should not use Game.Screens: ' + offenders.join(', '));
 }
 
 function testOnlyAreasKnowsWhereThePlayerIs() {
     // Where the player is goes through Game.Areas (where, outdoors, depth,
-    // timeScale, enterForest, enterShore): only areas.js uses the forest
+    // timeScale, enterForest, enterShore): only src/world/areas.js uses the forest
     // and shore chunks (Game.Chunks), and only it and Game.Places read
     // Game.state.area.
-    const allowed = new Set(['areas.js', 'places.js', 'chunks.js', 'globals.js']);
+    const allowed = new Set(['src/world/areas.js', 'src/world/places.js', 'src/world/chunks.js', 'src/core/globals.js']);
     const offenders = browserScripts.filter(file => !allowed.has(file) &&
         /Game\.Chunks\b|state\.area\b/.test(fs.readFileSync(path.join(rootDir, file), 'utf8')));
     assert(offenders.length === 0, 'ask Game.Areas where the player is, not Game.Chunks or Game.state.area: ' + offenders.join(', '));
@@ -268,10 +268,10 @@ function testAreaModulesDontCallUp() {
     // change nothing in the world.
     const code = file => fs.readFileSync(path.join(rootDir, file), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    const below = ['places.js', 'chunks.js', 'dungeons.js', 'overworld-gen.js', 'dungeon-gen.js'];
+    const below = ['src/world/places.js', 'src/world/chunks.js', 'src/world/dungeons.js', 'src/world/overworld-gen.js', 'src/world/dungeon-gen.js'];
     const callers = below.filter(file => /Game\.Areas\b/.test(code(file)));
     assert(callers.length === 0, 'these should not use Game.Areas: ' + callers.join(', '));
-    const generators = ['overworld-gen.js', 'dungeon-gen.js'];
+    const generators = ['src/world/overworld-gen.js', 'src/world/dungeon-gen.js'];
     const writers = generators.filter(file =>
         /Game\.world\.\w+(\[[^\]]*\])*\s*(=[^=]|\+\+|--|\+=|-=)/.test(code(file)));
     assert(writers.length === 0, 'generators should not change Game.world: ' + writers.join(', '));
@@ -279,12 +279,12 @@ function testAreaModulesDontCallUp() {
 
 function testItemsDontReachIntoOwners() {
     // The bedroll, the fishing pole, fillets and lures are added to Game.Items
-    // by their own modules (registerEffect, registerPickup): items.js
+    // by their own modules (registerEffect, registerPickup): src/gameplay/items.js
     // doesn't call into them.
-    const code = fs.readFileSync(path.join(rootDir, 'items.js'), 'utf8')
+    const code = fs.readFileSync(path.join(rootDir, 'src/gameplay/items.js'), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const used = ['Camp', 'Fishing', 'Tackle'].filter(name => new RegExp('Game\\.' + name + '\\b').test(code));
-    assert(used.length === 0, 'items.js should not call into: ' + used.join(', '));
+    assert(used.length === 0, 'src/gameplay/items.js should not call into: ' + used.join(', '));
 }
 
 function testIndexScriptOrderMatchesManifest() {

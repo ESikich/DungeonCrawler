@@ -1,4 +1,4 @@
-// Builds foliage-art.js from assets/source/foliage/treeFall.png.
+// Builds src/render/foliage-art.js from assets/source/foliage/treeFall.png.
 //
 // The sheet has 4 leaf stages (columns: full, 2/3, 1/3, bare) in 5 colours
 // (rows: gold, amber, orange, scarlet, crimson). Every leaf pixel is one of
@@ -22,7 +22,7 @@ const zlib = require('zlib');
 const rootDir = path.resolve(__dirname, '..');
 const SHEET = path.join(rootDir, 'assets', 'source', 'foliage', 'treeFall.png');
 const SUMMER = path.join(rootDir, 'assets', 'sprites', 'terrain', 'tree.png');
-const OUT = path.join(rootDir, 'foliage-art.js');
+const OUT = path.join(rootDir, 'src/render/foliage-art.js');
 const ROWS = ['gold', 'amber', 'orange', 'scarlet', 'crimson'];
 const SIZE = 32;
 
@@ -73,7 +73,7 @@ function decodePng(buf) {
 }
 
 const context = vm.createContext({console, navigator: {}, window: {}, document: {addEventListener() {}, getElementById() { return null; }, createElement() { return {}; }}});
-for (const file of ['globals.js', 'utils.js', 'clock.js', 'astro.js', 'climate.js', 'foliage.js']) {
+for (const file of ['src/core/globals.js', 'src/core/utils.js', 'src/core/clock.js', 'src/world/astro.js', 'src/world/climate.js', 'src/world/foliage.js']) {
     vm.runInContext(fs.readFileSync(path.join(rootDir, file), 'utf8'), context, {filename: file});
 }
 const RAMPS = vm.runInContext('Game.Foliage.SOURCE_RAMPS', context);
