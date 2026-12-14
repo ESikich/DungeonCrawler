@@ -42,6 +42,30 @@ The boss route heads straight for the stairs or dragon. The supply hunter hunts 
 
 Add `--seed-offset 100` for another batch. Use `--compare-healing 4` to compare four continuous supply-hunting campaigns per condition, with and without drinking healing potions.
 
+Add `--build warrior`, `--build rogue`, or `--build mage` to a campaign command to simulate a visit to Mara before the first dungeon. Each hero buys one tree with earned points between battles, reaches its capstone at six points, and uses its abilities in combat. The per-seed report includes purchased ranks and talent actions. Omit `--build` for the untrained baseline. Route and supply rules are shared across builds.
+
+The first ranked-talent benchmark used seeds 1–12 and 101–112. Each cell counts completed campaigns out of 24.
+
+| Build | Boss route | Supply hunt | Full clear |
+| --- | ---: | ---: | ---: |
+| Untrained | 12 | 22 | 24 |
+| Warrior (interrupt path) | 24 | 24 | 24 |
+| Rogue (poison path) | 24 | 24 | 24 |
+| Mage (frost path) | 16 | 23 | 24 |
+
+Every boss-route death occurred before level 5. Before learning Sear, choosing between a weapon and Firebolt improved Mage boss-route completions from 10 to 16 on the same seeds.
+
+After adding shielded first-floor sentries, the same 24 starting seeds gave these campaign completions:
+
+| Build | Boss route | Supply hunt | Full clear |
+| --- | ---: | ---: | ---: |
+| Untrained | 7 | 19 | 24 |
+| Warrior (interrupt path) | 23 | 24 | 24 |
+| Rogue (poison path) | 21 | 23 | 24 |
+| Mage (frost path) | 13 | 24 | 24 |
+
+One Rogue supply hunt ended unfinished. All other incomplete runs ended in death. The largest drop on the boss route was for untrained heroes, who rely on weapon attacks throughout the simulation.
+
 Running the script without flags samples individual fights. Use `--floors` for 100 isolated first-floor runs or `--xp-audit 12` to count available kill XP in fresh dungeons at fixed entry levels.
 
 ## Save compatibility

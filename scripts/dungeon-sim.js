@@ -76,13 +76,65 @@ function routeTo(goal, targets) {
     return [];
 }
 
-function playDungeon({fullClear = false, huntSupplies = false, allowHealing = true, usePotions = true, audit = false}) {
+// Each order reaches its capstone at six points, then finishes the other branch.
+const builds = {
+    warrior: ['bash','slam','riposte','pummel','pummel','unbroken','bulwark','secondWind','shieldWall','lastStand'],
+    rogue: ['cheapShot','ambush','poisonBlade','poisonBlade','poisonBlade','vanish','precision','sidestep','countercut','countercut'],
+    mage: ['firebolt','sear','flashpoint','frostNova','frostNova','meteor','frostNova','ignite','ignite','combustion']
+};
+
+function train(build) {
+    while (Game.Combat.talentPoints() > 0 && Game.state.talents.length < build.length) {
+        const id = build[Game.state.talents.length];
+        if (!Game.Combat.learnTalent(id)) throw new Error('Invalid simulated build at ' + id);
+    }
+}
+
+function attackChoice(battle, hp, build) {
+    const living = battle.foes.filter(f => f.alive).sort((a,b) => a.hp - b.hp);
+    const weakest = living[0];
+    const strike = {type: 'fight', target: battle.foes.indexOf(weakest)};
+    if (!build) return strike;
+    const ready = (id, foe) => Game.state.talents.includes(id) && !Game.Battle.unavailable(id, foe);
+    const use = (id, foe = weakest) => ({type: 'talent', id, target: battle.foes.indexOf(foe)});
+    const charging = living.find(f => f.windingUp);
+    const hero = Game.world.playerEid;
+    switch (build) {
+        case 'warrior':
+            if (charging) return use('bash', charging);
+            if (ready('secondWind') && hp.hp < hp.maxHp * 0.8) return {type:'guard'};
+            if (ready('shieldWall') && living.length > 1 && !battle.wall && !Game.Effects.has(hero,'warding')) return use('shieldWall');
+            if (Game.state.talents.includes('slam')) return use('bash');
+            break;
+        case 'rogue':
+            if (ready('cheapShot')) return use('cheapShot');
+            if (ready('vanish')) return use('vanish');
+            if (ready('sidestep') && (charging || Game.state.talents.includes('countercut'))) return use('sidestep');
+            break;
+        case 'mage': {
+            const frozen = living.find(f => f.frozen);
+            if (ready('meteor') && (living.length > 1 || weakest.hp > 15)) return use('meteor');
+            if (frozen && Game.state.talents.includes('shatter')) return use('firebolt', frozen);
+            if (ready('frostNova') && (living.length > 1 || charging || Game.state.talents.includes('shatter'))) return use('frostNova');
+            if (ready('combustion', weakest) && weakest.burn.damage * weakest.burn.turns * 3 >= weakest.hp) return use('combustion');
+            // Before Sear, preserve the sure finishing hit but swing when the weapon has better expected damage.
+            if (!Game.state.talents.includes('sear') && !weakest.braced) {
+                const minBolt = Math.floor(0.8 * (3 + Math.floor(Game.Effects.stat(hero, 'strength') / 3)));
+                if (weakest.hp > minBolt && Game.Combat.hitChance(hero, weakest.eid) > 0.8) return strike;
+            }
+            return use('firebolt');
+        }
+    }
+    return strike;
+}
+
+function playDungeon({fullClear = false, huntSupplies = false, allowHealing = true, usePotions = true, audit = false, build}) {
     const ecs = Game.ECS;
     const hero = Game.world.playerEid;
     const killsBefore = Game.stats.enemiesKilled;
     Game.Dungeons.enter();
     const level = Game.Dungeons.active().maxDepth;
-    let regularEnemies = 0;
+    let regularEnemies = 0, talentActions = 0;
     let hadGroup = false, defeatedDragon = false, spawned = 0;
     for (let floor = 1; floor <= level; floor++) {
         const dragon = ecs.getEntitiesWith(['breath'])[0];
@@ -122,8 +174,9 @@ function playDungeon({fullClear = false, huntSupplies = false, allowHealing = tr
                     if (scroll >= 0 && threatened && !Game.Effects.has(hero, 'warding')) Game.Battle.act({type: 'item', index: scroll});
                     else if (potion >= 0) Game.Battle.act({type: 'item', index: potion});
                     else {
-                        const weakest = battle.foes.filter(f => f.alive).sort((a,b) => a.hp - b.hp)[0];
-                        Game.Battle.act({type: 'fight', target: battle.foes.indexOf(weakest)});
+                        const action = attackChoice(battle, hp, build);
+                        if (!Game.Battle.act(action).spent) throw new Error('Unusable simulated action: ' + JSON.stringify(action));
+                        if (action.type === 'talent') talentActions++;
                     }
                 }
                 Game.Battle.end();
@@ -132,6 +185,7 @@ function playDungeon({fullClear = false, huntSupplies = false, allowHealing = tr
                 if (battle.over === 'lost') break;
                 if (defeatedDragon) path = routeTo(goal);
             } else {
+                if (build) train(builds[build]);
                 if (defeatedDragon && pos.x === goal.x && pos.y === goal.y &&
                     (!fullClear || !ecs.getEntitiesWith(['ai']).length)) break;
                 const potion = usablePotion();
@@ -180,8 +234,12 @@ function playDungeon({fullClear = false, huntSupplies = false, allowHealing = tr
                             const away = [[1,0], [-1,0], [0,1], [0,-1]].find(([dx,dy]) =>
                                 Game.world.grid[pos.y+dy]?.[pos.x+dx]?.kind === 'floor');
                             if (!away) break;
-                            Game.Controller.handleMove(...away);
-                            if (pos.x !== stair.x || pos.y !== stair.y) Game.Controller.handleMove(stair.x-pos.x, stair.y-pos.y);
+                            // An exhausted hero can nod off instead of moving. Retry the actual step.
+                            for (let attempt = 0; attempt < 20 && Game.state.floor === 1 - floor &&
+                                hp.hp > 0 && !Game.Battle.current(); attempt++) {
+                                if (pos.x === stair.x && pos.y === stair.y) Game.Controller.handleMove(...away);
+                                else Game.Controller.handleMove(stair.x-pos.x, stair.y-pos.y);
+                            }
                         }
                         if (Game.state.floor !== -floor) break;
                         continue;
@@ -199,7 +257,7 @@ function playDungeon({fullClear = false, huntSupplies = false, allowHealing = tr
     const kills = Game.stats.enemiesKilled - killsBefore;
     const lost = ecs.getComponent(hero, 'health').hp <= 0;
     const won = !lost && defeatedDragon && (!fullClear || (kills === spawned && Game.state.floor === -level));
-    return {won, lost, hadGroup, regularEnemies};
+    return {won, lost, hadGroup, regularEnemies, talentActions};
 }
 
 function sampleDungeons(level, trials, audit, usePotions = true) {
@@ -256,11 +314,16 @@ function playCampaign(seed, options) {
     balanceSeed = seed * 99991;
     Game.Controller.initGame();
     const progress = Game.ECS.getComponent(Game.world.playerEid, 'progress');
-    let cleared = 0;
+    if (options.build) {
+        Game.state.trainedByMara = true;
+        train(builds[options.build]);
+    }
+    let cleared = 0, talentActions = 0;
     let outcome = 'unfinished';
     while (true) {
         const entryLevel = progress.level;
         const result = playDungeon(options);
+        talentActions += result.talentActions;
         if (!result.won) {
             if (result.lost) outcome = 'died';
             break;
@@ -272,7 +335,7 @@ function playCampaign(seed, options) {
         }
         visitNextEntrance();
     }
-    return {seed, outcome, cleared, finalLevel: progress.level, xp: Game.stats.totalXpGained,
+    return {seed, outcome, cleared, finalLevel: progress.level, xp: Game.stats.totalXpGained, ranks: Game.state.talents.length, talentActions,
         potions: Game.stats.potionsUsed, scrolls: Game.stats.scrollsUsed};
 }
 
@@ -293,6 +356,9 @@ function compareCampaigns(strategies, trials, offset) {
     console.table(rows);
 }
 
+run('const builds = ' + JSON.stringify(builds));
+run(train.toString());
+run(attackChoice.toString());
 run(routeTo.toString());
 run(playDungeon.toString());
 run(visitNextEntrance.toString());
@@ -312,6 +378,15 @@ if (campaignFlag) {
     const strategies = campaignFlag === '--compare-healing'
         ? [['supply hunt with healing', {huntSupplies: true}], ['supply hunt without healing', {huntSupplies: true, allowHealing: false}]]
         : [['boss route', {}], ['supply hunt', {huntSupplies: true}], ['full clear', {fullClear: true}]];
+    const buildIndex = process.argv.indexOf('--build');
+    if (buildIndex !== -1) {
+        const build = process.argv[buildIndex + 1];
+        if (!Object.hasOwn(builds, build)) throw new Error('Expected --build warrior, rogue or mage');
+        for (const entry of strategies) {
+            entry[0] += ' / ' + build;
+            entry[1].build = build;
+        }
+    }
     compareCampaigns(strategies, trials, offset);
 } else if (process.argv.includes('--xp-audit')) {
     const trials = Number(process.argv[process.argv.indexOf('--xp-audit') + 1]) || 12;

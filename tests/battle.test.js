@@ -206,7 +206,8 @@ function testDungeonMoves() {
                 slime: slime[1].some(b => b.text.includes('absorbs') && b.hp.foes[0] > blows(slime[1])[0].hp.foes[0]),
                 spider: !blows(spider[0]).length && !blows(spider[1]).length && damage(spider[2]) > 0,
                 orc: !blows(orc[1]).length && damage(orc[2]) === damage(orc[0]) * 2,
-                skeleton: skeleton[1][0].amount === Math.floor(skeleton[0][0].amount / 2),
+                skeleton: skeleton[0][0].amount === skeleton[1][0].amount &&
+                    skeleton[1][0].amount === Math.floor(skeleton[2][0].amount / 2),
                 troll: damage(troll[1]) > damage(troll[0]) && !blows(troll[2]).length,
                 berserker: blows(rage[1])[0].text.includes('frenzy'),
                 rat: damage(rounds('rat', ['guard'], true)[0]) > damage(rounds('rat', ['guard'])[0])

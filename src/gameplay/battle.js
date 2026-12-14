@@ -125,6 +125,7 @@ Game.Battle = (function() {
             species: wildlife?.species,
             level: wildlife?.level,
             sprite: desc.sprite || null,
+            braced: desc.sprite === 'skeletonWarrior',
             tint: desc.tint,
             turnsTaken: 0,
             glyph: desc.glyph || '?',
@@ -257,7 +258,7 @@ Game.Battle = (function() {
                 return {attack: 'nips with its fangs'};
             case 'skeletonWarrior':
                 f.braced = turn % 3 === 1;
-                return f.braced ? {message: 'raises its shield. Your next blows will deal half damage.'}
+                return f.braced ? {message: 'holds its shield high. Your next blows will deal half damage.'}
                     : {attack: turn % 3 === 2 ? 'bashes you with its shield' : 'cuts with its sword', power: turn % 3 === 2 ? 1.5 : 1};
             case 'orcWarrior':
                 if (turn % 3 === 2) return {windup: true, message: 'raises its axe overhead. Guard against the cleave!'};
@@ -587,6 +588,7 @@ Game.Battle = (function() {
                 }
             } else {
                 beat(beats, {text: 'You face ' + names + '!'});
+                if (battle.foes.some(f => f.braced)) beat(beats, {text: 'The skeleton meets you with its shield raised.'});
             }
             return beats;
         },

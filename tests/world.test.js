@@ -146,7 +146,7 @@ function testDungeonPacks() {
         let seed = 2941;
         try {
             Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-            let pairs = 0, rats = 0, slimes = 0;
+            let pairs = 0, rats = 0, slimes = 0, sentries = 0;
             for (let i = 0; i < 12; i++) {
                 Game.Places.clearEntities();
                 Game.state.floor = -1;
@@ -167,6 +167,10 @@ function testDungeonPacks() {
                     const group = foes.filter(f => dist(f, foe) < 4);
                     if (group.length > 2 || group.some(f => f !== foe && !dist(f, foe))) return 'crowded pack';
                     if (group.length === 2) pairs++;
+                    if (foe.sprite === 'skeletonWarrior') {
+                        sentries++;
+                        if (group.some(f => f !== foe && f.sprite !== 'giantRat')) return 'over-budget sentry pack';
+                    }
                     if (foe.sprite === 'giantRat') {
                         rats++;
                         if (![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy]) =>
@@ -179,7 +183,7 @@ function testDungeonPacks() {
                     }
                 }
             }
-            return pairs > 0 && slimes > 0 && rats > slimes;
+            return pairs > 0 && sentries > 0 && slimes > 0 && rats > slimes;
         } finally {
             Math.random = random;
             Game.Controller.initGame();

@@ -454,7 +454,7 @@ Game.Monsters = (function() {
         const packBudget = Math.min(8, Math.max(4, depth + 1));
         const placed = [];
         // A long descent already contains more packs. Add at most one specialist per floor.
-        let specialist = depth === 1 ? 'goblin' : null;
+        let specialist = depth === 1 ? (Math.random() < 0.35 ? 'skeleton' : 'goblin') : null;
         if (depth > 1 && (depth % 2 === 0 || Math.random() < 0.35)) {
             specialist = pick(['spider', 'skeleton', 'orc', 'berserker', 'troll']
                 .filter(type => challengeRatings[type] <= packBudget));
@@ -512,7 +512,11 @@ Game.Monsters = (function() {
                 p.y >= room.y && p.y < room.y + room.height);
             if (placePack('slime', habitat)) count++;
         }
-        if (specialist) placePack(specialist, floor);
+        if (specialist) {
+            const approach = depth === 1 ? floor.filter(p => !sidePassages.has(tileKey(p)) &&
+                p.distance >= far.distance / 2) : [];
+            if (!approach.length || !placePack(specialist, approach)) placePack(specialist, floor);
+        }
         while (ratsLeft > 0) {
             if (!placePack('rat', walls)) break;
         }
