@@ -536,7 +536,7 @@
     Screens.define('trainer', {
         create() {
             this.pages = Game.state.trainedByMara
-                ? ["Back for practice? Open Talents in your menu whenever you want to spend a point."]
+                ? ["Want to try different talents? I can return every point you've spent so you can choose again."]
                 : ["I'm Mara. I used to train adventurers out on the trail. These days I teach by the fire. Come warm your hands.",
                     "Wet clothes chill you fast. Dry off by a fire. Pack food, too. You'll get hungry faster in the cold, and an empty belly makes for poor sleep. There's a bed here when you're tired.",
                     "It gets dangerous out there after dark. Until you've got a sleeping bag, promise me you'll be back under this roof before sundown.",
@@ -544,15 +544,32 @@
                     "Here's a talent point. Pick a move that suits you. Each level earns another point, and you can train in more than one tree."];
             this.page = 0;
             this.say = this.pages[0];
+            this.sel = 0;
         },
         input(key, e) {
             e.preventDefault();
             if (e.repeat) return;
             if (key === 'Escape') { Screens.close(this); return; }
+            if (Game.state.trainedByMara) {
+                const step = Keys.direction(key);
+                if (step && step[1]) this.sel = Game.Util.clamp(this.sel + step[1], 0, 1);
+                if (!Keys.isConfirm(key, e)) return;
+                if (!this.sel) { Screens.close(this); return; }
+                if (!Game.Combat.resetTalents()) {
+                    this.say = Game.state.talents.length
+                        ? "Come back when you've got the gold."
+                        : "You've still got all your points. Open Talents in your menu to spend them.";
+                    return;
+                }
+                Screens.close(this);
+                Game.MessageSystem.add('Mara refunded your spent talent points.');
+                Screens.open('menu').showPage('talents');
+                Game.Controller.saveNow();
+                return;
+            }
             if (!Keys.isConfirm(key, e)) return;
             if (++this.page < this.pages.length) { this.say = this.pages[this.page]; return; }
             Screens.close(this);
-            if (Game.state.trainedByMara) return;
             // Keep the starting point already spent by characters from before Mara's introduction.
             if (Game.state.talents.length) Game.state.legacyTalentCredit = 1;
             Game.state.trainedByMara = true;
@@ -562,9 +579,16 @@
         },
         render(context) {
             bind(context);
+            if (Game.state.trainedByMara) {
+                const price = Game.Combat.talentResetCost();
+                this.hint = Game.controlHint('Up/down: choose   Enter: confirm   Esc: leave', 'Stick: choose   A: confirm   B: leave');
+                renderTraderOverlay(this, [{name: 'Leave'}, {name: 'Reset all talents', price,
+                    ok: Game.state.talents.length > 0 && Game.state.playerGold >= price}], Game.Cottage.trainer, 'Cottage trainer');
+                return;
+            }
             const last = this.page === this.pages.length - 1;
-            this.hint = last && !Game.state.trainedByMara ? Game.controlHint('Enter: accept point', 'A: accept point')
-                : last ? Game.controlHint('Enter: leave', 'A: leave') : Game.controlHint('Enter: continue', 'A: continue');
+            this.hint = last ? Game.controlHint('Enter: accept point', 'A: accept point')
+                : Game.controlHint('Enter: continue', 'A: continue');
             renderTraderOverlay(this, [], Game.Cottage.trainer, 'Cottage trainer');
         }
     });
@@ -1643,7 +1667,7 @@
         ctx.font = Game.font(16);
         ctx.fillStyle = '#b98';
         ctx.fillText(role, tx + 2, panelY + 62);
-        if (!trading && trader !== Game.Cottage.trainer) {
+        if (!trading && (trader !== Game.Cottage.trainer || Game.state.trainedByMara)) {
             ctx.textAlign = 'center';
             ctx.font = Game.font(18);
             ctx.fillStyle = '#fc0';

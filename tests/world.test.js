@@ -1379,8 +1379,26 @@ function testCottageTrainer() {
         key('Enter'); key('Escape');
         key('f'); key('Enter');
         const once = s.is('game') && c.talentPoints() === 0 && Game.state.talents.join() === 'bash';
+        const requestReset = () => { key('f'); key('ArrowDown'); key('Enter'); };
+        Game.state.playerGold = 4;
+        requestReset();
+        const tooPoor = s.is('trainer') && Game.state.playerGold === 4 && c.talentResetCost() === 5 &&
+            Game.state.talents.join() === 'bash';
+        key('Escape');
+        Game.state.playerGold = 15;
+        requestReset();
+        const refunded = s.is('menu') && s.top().page() === 'talents' && c.talentPoints() === 1 &&
+            Game.state.playerGold === 10 && c.talentResetCost() === 10;
+        key('Escape');
+        requestReset();
+        const empty = s.is('trainer') && Game.state.playerGold === 10 && c.talentResetCost() === 10;
+        key('Escape');
+        c.learnTalent('bash');
+        requestReset();
+        const secondReset = s.is('menu') && Game.state.playerGold === 0 && c.talentResetCost() === 15;
         Game.Controller.initGame();
-        return {hidden,startsClear,movedClear,unique,greeted,survival,nightWarning,advice,cancelled,unlocked,once};
+        return {hidden,startsClear,movedClear,unique,greeted,survival,nightWarning,advice,cancelled,unlocked,once,
+            tooPoor,refunded,empty,secondReset};
     })()`);
     assert(Object.values(result).every(Boolean), 'cottage training and talent unlock: ' + JSON.stringify(result));
 }

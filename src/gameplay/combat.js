@@ -149,6 +149,18 @@ Game.Combat = (function() {
         ranksOf: id => ranks.get(id),
         spentInTree,
         talentPoints,
+        talentResetCost() {
+            return 5 * (Game.state.talentResets + 1);
+        },
+        resetTalents() {
+            const state = Game.state;
+            const cost = this.talentResetCost();
+            if (!state.trainedByMara || !state.talents.length || state.playerGold < cost) return false;
+            state.playerGold -= cost;
+            state.talents.length = 0;
+            state.talentResets++;
+            return true;
+        },
         unlocked(t) {
             if (t.alternate && spentInTree(rootOf(t)) < 5) return false;
             return !t.parent || Game.state.talents.includes(t.parent) || Game.state.talents.includes(t.alternate);
