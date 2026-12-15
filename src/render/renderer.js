@@ -22,6 +22,10 @@ Game.Renderer = (function() {
     const cottageWindowsOnScreen = [];
     const caveTorchesOnScreen = [];
     const cottageSurfaces = new WeakMap();
+    // Noted once at load, so a room entered after the art arrives is drawn on its
+    // very first frame (a then() per room would land a frame late).
+    let cottageArtLoaded = false;
+    CottageArt.ready.then(() => { cottageArtLoaded = true; });
     const cottageRug = ['#293a46','#426775','#9cb3a1','#e0d0a8'];
     
     // Private helper functions
@@ -1350,14 +1354,11 @@ Game.Renderer = (function() {
                 if (Game.Areas.where() === 'cottage') {
                     let room = cottageSurfaces.get(grid);
                     if (!room) {
-                        room = {surface:document.createElement('canvas'),cache:{},ready:false};
+                        room = {surface:document.createElement('canvas'),cache:{}};
                         cottageSurfaces.set(grid,room);
-                        CottageArt.ready.then(() => {
-                            room.ready = true;
-                        });
                     }
                     drawIndoorSurroundings(room,grid,origin,offsetX,offsetY);
-                    if (room.ready) {
+                    if (cottageArtLoaded) {
                         // Just come in (not drawn a moment ago): the room as it was when we left is
                         // out of date, so it's lit afresh before it's shown, not swapped in frames later.
                         const now = performance.now();
