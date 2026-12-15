@@ -14,7 +14,6 @@ Game.stats = Game.freshStats();
 Game.Controller = (function() {
     'use strict';
     const {animationSeconds} = Game.Util;
-    const {add: addMessage} = Game.MessageSystem;
 
     const ecs = Game.ECS;
     const messageSystem = Game.MessageSystem;
@@ -43,7 +42,6 @@ Game.Controller = (function() {
     function newRun() {
         const spawn = Game.Areas.newOverworld();
         Game.world.playerEid = createPlayer(spawn.x, spawn.y);
-        addMessage('Someone is tending the cottage. Step inside and say hello.');
 
         const vision = ecs.getComponent(Game.world.playerEid, 'vision');
         vision.radius = 8;

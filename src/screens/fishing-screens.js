@@ -539,6 +539,7 @@
                 ? ["Back for practice? Open Talents in your menu whenever you want to spend a point."]
                 : ["I'm Mara. I used to train adventurers out on the trail. These days I teach by the fire. Come warm your hands.",
                     "Wet clothes chill you fast. Dry off by a fire. Pack food, too. You'll get hungry faster in the cold, and an empty belly makes for poor sleep. There's a bed here when you're tired.",
+                    "It gets dangerous out there after dark. Until you've got a sleeping bag, promise me you'll be back under this roof before sundown.",
                     "There's a dragon at the bottom of each dungeon. Bring one down and you'll earn gear for the road. The first one earns you a fishing pole.",
                     "Here's a talent point. Pick a move that suits you. Each level earns another point, and you can train in more than one tree."];
             this.page = 0;
