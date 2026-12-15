@@ -992,12 +992,41 @@
 
     const CATCH_ART_SCALE = 2;   // the 64×64 fish, drawn at twice its size
 
+    // Lay the specimen against a brass zero stop. Calibrate the inch marks to
+    // the visible nose and tail, since each species has different sprite padding.
+    function drawMeasuringBoard(art, box, inches, x, y, width, height) {
+        const scale = Math.min(12 * inches / box.w, (height - 28) / box.h, (width - 48) / box.w);
+        const w = Math.round(box.w * scale), h = Math.round(box.h * scale);
+        const nose = x + 22;
+        const baseline = y + height - 20;
+        ctx.fillStyle = '#715441';
+        ctx.fillRect(x, y, width, height);
+        ctx.fillStyle = '#9d7854';
+        ctx.fillRect(x, y, width, 2);
+        ctx.fillStyle = '#604835';
+        for (let plank = y + 16; plank < baseline; plank += 16) ctx.fillRect(x, plank, width, 1);
+        ctx.fillStyle = '#e7c488';
+        ctx.fillRect(nose - 3, y + 4, 3, height - 8);
+        const step = w / inches;
+        ctx.font = Game.font(12);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let i = 0; nose + i * step < x + width - 4; i++) {
+            const tick = i % 5 === 0 ? 7 : 3;
+            ctx.fillRect(Math.round(nose + i * step), baseline + 5 - tick, 1, tick);
+            if (i % 5 === 0 && nose + i * step < x + width - 14) {
+                ctx.fillText(i === 0 ? '0 in' : String(i), nose + i * step, baseline + 5);
+            }
+        }
+        ctx.drawImage(art, box.x, box.y, box.w, box.h, nose, baseline - h, w, h);
+    }
+
     function renderCatchOverlay(card) {
         ctx.save();
         // The fish (assets/sprites/fishLarge), in a band across the top of the panel.
         const art = card.species ? Game.Draw.sprite('fishLarge.' + card.species) : null;
         const artBox = art ? opaqueBounds(art) : null;
-        const band = artBox ? artBox.h * CATCH_ART_SCALE + 24 : 0;
+        const band = artBox ? (card.meter ? 94 : artBox.h * CATCH_ART_SCALE + 24) : 0;
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         const lineHeight = 22;
@@ -1019,7 +1048,11 @@
             const w = artBox.w * CATCH_ART_SCALE, h = artBox.h * CATCH_ART_SCALE;
             ctx.save();
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(art, artBox.x, artBox.y, artBox.w, artBox.h, Math.round(canvas.width / 2 - w / 2), panelY + 18, w, h);
+            if (card.meter?.inches > 0) {
+                drawMeasuringBoard(art, artBox, card.meter.inches, panelX + 16, panelY + 12, panelWidth - 32, band);
+            } else {
+                ctx.drawImage(art, artBox.x, artBox.y, artBox.w, artBox.h, Math.round(canvas.width / 2 - w / 2), panelY + 18, w, h);
+            }
             ctx.restore();
         }
         ctx.textAlign = 'left';
