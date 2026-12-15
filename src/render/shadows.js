@@ -574,10 +574,10 @@ Game.Shadows = (function() {
         idle(step);
     }
 
-    function restCurrent(rest, grid, originX, originY, W, H, T, rows, cols, yard) {
+    function restCurrent(rest, grid, originX, originY, W, H, T, rows, cols, yard, minutes) {
         if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
             rest.W !== W || rest.H !== H || rest.T !== T ||
-            rest.day !== Game.Clock.day() || rest.minutes !== Game.Clock.minutes() ||
+            rest.day !== Game.Clock.day() || rest.minutes !== minutes ||
             rest.yardTrees !== yard?.yardTrees || rest.foliageDay !== yard?.foliageDay) return false;
         if (yard) return true;
         if (rest.kinds.length !== rows * cols) return false;
@@ -664,7 +664,7 @@ Game.Shadows = (function() {
     }
 
     /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
-    function buildRestShadows(old, grid, originX, originY, light, W, H, T, rows, cols, yard) {
+    function buildRestShadows(old, grid, originX, originY, light, W, H, T, rows, cols, yard, minutes) {
         const sprites = {};
         const used = new Set();    // the shadow shapes this screen needs, prepared ahead for the next light
         const day = Game.TreeArt.today();
@@ -731,7 +731,7 @@ Game.Shadows = (function() {
                 }
             }
         }
-        prepareAhead(used);
+        if (Game.state.sleep?.kind !== 'night') prepareAhead(used);
 
         // The grid's layers carry over, or the least recently drawn grid's.
         let layers = old;
@@ -753,7 +753,7 @@ Game.Shadows = (function() {
         for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
         g.restore();
 
-        const rest = {grid, originX, originY, W, H, T, yardTrees:yard?.yardTrees, foliageDay:yard?.foliageDay, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
+        const rest = {grid, originX, originY, W, H, T, yardTrees:yard?.yardTrees, foliageDay:yard?.foliageDay, day: Game.Clock.day(), minutes, kinds, casters,
             canvases: new Set(casters.map(c => c.canvas)),   // kept out of the canvas pool while on screen
             casterCanvas, casterCtx: g};
         if (old) rests.splice(rests.indexOf(old), 1);
@@ -767,8 +767,26 @@ Game.Shadows = (function() {
     // multiplier (white = lit) and multiplied onto the scene: the one
     // multiply blend of the frame.
     function renderShadows(ctx, grid, originX, originY, yard) {
-        const light = directLight(Game.Clock.minutes()); // the sun, or the moon at night
+        const now = Game.Clock.minutes();
+        const light = directLight(now); // the sun, or the moon at night
         if (!light.up || light.strength <= 0.01) return;
+
+        // A night passes in five seconds. Aim for at least 60 geometry updates
+        // over the night; strength, cloud cover and wind still follow each frame.
+        let minutes = now, geometry = light;
+        const sleep = Game.state.sleep;
+        if (sleep?.kind === 'night') {
+            const interval = Math.max(1, Math.min(8, Math.floor((sleep.to - sleep.from) / 60)));
+            const elapsed = Game.Clock.totalMinutes() - sleep.from;
+            const sampleMinute = Math.max(0, now - elapsed % interval);
+            if (sampleMinute !== now) {
+                const sample = directLight(sampleMinute);
+                if (sample.source === light.source && sample.up && sample.strength > 0.01) {
+                    minutes = sampleMinute;
+                    geometry = sample;
+                }
+            }
+        }
 
         const T = Game.config.TILE_SIZE;
         const W = Game.config.SCREEN_PIXEL_WIDTH;
@@ -781,8 +799,8 @@ Game.Shadows = (function() {
         const LW = yard ? W : cols * T, LH = yard ? H : rows * T;
         const localX = originX - dx, localY = originY - dy;
         let rest = rests.find(r => r.grid === grid) || null;
-        if (!restCurrent(rest, grid, localX, localY, LW, LH, T, rows, cols, yard)) {
-            rest = buildRestShadows(rest, grid, localX, localY, light, LW, LH, T, rows, cols, yard);
+        if (!restCurrent(rest, grid, localX, localY, LW, LH, T, rows, cols, yard, minutes)) {
+            rest = buildRestShadows(rest, grid, localX, localY, geometry, LW, LH, T, rows, cols, yard, minutes);
         } else if (rests[rests.length - 1] !== rest) {
             rests.splice(rests.indexOf(rest), 1);
             rests.push(rest);
