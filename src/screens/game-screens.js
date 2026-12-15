@@ -29,6 +29,7 @@
     // click (which lets a refused autoplay start); paused once a game starts.
     const SPLASH_URL = 'assets/splash/hadleyFinnNight.webm';
     const SPLASH_STILL_URL = 'assets/splash/hadleyFinnNight.png';
+    const SPLASH_BITE_TIME = 12.35; // seconds into the video, when the rod first jerks up
     let splash = null, splashStill = null, splashAsked = false;
     function playSplash() {
         if (splash && splash.paused) splash.play().catch(() => {});   // refused: the still stays
@@ -69,6 +70,7 @@
             this.choice = 0;        // 0 Continue, 1 New game
             this.confirmNew = false;
             this.loading = false;
+            this.lastSplashTime = null;
             Game.Save.peek().then(saved => { this.saved = saved; });
         },
         stopSplash() {
@@ -673,6 +675,13 @@
         ctx.fillStyle = '#05070d';
         ctx.fillRect(0, 0, W, H);
         const picture = splashPicture();
+        const time = picture && picture.image === splash && !splash.seeking && !document.hidden && Screens.is('start')
+            ? splash.currentTime : null;
+        if (time !== null && screen.lastSplashTime !== null && screen.lastSplashTime < SPLASH_BITE_TIME &&
+            time >= SPLASH_BITE_TIME && time - screen.lastSplashTime < 0.5) {
+            Game.Soundscape.splash('hook');
+        }
+        screen.lastSplashTime = time;
         if (picture) {
             const scale = Math.max(W / picture.w, H / picture.h);
             const w = picture.w * scale, h = picture.h * scale;

@@ -181,6 +181,19 @@ Game.Soundscape = (function() {
     const FIRE_FAR_CUTOFF = 1200; // Hz: the low-pass at the edge of earshot (open beside it)
     const FIRE_PAN = 6;          // tiles to one side for the sound to be as far that way as it goes
     const OPEN = 20000;
+
+    function fireLevels(mix) {
+        return {
+            gain: mix.gain * CAMPFIRE.gain,
+            pan: mix.pan,
+            cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, mix.proximity)
+        };
+    }
+
+    // The title's angler faces the lake, with a fire three tiles to his left.
+    const titleFire = new Game.Sound.TileAmbience(FIRE_NEAR, FIRE_HEAR);
+    titleFire.add(3, -3 / FIRE_PAN);
+    const titleFireLevels = fireLevels(titleFire);
     const COTTAGE_GAIN = 0.24;
     const COTTAGE_HIGHPASS = 100; // Hz, trims exterior rumble inside the cottage
     const COTTAGE_CUTOFF = 1600; // Hz, for exterior ambience heard through the walls
@@ -217,6 +230,10 @@ Game.Soundscape = (function() {
     };
     const WAVES_PAN = 0.7;       // the farthest to one side they go
     const WAVES_FISHING = 0.5;   // while fishing, this share: under the splashes of the fish
+    const titleWildlife = {night: NIGHT.gain, owls: OWLS.gain, cicadas: 0, birds: 0};
+    const titleShore = {layers: {waves: {
+        gain: WAVES_KIND.water.gain, pan: WAVES_PAN, cutoff: WAVES_KIND.water.cutoff
+    }}};
     const WAVES_RESCAN = 1000;   // ms: looked for again this often standing still (ice forms, thaws)
     let wavesHeard = null;       // the last look: {grid, x, y, at, result}
 
@@ -357,11 +374,7 @@ Game.Soundscape = (function() {
                 mix.add(d, clamp((f.x - pos.x) / FIRE_PAN, -0.8, 0.8), strength, f.eid ? 0 : HEARTH_ROOM);
             }
             if (!mix.gain) return silent;
-            return {
-                gain: mix.gain * CAMPFIRE.gain,
-                pan: mix.pan,
-                cutoff: FIRE_FAR_CUTOFF * Math.pow(OPEN / FIRE_FAR_CUTOFF, mix.proximity)
-            };
+            return fireLevels(mix);
         },
 
         /**
@@ -636,13 +649,15 @@ Game.Soundscape = (function() {
             const rain = this.rain(), storm = this.storm();
             if (rain > 0) for (const loop of RAIN) Game.Sound.loop(loop.name, loop.url, 'ambient');
             if (storm > 0) Game.Sound.loop(STORM.name, STORM.url, 'ambient');
-            const place = Game.Areas.where();
+            const title = Game.Screens.has('start');
+            const place = title ? 'start' : Game.Areas.where();
             const inside = place === 'cottage';
             // Stepping somewhere else (in or out of the cottage, underground,
             // ...), the ambience is that place's at once; the eases are for
             // the weather and the time of day changing.
             const moved = place !== lastPlace;
             lastPlace = place;
+            if (title && moved) for (const url of SPLASHES.hook) Game.Sound.preload(url);
             const ease = seconds => moved ? 0 : seconds;
             // (Eased even on the stairs: the steps there go on across the move, see Game.Stairs.)
             Game.Sound.reverb(place === 'dungeon' ? DUNGEON_REVERB : 0, {ease: REVERB_EASE});
@@ -654,19 +669,19 @@ Game.Soundscape = (function() {
             // and lets up gradually by itself): no ease of their own.
             mix.rain.forEach((gain, i) => Game.Sound.level(RAIN[i].name, gain*level, {ease: 0, cutoff, highpass}));
             Game.Sound.level(STORM.name, mix.storm*level, {ease: 0, cutoff, highpass});
-            const wildlife = this.wildlife(rain);
+            const wildlife = title ? titleWildlife : this.wildlife(rain);
             for (const [loop, gain] of [[NIGHT, wildlife.night], [OWLS, wildlife.owls], [CICADAS, wildlife.cicadas], [BIRDS, wildlife.birds]]) {
                 if (gain > 0) Game.Sound.loop(loop.name, loop.url, 'ambient');
                 Game.Sound.level(loop.name, gain*level, {ease: ease(3), cutoff, highpass});
             }
-            const waves = this.waves();
-            const fishingGain = this.fishing() ? WAVES_FISHING : 1;
+            const waves = title ? titleShore : this.waves();
+            const fishingGain = title || this.fishing() ? WAVES_FISHING : 1;
             for (const loop of [SURF, WAVES]) {
                 const layer = waves.layers?.[loop.name];
                 if (layer?.gain) Game.Sound.loop(loop.name, loop.url, 'ambient');
                 Game.Sound.level(loop.name, (layer?.gain || 0) * fishingGain, {pan: layer?.pan, cutoff: layer?.cutoff, ease: ease(0.8)});
             }
-            const fire = this.campfire();
+            const fire = title ? titleFireLevels : this.campfire();
             if (fire.gain > 0) Game.Sound.loop(CAMPFIRE.name, CAMPFIRE.url, 'ambient');
             Game.Sound.level(CAMPFIRE.name, fire.gain, {cutoff: fire.cutoff, pan: fire.pan, ease: ease(0.6)});
             // In the cottage the music goes on, through the walls as the

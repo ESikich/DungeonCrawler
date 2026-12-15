@@ -318,7 +318,18 @@ function testSplashSounds() {
         for (const kind in lists) { played[kind] = []; for (let i = 0; i < 200; i++) played[kind].push(playOne[kind]()); }
         const reel = SS.reel({empty: true});
         reel.sound.stop();   // (no audio in the tests: does nothing, but mustn't throw)
-        return {lists, played, stoppable: typeof reel.sound.stop === 'function'};
+        Game.Screens.reset('start');
+        SS.update();
+        const level = name => Game.Sound.levelOf(name);
+        const threeTiles = new Game.Sound.TileAmbience(SS.FIRE_NEAR, SS.FIRE_HEAR);
+        threeTiles.add(3, 0);
+        const titleMix = level('night') === SS.NIGHT.gain && level('owls') === SS.OWLS.gain &&
+            level('waves') > 0 && level('surf') === 0 && level('birds') === 0 &&
+            Math.abs(level('campfire') - SS.CAMPFIRE.gain * threeTiles.gain) < 1e-9;
+        Game.Screens.reset('game');
+        SS.update();
+        const gameFire = Math.abs(level('campfire') - SS.campfire().gain) < 0.002;
+        return {lists, played, stoppable: typeof reel.sound.stop === 'function', titleMix, gameFire};
     })()`);
     for (const kind of Object.keys(result.lists)) {
         const takes = result.lists[kind], played = result.played[kind];
@@ -328,6 +339,7 @@ function testSplashSounds() {
         assert(new Set(played).size === takes.length, `every ${kind} sound should get played`);
     }
     assert(result.stoppable, 'the reel should hand back a sound that can be stopped when the fish is landed');
+    assert(result.titleMix && result.gameFire, 'the title should sound like a nighttime lakeshore with a fire three tiles away, then switch to the game mix');
 }
 
 function testWavesSound() {
