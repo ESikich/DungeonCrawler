@@ -39,9 +39,9 @@ function slider(name, values, key) {
     return label;
 }
 
-// A piece of music's parts, in order.
-function musicParts(url) {
-    const m = Game.SoundMusic && Game.SoundMusic[url];
+// A piece of music's or a long loop's parts, in order (null: it's one file).
+function partsOf(url) {
+    const m = (Game.SoundMusic && Game.SoundMusic[url]) || (Game.SoundLoops[url] && Game.SoundLoops[url].dir ? Game.SoundLoops[url] : null);
     if (!m) return null;
     return Array.from({length: m.count}, (_, k) => `${m.dir}/${String(k).padStart(2, '0')}.ogg`);
 }
@@ -61,9 +61,9 @@ async function toggle(url, button) {
     if (playing.has(url)) return stop(url);
     try {
         audio ??= new AudioContext();
-        const parts = musicParts(url);
+        const parts = partsOf(url);
         const element = new Audio(parts ? parts[0] : url);
-        element.loop = Boolean(Game.SoundLoops[url]);
+        element.loop = !parts && Boolean(Game.SoundLoops[url]);
         const source = audio.createMediaElementSource(element);
         const gain = audio.createGain();
         source.connect(gain).connect(audio.destination);
@@ -73,12 +73,15 @@ async function toggle(url, button) {
         button.textContent = 'Stop';
         button.setAttribute('aria-pressed', 'true');
         element.onended = () => stop(url);
-        // Music is built in parts (Game.SoundMusic), played one after
-        // another. Close enough to judge a level by; the game joins them exactly.
+        // Music and long loops are built in parts (Game.SoundMusic, Game.SoundLoops),
+        // played one after another (a loop's round and round). Close enough
+        // to judge a level by; the game joins them exactly.
         if (parts) {
+            const loops = Boolean(Game.SoundLoops[url]);
             let k = 0;
             element.onended = () => {
-                if (playing.get(url) !== preview || ++k >= parts.length) return stop(url);
+                if (playing.get(url) !== preview) return;
+                if (++k >= parts.length) { if (!loops) return stop(url); k = 0; }
                 element.src = parts[k];
                 element.play().catch(() => stop(url));
             };

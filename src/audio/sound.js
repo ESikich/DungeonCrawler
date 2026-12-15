@@ -3,9 +3,9 @@
  *  kept between visits (in localStorage) and set from the settings screen.
  *  =========================
  *
- *  Everything plays through the Web Audio API. Music comes in parts (see
- *  Music, below), so a song is never decoded whole. The rest is decoded
- *  whole: a looping AudioBuffer runs
+ *  Everything plays through the Web Audio API. Music and the long loops
+ *  come in parts (see Music, below), so they're never decoded whole, and a
+ *  loop only plays while it can be heard. A looping AudioBuffer runs
  *  round without the gap an <audio loop> leaves, which matters for the
  *  ambient loops (rain), whose seams are crossfaded by
  *  scripts/build-sound-loops.js. That script also notes each loop's true
@@ -194,36 +194,27 @@ Game.Sound = (function() {
         return buffers[url];
     }
 
-    // Build a loop's nodes (source -> filter -> gain -> its channel) once its sound has loaded.
+    // A loop's nodes (its sound -> filter -> highpass -> gain -> panner -> its
+    // channel), made once sound can start. Its sound only plays while it can
+    // be heard: SILENT_STOP seconds after its level reaches 0 it stops and
+    // lets go of its samples, and turned up again it starts somewhere new.
+    // A long loop is in parts (Game.SoundLoops[url].dir, as music is: see
+    // Music, below), decoded one ahead and run round and round.
+    const SILENT_STOP = 30;   // seconds
     function startLoop(loop) {
-        if (loop.nodes || loop.loading) return;
-        loop.loading = true;
-        load(loop.url).then(buffer => {
-            loop.loading = false;
-            if (!buffer) return;
-            const source = audio.createBufferSource();
-            source.buffer = buffer;
-            source.loop = true;
-            const length = Game.SoundLoops && Game.SoundLoops[loop.url];
-            if (length) {
-                source.loopStart = 0;
-                source.loopEnd = Math.min(buffer.duration, length.frames / length.rate);
-            }
-            const filter = audio.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.value = loop.cutoff;
-            const gain = audio.createGain();
-            gain.gain.value = 0;
-            const panner = audio.createStereoPanner ? audio.createStereoPanner() : null;
-            const highpass = highpassNode(loop.highpass);
-            let chain = recordingTrim(loop.url, source).connect(filter).connect(highpass).connect(gain);
-            if (panner) { panner.pan.value = loop.pan; chain = chain.connect(panner); }
-            chain.connect(buses[loop.channel]);
-            // Start partway round, so a loop doesn't always open on the same sound.
-            source.start(0, Math.random() * (source.loopEnd || buffer.duration));
-            loop.nodes = {source, filter, highpass, gain, panner};
-            applyLoop(loop);
-        });
+        if (loop.nodes) return;
+        const filter = audio.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = loop.cutoff;
+        const gain = audio.createGain();
+        gain.gain.value = 0;
+        const panner = audio.createStereoPanner ? audio.createStereoPanner() : null;
+        const highpass = highpassNode(loop.highpass);
+        let chain = filter.connect(highpass).connect(gain);
+        if (panner) { panner.pan.value = loop.pan; chain = chain.connect(panner); }
+        chain.connect(buses[loop.channel]);
+        loop.nodes = {filter, highpass, gain, panner};
+        applyLoop(loop);
     }
 
     function applyLoop(loop) {
@@ -233,6 +224,83 @@ Game.Sound = (function() {
         loop.nodes.filter.frequency.setTargetAtTime(loop.cutoff, t, tc);
         loop.nodes.highpass.frequency.setTargetAtTime(loop.highpass, t, tc);
         if (loop.nodes.panner) loop.nodes.panner.pan.setTargetAtTime(loop.pan, t, tc);
+        if (loop.gain > 0) {
+            clearTimeout(loop.stopTimer);
+            loop.stopTimer = 0;
+            if (!loop.player) loop.player = loopPlayer(loop.url, loop.nodes.filter);
+        } else if (loop.player && !loop.stopTimer) {
+            loop.stopTimer = setTimeout(() => {
+                loop.stopTimer = 0;
+                if (loop.gain > 0 || !loop.player) return;
+                loop.player.stop();
+                loop.player = null;
+            }, (loop.ease + SILENT_STOP) * 1000);
+        }
+    }
+
+    // A loop's sound, from somewhere along it, round and round into `input`;
+    // returns {stop()}.
+    function loopPlayer(url, input) {
+        const trim = audio.createGain();   // the recording's own level
+        trim.gain.value = soundGain(url);
+        activeTrims.set(trim, url);
+        trim.connect(input);
+        const sources = new Set();
+        const player = {
+            stopped: false,
+            stop() {
+                player.stopped = true;
+                for (const source of sources) { try { source.stop(); } catch (e) { /* not started yet */ } }
+                sources.clear();
+                trim.disconnect();
+                activeTrims.delete(trim);
+            }
+        };
+        const m = Game.SoundLoops && Game.SoundLoops[url];
+        if (!m || !m.dir) {
+            // Whole: one buffer (kept, as short ones are), looped exactly its true length.
+            load(url).then(buffer => {
+                if (!buffer || player.stopped) return;
+                const source = audio.createBufferSource();
+                source.buffer = buffer;
+                source.loop = true;
+                if (m) {
+                    source.loopStart = 0;
+                    source.loopEnd = Math.min(buffer.duration, m.frames / m.rate);
+                }
+                source.connect(trim);
+                source.start(0, Math.random() * (source.loopEnd || buffer.duration));
+                sources.add(source);
+            });
+            return player;
+        }
+        const length = k => Math.min(m.part, m.frames - k * m.part) / m.rate;
+        const file = k => m.dir + '/' + String(k).padStart(2, '0') + '.ogg';
+        // Part k from `at` on the audio clock (what a late part missed is
+        // skipped), and once it plays, the next: after the last, the first.
+        const play = (k, at, buffer) => {
+            if (player.stopped) return;
+            const end = at + length(k), late = Math.max(0, audio.currentTime - at);
+            if (at + late < end) {
+                const source = audio.createBufferSource();
+                source.buffer = buffer;
+                source.connect(trim);
+                source.onended = () => sources.delete(source);
+                source.start(at + late, late, end - at - late);
+                sources.add(source);
+            }
+            const next = (k + 1) % m.count;
+            afterAudioTime(Math.min(at + late, end), () => {
+                if (player.stopped) return;
+                decodeOnce(file(next)).then(b => { if (b) play(next, end, b); });
+            });
+        };
+        // Start partway round, so a loop doesn't always open on the same sound.
+        const first = Math.floor(Math.random() * m.count);
+        decodeOnce(file(first)).then(buffer => {
+            if (buffer && !player.stopped) play(first, audio.currentTime - Math.random() * length(first) * 0.9, buffer);
+        });
+        return player;
     }
 
     // --- Music ---
@@ -463,7 +531,7 @@ Game.Sound = (function() {
         /** Make the loop `name` playing `url` on `channel` (once; later calls do nothing). It starts silent. */
         loop(name, url, channel = 'ambient') {
             if (loops[name]) return;
-            loops[name] = {url, channel, gain: 0, cutoff: OPEN, highpass: 0, pan: 0, ease: 1, nodes: null, loading: false};
+            loops[name] = {url, channel, gain: 0, cutoff: OPEN, highpass: 0, pan: 0, ease: 1, nodes: null, player: null, stopTimer: 0};
             if (audio) startLoop(loops[name]);
         },
 

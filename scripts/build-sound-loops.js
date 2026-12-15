@@ -29,6 +29,8 @@
 // little padding at its end, which looped would be a gap, so the loops'
 // true lengths go in src/audio/sound-loops.js (Game.SoundLoops), and Game.Sound loops
 // exactly that much. Each loop is decoded again here to check its length.
+// A loop longer than two parts is written in parts, as music is (below):
+// the parts join end to end, and the last runs on into the first.
 //
 // Every loop is brought to the same loudness, TARGET_LUFS, so they mix
 // evenly: drizzle as loud as a downpour, and the thunderstorm's rain as
@@ -396,17 +398,53 @@ for (const loop of LOOPS) {
     const wav = writeWav(looped);
     const gain = TARGET_LUFS - bedLoudness(wav);   // dB
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=5:release=80:level=disabled:latency=1`];
-    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(loop.quality === undefined ? QUALITY : loop.quality), outPath], wav);
+    const quality = String(loop.quality === undefined ? QUALITY : loop.quality);
     const frames = looped.samples.length / looped.channels;
+    const secs = s => (s.samples.length / s.channels / s.rate).toFixed(2) + ' s';
+    const sign = n => (n >= 0 ? '+' : '') + n;
+    const url = 'assets/sound/' + loop.out;
+    if (frames > 2 * PART * looped.rate) {
+        const levelled = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', filters.join(','), '-c:a', 'pcm_s16le', '-f', 'wav', '-'], wav));
+        if (levelled.samples.length !== looped.samples.length) throw new Error(`${loop.out}: levelling changed its length`);
+        const parts = writeParts(levelled, outPath, quality);
+        lengths[url] = {frames, rate: looped.rate, dir: parts.dir, part: parts.part, count: parts.count};
+        console.log(`${loop.source} (${secs(sound)}) -> ${parts.dir.slice('assets/sound/'.length)}/ (${secs(looped)} in ${parts.count} parts, ${loop.crossfade} s crossfade, ${sign(+gain.toFixed(1))} dB to ${bedLoudness(writeWav(levelled)).toFixed(1)} LUFS, ${Math.round(parts.bytes / 1024)} KB)`);
+        continue;
+    }
+    fs.rmSync(outPath.replace(/\.ogg$/, ''), {recursive: true, force: true});   // parts, if it was built in parts before
+    ffmpeg(['-y', '-f', 'wav', '-i', '-', '-af', filters.join(','), '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', quality, outPath], wav);
     const back = decode(outPath);
     const backFrames = back.samples.length / back.channels;
     if (backFrames < frames) throw new Error(`${loop.out} decodes ${frames - backFrames} samples short`);
     const level = bedLoudness(writeWav(back));
-    lengths['assets/sound/' + loop.out] = {frames, rate: looped.rate};
-    const secs = s => (s.samples.length / s.channels / s.rate).toFixed(2) + ' s';
+    lengths[url] = {frames, rate: looped.rate};
     const kb = Math.round(fs.statSync(outPath).size / 1024);
-    const sign = n => (n >= 0 ? '+' : '') + n;
     console.log(`${loop.source} (${secs(sound)}) -> ${loop.out} (${secs(looped)}, ${loop.crossfade} s crossfade, ${sign(+gain.toFixed(1))} dB to ${level.toFixed(1)} LUFS, ${kb} KB; decodes to ${sign(backFrames - frames)} samples)`);
+}
+
+/**
+ * Write `sound` as parts of PART seconds in a folder named after `outPath`
+ * (x.ogg -> x/00.ogg, 01.ogg, ...), each checked to decode at least its
+ * length, and remove the file whole if it was built that way before.
+ */
+function writeParts({channels, rate, samples}, outPath, quality) {
+    const frames = samples.length / channels, part = Math.round(PART * rate);
+    const count = Math.ceil(frames / part);
+    const dir = outPath.replace(/\.ogg$/, '');
+    fs.rmSync(dir, {recursive: true, force: true});
+    fs.mkdirSync(dir, {recursive: true});
+    fs.rmSync(outPath, {force: true});
+    let bytes = 0;
+    for (let k = 0; k < count; k++) {
+        const from = k * part, to = Math.min(frames, from + part);
+        const file = path.join(dir, String(k).padStart(2, '0') + '.ogg');
+        ffmpeg(['-y', '-f', 'wav', '-i', '-', '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', quality, file],
+            writeWav({channels, rate, samples: samples.slice(from * channels, to * channels)}));
+        const back = decode(file);
+        if (back.samples.length / back.channels < to - from) throw new Error(`${file} decodes short`);
+        bytes += fs.statSync(file).size;
+    }
+    return {dir: 'assets/sound/' + path.relative(OUT, dir).split(path.sep).join('/'), part, count, bytes};
 }
 
 const music = {};
@@ -416,26 +454,11 @@ for (const piece of MUSIC) {
     const gain = MUSIC_LUFS - integratedLoudness(wav);
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=5:release=80:level=disabled:latency=1`];
     const levelled = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', filters.join(','), '-c:a', 'pcm_s16le', '-f', 'wav', '-'], wav));
-    const {channels, rate, samples} = levelled;
-    const frames = samples.length / channels, part = Math.round(PART * rate);
-    const count = Math.ceil(frames / part);
-    const dir = path.join(OUT, piece.out.replace(/\.ogg$/, ''));
-    fs.rmSync(dir, {recursive: true, force: true});
-    fs.mkdirSync(dir, {recursive: true});
-    fs.rmSync(path.join(OUT, piece.out), {force: true});   // the piece whole, as it was built before parts
-    let bytes = 0;
-    for (let k = 0; k < count; k++) {
-        const from = k * part, to = Math.min(frames, from + part);
-        const outPath = path.join(dir, String(k).padStart(2, '0') + '.ogg');
-        ffmpeg(['-y', '-f', 'wav', '-i', '-', '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis', '-q:a', String(QUALITY), outPath],
-            writeWav({channels, rate, samples: samples.slice(from * channels, to * channels)}));
-        const back = decode(outPath);
-        if (back.samples.length / back.channels < to - from) throw new Error(`${outPath} decodes short`);
-        bytes += fs.statSync(outPath).size;
-    }
-    music['assets/sound/' + piece.out] = {dir: 'assets/sound/' + path.relative(OUT, dir).split(path.sep).join('/'), rate, frames, part, count};
+    const frames = levelled.samples.length / levelled.channels, rate = levelled.rate;
+    const {dir, part, count, bytes} = writeParts(levelled, path.join(OUT, piece.out), String(QUALITY));
+    music['assets/sound/' + piece.out] = {dir, rate, frames, part, count};
     const secs = (frames / rate).toFixed(1);
-    console.log(`${piece.source} -> ${path.relative(OUT, dir)}/ (${secs} s in ${count} parts, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB, ${Math.round(bytes / 1024)} KB)`);
+    console.log(`${piece.source} -> ${dir.slice('assets/sound/'.length)}/ (${secs} s in ${count} parts, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB, ${Math.round(bytes / 1024)} KB)`);
 }
 
 /** A one-shot: brought to SHOT_LUFS at its loudest (a step: to STEP_LEVEL) and encoded. */
@@ -468,7 +491,8 @@ for (const set of SPLITS) {
 
 fs.writeFileSync(LENGTHS, `// Generated by scripts/build-sound-loops.js from assets/source/sound. Do not edit.
 // The true length of each sound loop, in samples at its rate: Game.Sound
-// loops exactly this much, whatever padding the decoder adds.
+// loops exactly this much, whatever padding the decoder adds. A loop with a
+// dir is in parts, as music is (below): dir/00.ogg, 01.ogg, ...
 Game.SoundLoops = ${JSON.stringify(lengths, null, 4)};
 
 // Each piece of music, by the url the game asks for, as parts: dir/00.ogg,

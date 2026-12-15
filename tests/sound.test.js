@@ -4,10 +4,11 @@ const fs = require('fs');
 const path = require('path');
 const {run, assert, rootDir} = require('./harness');
 
-// Whether a sound the game plays is in the repo: its file, or for music
-// built in parts (Game.SoundMusic), every part.
+// Whether a sound the game plays is in the repo: its file, or for music or
+// a loop built in parts (Game.SoundMusic, Game.SoundLoops with a dir), every part.
 function built(url) {
-    const music = run('Game.SoundMusic[' + JSON.stringify(url) + '] || null');
+    const key = JSON.stringify(url);
+    const music = run(`Game.SoundMusic[${key}] || (Game.SoundLoops[${key}] && Game.SoundLoops[${key}].dir ? Game.SoundLoops[${key}] : null)`);
     if (!music) return fs.existsSync(path.join(rootDir, url));
     for (let k = 0; k < music.count; k++) {
         if (!fs.existsSync(path.join(rootDir, music.dir, String(k).padStart(2, '0') + '.ogg'))) return false;
@@ -212,7 +213,7 @@ function testCampfireSound() {
     assert(result.low.gain > 0 && result.low.gain < result.beside.gain, 'a fire burning low should be quieter');
     assert(result.out.gain === 0, 'a burned-out fire is silent');
     const url = run('Game.Soundscape.CAMPFIRE.url');
-    assert(fs.existsSync(path.join(rootDir, url)) && run('!!Game.SoundLoops[Game.Soundscape.CAMPFIRE.url]'), 'the campfire loop should be built: ' + url);
+    assert(built(url) && run('!!Game.SoundLoops[Game.Soundscape.CAMPFIRE.url]'), 'the campfire loop should be built: ' + url);
 }
 
 function testHearthSound() {
@@ -356,9 +357,9 @@ function testWavesSound() {
         return {beside, mid, far, lake, single, pair, mixed, kinds: SS.WAVES_KIND, built: !!Game.SoundLoops[SS.WAVES.url], url: SS.WAVES.url};
     })()`);
     const show = JSON.stringify(result);
-    assert(result.built && fs.existsSync(path.join(rootDir, result.url)), 'the waves loop should be built: ' + result.url);
+    assert(result.built && built(result.url), 'the waves loop should be built: ' + result.url);
     assert(0 < result.single && result.single < result.pair && result.pair < result.beside.gain, 'more nearby ocean tiles should sound louder: ' + show);
-    assert(result.beside.loop.url === 'assets/sound/ambience/surf.ogg' && fs.existsSync(path.join(rootDir, result.beside.loop.url)), 'the ocean should play the built surf loop');
+    assert(result.beside.loop.url === 'assets/sound/ambience/surf.ogg' && built(result.beside.loop.url), 'the ocean should play the built surf loop');
     if (result.lake) assert(result.lake.loop.url === result.url, 'lakes should play the waves loop');
     if (result.lake) assert(result.mixed.surf.gain > 0 && result.mixed.waves.gain > 0 && result.mixed.surf.pan < 0 && result.mixed.waves.pan > 0, 'both shores should play from their own sides');
     assert(Math.abs(result.beside.gain - result.kinds.ocean.gain) < 1e-9, 'beside the ocean the waves should be full: ' + show);
@@ -574,7 +575,7 @@ function testWildlifeSounds() {
     assert(result.noon.owls === 0 && result.rain.owls === 0 && result.underground.owls === 0, 'no owls by day, in the rain or underground: ' + show);
     for (const loop of ['NIGHT', 'OWLS', 'CICADAS', 'BIRDS']) {
         const url = run('Game.Soundscape.' + loop + '.url');
-        assert(fs.existsSync(path.join(rootDir, url)) && run('!!Game.SoundLoops[Game.Soundscape.' + loop + '.url]'), 'the wildlife loop should be built: ' + url);
+        assert(built(url) && run('!!Game.SoundLoops[Game.Soundscape.' + loop + '.url]'), 'the wildlife loop should be built: ' + url);
     }
 }
 

@@ -70,10 +70,11 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
     the night sounds mid-walk. With these fixes, a traced run had 2 frames
     over 34 ms, both in the first second; untraced: overworld 59.9 fps,
     0 frames over 34 ms, slides 60 fps.
-  - **Still to do:** the ambience loops (birds 55 MB, waves 73 MB, night
-    73 MB, thunderstorm 110 MB decoded) are decoded whole, all at the start,
-    and kept for good. They cause the remaining start-up stalls (40–140 ms)
-    and the stall when a new one first plays.
+  - The long ambience loops are built in parts too and run round and
+    round, and a loop stops (letting go of its samples) 30 s after it falls
+    silent, starting again somewhere new when it's turned up. With that, a
+    traced walk had no frames over 34 ms at all, and untraced the overworld
+    held 60 fps with no frame over 20 ms.
 - **Slide stall.** In the camera-sweep slide scene (7.5 s of slides), 3 of 6
   runs averaged 19.1 ms a frame with p99 still 16.8 ms, so about one second
   was lost to a single stall. Probably the same audio loading; check it
