@@ -218,7 +218,7 @@ Game.Dungeons = (function() {
         // (place.seen, see Game.Vision.update): a floor they come back to is
         // as explored as they left it, a mapping scroll's work included.
         Game.Vision.update(Game.world.playerEid);
-        addMessage(message);
+        if (message) addMessage(message);
     }
 
     return {
@@ -245,10 +245,7 @@ Game.Dungeons = (function() {
             }
             if (!Number.isInteger(dungeon.maxDepth)) dungeon.maxDepth = playerLevel();
             Game.world.activeDungeonId = dungeon.id;
-            const next = Game.state.nextDragonReward;
-            const hint = dungeon.dragonDefeated ? 'You have defeated the dragon here.'
-                : 'A dragon waits on floor ' + dungeon.maxDepth + (next ? ' with a ' + Game.Items.dataFor(next).name : '') + '.';
-            goToFloor(-1, 'up', hint);
+            goToFloor(-1, 'up');
         },
 
         /**
