@@ -107,12 +107,33 @@ Game.Places = (function() {
         Game.Events.emit('place.discovered', {key, kind});
     }
 
+    // Overworld screens generated ahead of need (prepareOverworld), by key:
+    // kept aside, not places yet, so neither the map nor the save knows of
+    // them until one is first asked for. Only the current seed's are kept.
+    let prepared = new Map();
+    let preparedSeed = null;
+    function preparedScreens() {
+        const seed = Game.world.overworldSeed || 1;
+        if (seed !== preparedSeed) {
+            prepared = new Map();
+            preparedSeed = seed;
+        }
+        return prepared;
+    }
+
+    function generateOverworld(section) {
+        const grid = Game.OverworldGen.generateOverworldSection(section).grid;
+        Game.OverworldGen.matchOverworldSeams(grid, section);
+        return grid;
+    }
+
     /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */
     function overworld(section) {
         const key = overworldKey(section);
         if (!Game.world.places[key]) {
-            const grid = Game.OverworldGen.generateOverworldSection(section).grid;
-            Game.OverworldGen.matchOverworldSeams(grid, section);
+            const early = preparedScreens();
+            const grid = early.get(key) || generateOverworld(section);
+            early.delete(key);
             Game.world.places[key] = {grid, section: {x: section.x, y: section.y}};
         }
         return touch(key);
@@ -130,6 +151,19 @@ Game.Places = (function() {
         },
         overworld,
         clearEntities,
+
+        /**
+         * Generate overworld screen `section` ahead of need (generation
+         * follows the seed, so it's the same screen it would be later),
+         * keeping it aside until overworld() first asks for it. Returns false
+         * if it was already made or prepared (nothing done).
+         */
+        prepareOverworld(section) {
+            const key = overworldKey(section);
+            if (Game.world.places[key] || preparedScreens().has(key)) return false;
+            preparedScreens().set(key, generateOverworld(section));
+            return true;
+        },
 
         /** Place `key`, or undefined if it hasn't been made. */
         get(key) {

@@ -51,6 +51,7 @@ const {
     testFallingLeaves,
     testFireflies,
     testScreenSeams,
+    testScreensPreparedAhead,
     testForestChunks,
     testOverworldWaterAndBridgeShapes,
     testCombatDamageEvent,
@@ -192,6 +193,7 @@ testFallingLeaves();
 testFireflies();
 testForestChunks();
 testScreenSeams();
+testScreensPreparedAhead();
 testFallFoliage();
 testCombatDamageEvent();
 testBumpingStartsABattleAndWinningIt();

@@ -1434,6 +1434,16 @@ Game.OverworldGen = (function() {
         /** Screen `section` as the seed makes it: {grid, entrance}. Changes nothing in the world. */
         generateOverworldSection: buildSection,
         overworldSectionKey,
+        /**
+         * Work out screen `section`'s natural border (what matching a
+         * neighbour's seams needs) ahead of time. Returns false if it was
+         * already known (nothing done).
+         */
+        warmSeamEdges(section) {
+            if (seamEdgeCache()[overworldSectionKey(section)]) return false;
+            naturalSeamEdges(section);
+            return true;
+        },
         dungeonIdForSection,
         sectionHasDungeon,
         /** matchOverworldSeams(grid, section): match screen `section`'s borders to its neighbours'. */

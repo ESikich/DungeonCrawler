@@ -1368,16 +1368,19 @@ function testCottageTrainer() {
         key('Enter');
         const survival = ['Wet', 'fire', 'hungry', 'cold', 'bed'].every(word => s.top().say.includes(word));
         key('Enter');
+        const nightWarning = s.top().say.includes('after dark') && s.top().say.includes('sleeping bag');
+        key('Enter');
         const advice = s.top().say.includes('dragon') && s.top().say.includes('gear');
         key('Escape');
         const cancelled = !Game.state.trainedByMara && !c.learnTalent('bash');
-        key('f'); key('Enter'); key('Enter'); key('Enter'); key('Enter');
+        key('f');
+        for (const page of s.top().pages) key('Enter');
         const unlocked = s.is('menu') && s.top().page() === 'talents' && c.talentPoints() === 1;
         key('Enter'); key('Escape');
         key('f'); key('Enter');
         const once = s.is('game') && c.talentPoints() === 0 && Game.state.talents.join() === 'bash';
         Game.Controller.initGame();
-        return {hidden,startsClear,movedClear,unique,greeted,survival,advice,cancelled,unlocked,once};
+        return {hidden,startsClear,movedClear,unique,greeted,survival,nightWarning,advice,cancelled,unlocked,once};
     })()`);
     assert(Object.values(result).every(Boolean), 'cottage training and talent unlock: ' + JSON.stringify(result));
 }
@@ -1429,7 +1432,62 @@ function testStarterCottage() {
     assert(Object.values(result).every(Boolean),'starter cottage wall, entrance, exit and revisit: '+JSON.stringify(result));
 }
 
+function testScreensPreparedAhead() {
+    const result = run(`
+        (function() {
+            const saved = {
+                seed: Game.world.overworldSeed, places: Game.world.places,
+                grid: Game.world.grid, section: Game.world.overworldSection, area: Game.Areas.where(),
+                dungeons: Game.world.dungeons
+            };
+            const gen = Game.OverworldGen;
+            const flat = g => g.map(r => r.map(t => t.kind).join(',')).join('/');
+            Game.world.overworldSeed = 2024;
+            Game.world.places = {};
+            Game.world.dungeons = {};
+            const here = {x: -2, y: -1};
+            Game.Places.showOverworld(here);
+            const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+            p.x = Game.config.SCREEN_WIDTH - 2;
+            p.y = 3;
+            // The first finished screen is the one by the nearer edge (east).
+            const made = [];
+            const realBuild = gen.generateOverworldSection;
+            gen.generateOverworldSection = section => { made.push(section.x + ',' + section.y); return realBuild(section); };
+            let pieces = 0;
+            while (Game.Areas.prepareNextScreen() && pieces < 100) pieces++;
+            const builtAhead = made.length;
+            const placesAhead = Object.keys(Game.world.places);
+            const neighbours = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({x: here.x + dx, y: here.y + dy}));
+            const grids = {};
+            for (const s of neighbours) {
+                Game.Places.showOverworld(s);
+                grids[s.x + ',' + s.y] = flat(Game.world.grid);
+            }
+            const builtOnArrival = made.length - builtAhead;
+            gen.generateOverworldSection = realBuild;
+            // The same screens made the usual way, on arrival, in a fresh world.
+            let same = true;
+            for (const s of neighbours) {
+                const grid = realBuild(s).grid;
+                gen.matchOverworldSeams(grid, s);
+                if (flat(grid) !== grids[s.x + ',' + s.y]) same = false;
+            }
+            Game.world.overworldSeed = saved.seed; Game.world.places = saved.places;
+            Game.world.grid = saved.grid; Game.world.overworldSection = saved.section; Game.state.area = saved.area;
+            Game.world.dungeons = saved.dungeons;
+            return {pieces, builtAhead, placesAhead, builtOnArrival, same, firstMade: made[0]};
+        })();
+    `);
+    assert(result.pieces > 4 && result.builtAhead === 4, `the four screens beside this one should be made a piece at a time (${result.pieces} pieces, ${result.builtAhead} screens)`);
+    assert(result.firstMade === '-1,-1', `the screen by the nearest edge should be made first (got ${result.firstMade})`);
+    assert(result.placesAhead.length === 1, `screens made ahead shouldn't be places (on the map or saved) yet: ${result.placesAhead}`);
+    assert(result.builtOnArrival === 0, `walking onto a screen made ahead shouldn't generate it again (${result.builtOnArrival} built)`);
+    assert(result.same, 'a screen made ahead should be the same as one made on arrival');
+}
+
 module.exports = {
+    testScreensPreparedAhead,
     testDungeonConnectivity,
     testDungeonPacks,
     testDragonAtFarthestPoint,

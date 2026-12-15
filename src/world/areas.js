@@ -61,7 +61,59 @@
         return Object.keys(Game.world.places).filter(k => k.startsWith(dungeon) && Game.world.places[k].visited).length === 1;
     }
 
+    // The four screens beside `section`, the one whose edge is nearest
+    // position `p` first: the way the player is most likely to go.
+    function neighboursByNearness(section, p) {
+        const W = Game.config.SCREEN_WIDTH, H = Game.config.SCREEN_HEIGHT;
+        return [
+            {x: -1, y: 0, gap: p.x}, {x: 1, y: 0, gap: W - 1 - p.x},
+            {x: 0, y: -1, gap: p.y}, {x: 0, y: 1, gap: H - 1 - p.y}
+        ].sort((a, b) => a.gap - b.gap).map(d => ({x: section.x + d.x, y: section.y + d.y}));
+    }
+
+    /**
+     * One small piece of making the screens beside this one before the
+     * player walks onto them, so crossing an edge needn't generate one: the
+     * natural border of one screen next to a neighbour (its seams need
+     * them), or the neighbour itself. Only on an overworld screen, and not
+     * while the screen slides or the stairs fade. Returns whether it did any.
+     */
+    function prepareNextScreen() {
+        if (Game.Areas.where() !== 'overworld' || Game.Slide.active() || Game.Stairs.active()) return false;
+        const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
+        if (!p) return false;
+        const gen = Game.OverworldGen;
+        for (const next of neighboursByNearness(Game.world.overworldSection, p)) {
+            if (Game.world.places[Game.Places.overworldKey(next)]) continue;
+            for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                if (gen.warmSeamEdges({x: next.x + dx, y: next.y + dy})) return true;
+            }
+            if (Game.Places.prepareOverworld(next)) return true;
+        }
+        return false;
+    }
+
+    // In the browser, a piece at a time when the page is idle; when there's
+    // nothing to do, look again in a second (a new screen, run or save).
+    if (typeof window !== 'undefined' && window.requestIdleCallback) {
+        const PIECE_MS = 6;   // most pieces take 2-6 ms on a phone
+        const idle = deadline => {
+            let did = false, busy = deadline.timeRemaining() < PIECE_MS;
+            try {
+                did = !busy && prepareNextScreen();
+            } finally {
+                // Keep going whatever happened: one that throws (the game
+                // half set up while the page loads) mustn't end it for good.
+                if (did || busy) window.requestIdleCallback(idle);
+                else setTimeout(() => window.requestIdleCallback(idle), 1000);
+            }
+        };
+        window.requestIdleCallback(idle);
+    }
+
     Game.Areas = {
+        prepareNextScreen,
+
         /**
          * Where the player is: 'overworld' (a screen of the map), 'forest' or
          * 'shore' (a chunk zoomed in from one; see depth), or 'dungeon'.
