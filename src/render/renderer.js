@@ -465,7 +465,7 @@ Game.Renderer = (function() {
 
     // Keep the current ground and the adjoining screen during a slide. Shore
     // plants, tree canopies, shadows, actors and weather are separate passes.
-    const groundCache = new Map();
+    const groundCache = new Map(); window.__ground = groundCache; // TEMP
     let groundVersion = 0;
     function drawOutdoorGround(grid, cols, rows, left, top) {
         const size = Game.config.TILE_SIZE;
@@ -512,8 +512,8 @@ Game.Renderer = (function() {
                 }
             }
         }
-        let changed = false;
         const sample = size / 4;
+        const painted = [];
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
                 const tile = grid[y][x];
@@ -521,33 +521,55 @@ Game.Renderer = (function() {
                 if (redraw || entry.dirty[i] || entry.features[i] !== !!tile.features) {
                     paintGroundTile(entry.brush, tile, x * size, y * size, true, x, y);
                     paintGroundCorners(entry.brush, grid, x, y, size);
-                    if (roundableGround.has(tile.kind)) {
-                        entry.blendBrush.drawImage(entry.surface, x*size, y*size, size, size,
-                            x*sample, y*sample, sample, sample);
-                    } else {
-                        entry.blendBrush.clearRect(x*sample, y*sample, sample, sample);
-                    }
+                    painted.push(i);
                     entry.cells[i] = tile;
                     entry.features[i] = !!tile.features;
                     entry.dirty[i] = 1;
-                    changed = true;
                 }
             }
         }
-        if (changed) {
-            // Sample the whole neighbourhood before compositing any of it.
-            // Keep a little original texture, then paint yard details at full resolution.
+        if (painted.length) {
+            // Copy between the two canvases in one clipped draw each way, never
+            // tile by tile: drawing from a canvas that is still being drawn on
+            // makes the browser copy all of it first (on a phone's GPU, a
+            // full-screen copy per tile), and a new screen would need hundreds.
+            // Sample the painted tiles: the roundable ground, the rest cleared.
+            const blendBrush = entry.blendBrush;
+            blendBrush.save();
+            blendBrush.beginPath();
+            for (const i of painted) blendBrush.rect((i % cols)*sample, Math.floor(i / cols)*sample, sample, sample);
+            blendBrush.clip();
+            blendBrush.clearRect(0, 0, entry.blend.width, entry.blend.height);
+            blendBrush.drawImage(entry.surface, 0, 0, entry.blend.width, entry.blend.height);
+            blendBrush.restore();
+            for (const i of painted) {
+                if (!roundableGround.has(grid[Math.floor(i / cols)][i % cols].kind)) {
+                    blendBrush.clearRect((i % cols)*sample, Math.floor(i / cols)*sample, sample, sample);
+                }
+            }
+            // Then composite the whole neighbourhood, sampled before any of it
+            // changed, over the roundable tiles: keep a little original
+            // texture, then paint yard details at full resolution.
+            const brush = entry.brush;
+            const composite = [];
             for (let i = 0; i < entry.dirty.length; i++) {
                 if (!entry.dirty[i]) continue;
+                composite.push(i);
+            }
+            brush.save();
+            brush.beginPath();
+            for (const i of composite) {
+                const x = i % cols, y = Math.floor(i / cols);
+                if (roundableGround.has(grid[y][x].kind)) brush.rect(x*size, y*size, size, size);
+            }
+            brush.clip();
+            brush.globalAlpha = 0.8;
+            brush.drawImage(entry.blend, 0, 0, entry.surface.width, entry.surface.height);
+            brush.restore();
+            for (const i of composite) {
                 entry.dirty[i] = 0;
                 const x = i % cols, y = Math.floor(i / cols), tile = grid[y][x];
-                if (roundableGround.has(tile.kind)) {
-                    entry.brush.globalAlpha = 0.8;
-                    entry.brush.drawImage(entry.blend, x*sample, y*sample, sample, sample,
-                        x*size, y*size, size, size);
-                    entry.brush.globalAlpha = 1;
-                }
-                const yard = paintCottageYard(entry.brush, grid, x, y, size);
+                const yard = paintCottageYard(brush, grid, x, y, size);
                 entry.grass[i] = Tile.isGrass(tile) && tile.caveCell === undefined && !yard && !tile.features ? meadowClump(grid,x,y) : null;
             }
         }
