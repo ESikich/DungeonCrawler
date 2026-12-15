@@ -138,7 +138,10 @@ Game.Sound = (function() {
 
     function start() {
         if (audio || !AudioContextClass) return;
-        audio = new AudioContextClass();
+        // A storm can change several filters together at the cottage door.
+        // Give mobile audio a little more time to fill its output buffer.
+        const latencyHint = Game.Layout.device() === 'mobile' ? 0.01 : 'interactive';
+        audio = new AudioContextClass({latencyHint});
         for (const channel of CHANNELS) {
             buses[channel] = audio.createGain();
             buses[channel].gain.value = busGain(channel);
