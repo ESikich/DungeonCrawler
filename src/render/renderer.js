@@ -149,35 +149,6 @@ Game.Renderer = (function() {
         return true;
     }
 
-    function meadowClump(grid, col, row) {
-        const place = grid.place;
-        const section = place?.section || place;
-        const x = col + (section?.x || 0) * Game.config.SCREEN_WIDTH + (place?.rootX || 0);
-        const y = row + (section?.y || 0) * Game.config.SCREEN_HEIGHT + (place?.rootY || 0);
-        return meadowClumpAt(x, y, grid[row][col].kind);
-    }
-
-    function meadowClumpAt(x, y, kind) {
-        const seed = (Game.world.overworldSeed || 1) * 0.00001;
-        const scatter = Game.Wind.hash(x,y,7);
-        const density = Math.sin(x*0.59 + y*0.27 + seed) + Math.sin(y*0.83 - x*0.19 - seed)
-            + 0.55*Math.sin(x*0.27 - y*0.38 + seed);
-        const threshold = (kind === 'darkGrass' ? 0.65 : kind === 'lightGrass' ? 1.65 : 1.35) + 0.4*scatter;
-        // Marginal patches can grow along a tree line. Check their neighbours
-        // when drawing so clearing a tree also opens up that patch.
-        if (density < threshold - 0.6) return null;
-        return {scatter, needsTree: density < threshold};
-    }
-
-    function besideTree(grid, x, y) {
-        for (let row = y-1; row <= y+1; row++) {
-            for (let col = x-1; col <= x+1; col++) {
-                if (grid[row]?.[col]?.kind === 'tree') return true;
-            }
-        }
-        return false;
-    }
-
     function paintGroundTile(target, tile, x, y, deferCaster, col, row) {
         const size = Game.config.TILE_SIZE;
         target.fillStyle = tintedFill(tile);
@@ -197,23 +168,14 @@ Game.Renderer = (function() {
 
     // Dress the ground against the cottage foundation. Looking up its cells
     // also gives cottages in existing saves the same yard.
-    function paintCottageYard(brush, grid, x, y, size) {
-        const tile = grid[y][x];
-        if (!(Tile.isGrass(tile) || tile.kind === 'sand') || tile.features) return;
-        const cottageCell = (col, row) => {
-            const neighbor = grid[row]?.[col];
-            return neighbor?.sprite === 'starterCottage' ? neighbor.cell : -1;
-        };
-        const above = cottageCell(x,y-1);
-        const approach = cottageCell(x,y-2) === 7 && cottageCell(x,y-1) < 0;
-        const woodpile = cottageCell(x+1,y) === 6;
-        const border = above === 6 || above === 8 || cottageCell(x-1,y) === 5;
-        if (!woodpile && !border && above !== 7 && !approach) return;
+    function paintCottageYard(brush, yard, x, y, size) {
+        if (!yard) return;
+        const approach = yard === 'approach';
         const rect = (color, dx, dy, w, h) => {
             brush.fillStyle = color;
             brush.fillRect(x*size+dx,y*size+dy,w,h);
         };
-        if (above === 7 || approach) {
+        if (yard === 'doorstep' || approach) {
             // Three worn, uneven flagstones lead up to the threshold.
             rect('#827050',4,0,24,approach ? 24 : 32);
             for (const [dx,dy,w] of [[5,0,21],[9,9,19],[4,19,16]]) {
@@ -221,7 +183,7 @@ Game.Renderer = (function() {
                 rect('#928976',dx+1,dy,w-3,5);
                 rect('#afa590',dx+3,dy,w-8,1);
             }
-        } else if (woodpile) {
+        } else if (yard === 'woodpile') {
             rect('rgba(33,28,19,0.35)',4,23,27,4);
             for (const [dx,dy] of [[3,17],[8,20],[11,15],[7,12]]) {
                 rect('#49382e',dx,dy+1,17,5);
@@ -231,7 +193,7 @@ Game.Renderer = (function() {
                 rect('#76543a',dx+15,dy+2,2,2);
             }
         } else {
-            const side = above === 8 ? 4 : 1;
+            const side = yard === 'rightBorder' ? 4 : 1;
             const dormant = seasonTint.fade > 0.5;
             // Split rails frame each planting bed and leave the door gap open.
             rect('#493729',1,12,30,5);
@@ -253,7 +215,6 @@ Game.Renderer = (function() {
                 }
             }
         }
-        return true;
     }
 
     // A cutaway yard behind the indoor room. Keep its path aligned with the
@@ -319,7 +280,7 @@ Game.Renderer = (function() {
                     if (py + size >= bottom && Math.abs(px + size/2 - pathCenter(py + size)) < size/2 + 16) continue;
                     const x = Math.floor(section.x * Game.config.SCREEN_WIDTH + room.yardOffset.x + px/size);
                     const y = Math.floor(section.y * Game.config.SCREEN_HEIGHT + room.yardOffset.y + py/size);
-                    const clump = meadowClumpAt(x, y, 'grass');
+                    const clump = Game.Foliage.meadowClumpAt(x, y, 'grass');
                     if (!clump) continue;
                     if (clump.needsTree && !room.yardTrees.some(t =>
                         Math.abs(t.px + t.span/2 - px - size/2) < size * 1.5 &&
@@ -572,9 +533,10 @@ Game.Renderer = (function() {
             brush.restore();
             for (const i of composite) {
                 entry.dirty[i] = 0;
-                const x = i % cols, y = Math.floor(i / cols), tile = grid[y][x];
-                const yard = paintCottageYard(brush, grid, x, y, size);
-                entry.grass[i] = Tile.isGrass(tile) && tile.caveCell === undefined && !yard && !tile.features ? meadowClump(grid,x,y) : null;
+                const x = i % cols, y = Math.floor(i / cols);
+                const yard = Tile.cottageYard(grid, x, y);
+                paintCottageYard(brush, yard, x, y, size);
+                entry.grass[i] = Game.Foliage.meadowClump(grid,x,y,yard);
             }
         }
         entry.fade = seasonTint.fade;
@@ -1559,7 +1521,7 @@ Game.Renderer = (function() {
                 for (let x = firstX; x < lastX; x++) {
                     const tile = grid[y][x];
                     const clump = grass[y * cols + x];
-                    if (clump && (!clump.needsTree || besideTree(grid,x,y))) {
+                    if (clump && (!clump.needsTree || Game.Foliage.besideTree(grid,x,y))) {
                         drawMeadowPlant(plants, clump, left + x*size, top + y*size, x, y, featureSeconds);
                     }
                     const frozen = surface && Tile.isIce(tile);

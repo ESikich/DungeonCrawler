@@ -12,5 +12,6 @@
 
 ## Project notes
 
+- [Shared bugfixes and small tasks](tasks/bugfixes-and-small-tasks.md)
 - [Gameplay ideas](tasks/gameplay-ideas.md)
 - [Phone overworld frame-drop investigation](tasks/phone-overworld-frame-drops.md)

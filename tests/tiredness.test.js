@@ -266,8 +266,9 @@ function testSitAndWait() {
             }
             out.seats[kind] = found;
         }
-        // Somewhere not by a seat (a corner off the furniture) isn't one.
-        Object.assign(pos,{x:home.entryX,y:home.grid.length-2});
+        // The threshold faces the reserved landing. The landing itself can
+        // have a chair alongside it in a generated layout.
+        Object.assign(pos,{x:home.entryX,y:home.grid.length-1});
         out.byDoor = Game.Cottage.besideSeat(eid);
         // Sit by the first seat found and wait it out.
         const kind = Object.keys(out.seats).find(k => out.seats[k]);

@@ -46,6 +46,23 @@
         return !!tile && (tile.kind === 'grass' || tile.kind === 'lightGrass' || tile.kind === 'darkGrass');
     };
 
+    Tile.cottageYard = function(grid, x, y) {
+        const tile = grid[y][x];
+        if (!(Tile.isGrass(tile) || tile.kind === 'sand') || tile.features) return null;
+        const cottageCell = (col, row) => {
+            const neighbor = grid[row]?.[col];
+            return neighbor?.sprite === 'starterCottage' ? neighbor.cell : -1;
+        };
+        const above = cottageCell(x,y-1);
+        const approach = cottageCell(x,y-2) === 7 && cottageCell(x,y-1) < 0;
+        const woodpile = cottageCell(x+1,y) === 6;
+        const border = above === 6 || above === 8 || cottageCell(x-1,y) === 5;
+        if (above === 7 || approach) return approach ? 'approach' : 'doorstep';
+        if (woodpile) return 'woodpile';
+        if (border) return above === 8 ? 'rightBorder' : 'border';
+        return null;
+    };
+
     Tile.wall = function() {
         return new Tile(false, true, [100, 100, 100], '#', 'wall');
     };

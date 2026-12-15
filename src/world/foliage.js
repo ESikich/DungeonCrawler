@@ -384,7 +384,39 @@ Game.Foliage = (function() {
         return g;
     }
 
+    function meadowClump(grid, col, row, yard = Game.Tile.cottageYard(grid,col,row)) {
+        const tile = grid[row][col];
+        if (!Game.Tile.isGrass(tile) || tile.caveCell !== undefined || tile.features || yard) return null;
+        const place = grid.place;
+        const section = place?.section || place;
+        const x = col + (section?.x || 0) * Game.config.SCREEN_WIDTH + (place?.rootX || 0);
+        const y = row + (section?.y || 0) * Game.config.SCREEN_HEIGHT + (place?.rootY || 0);
+        return meadowClumpAt(x, y, grid[row][col].kind);
+    }
+
+    function meadowClumpAt(x, y, kind) {
+        const seed = (Game.world.overworldSeed || 1) * 0.00001;
+        const scatter = Game.Wind.hash(x,y,7);
+        const density = Math.sin(x*0.59 + y*0.27 + seed) + Math.sin(y*0.83 - x*0.19 - seed)
+            + 0.55*Math.sin(x*0.27 - y*0.38 + seed);
+        const threshold = (kind === 'darkGrass' ? 0.65 : kind === 'lightGrass' ? 1.65 : 1.35) + 0.4*scatter;
+        // Marginal patches can grow along a tree line. Check their neighbours
+        // when drawing so clearing a tree also opens up that patch.
+        if (density < threshold - 0.6) return null;
+        return {scatter, needsTree: density < threshold};
+    }
+
+    function besideTree(grid, x, y) {
+        for (let row = y-1; row <= y+1; row++) {
+            for (let col = x-1; col <= x+1; col++) {
+                if (grid[row]?.[col]?.kind === 'tree') return true;
+            }
+        }
+        return false;
+    }
+
     return {
+        meadowClump, meadowClumpAt, besideTree,
         RAMPS, SOURCE_RAMPS, PATH, SPECIES, LEAF_OUT,
         dayLength, season, genes, state, rampAt,
         grassFade, grassColor, waterColor,

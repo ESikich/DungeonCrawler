@@ -1,0 +1,12 @@
+# Bugfixes and small tasks
+
+Add one row per item. For a bug, include how to reproduce it and what should happen. For a small task, describe the desired result.
+
+Codex and Claude each claim an open row by adding their name and setting its status to **In progress** before editing code. If two tasks touch the same code, coordinate that edit before starting. When the change is verified, mark the row **Done** and record the check in Notes.
+
+| Bug or task | Owner | Status | Notes |
+| --- | --- | --- | --- |
+| Make grass sprite tiles and fern tiles eligible for fireflies | Codex | Done | Verified that both sprites can host fireflies within four tiles of water and that bare grass is excluded. |
+| Ensure a route to Mara when entering a furnished cottage | Codex | Done | Mara now takes the closest reachable spot that keeps passages open. Walked from the landing and opened her dialogue in 1,000 generated layouts, each within three movement inputs. The reported layout was unavailable. |
+| Check when the GIF last changed and investigate a possible glitch near the end | Codex | Done | The title-screen fishing GIF, WebM and playback code last changed December 10 in `1f06bde`. The December 14 edit in `cfd7d82` removed title text. Both files show a larger frame change around 25.8 seconds into the 26-second loop. |
+| Find the frame where the fishing pole snaps out of place | Codex | Done | The fallback PNG showed source frame 130, mid-cast. The final and opening frames both show the pole lowered. A simulated playback delay at the loop boundary made Edge draw the PNG between two video frames. Rebuilt it from the opening frame and verified a pixel-exact match. Three uninterrupted Edge loops did not trigger the fallback. |

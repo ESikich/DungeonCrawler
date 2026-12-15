@@ -389,8 +389,8 @@
     };
 
     /**
-     * Fireflies: gather in the trees after sunset, wander slowly near a home
-     * tree and blink on their own rhythm. Only trees near water host them, in
+     * Fireflies gather around trees, tall grass and ferns after sunset, wander
+     * near their home tile and blink on their own rhythm. Plants host them in
      * proportion to how much water is within WATER_RANGE (see waterCount). Like real fireflies they are busiest in
      * the first couple of hours after sunset, dwindle towards midnight and are
      * gone well before dawn (see SCHEDULE). Positions are pixels relative to the
@@ -467,13 +467,16 @@
             return count;
         },
 
-        /** Trees that can host fireflies, each weighted by its water count (cached per grid). */
+        /** Trees and meadow plants weighted by nearby water (cached per grid). */
         treesIn(grid) {
             if (this._treeCache && this._treeCache.grid === grid) return this._treeCache.trees;
             const trees = [];
             for (let y = 0; y < gridHeight(grid); y++) {
                 for (let x = 0; x < gridWidth(grid); x++) {
-                    if (grid[y][x].kind !== 'tree') continue;
+                    if (grid[y][x].kind !== 'tree') {
+                        const plant = Game.Foliage.meadowClump(grid,x,y);
+                        if (!plant || (plant.needsTree && !Game.Foliage.besideTree(grid,x,y))) continue;
+                    }
                     const weight = this.waterCount(grid, x, y);
                     if (weight > 0) trees.push({x, y, weight});
                 }

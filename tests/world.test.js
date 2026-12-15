@@ -1355,15 +1355,31 @@ function testCottageTrainer() {
             Game.Cottage.placeTrainer();
         }
         const movedClear = trainers()[0] === trainer && clear(ecs.getComponent(trainer, 'position'));
+        // A saved position in solid furniture can be clear of every rug.
+        const blocked = Game.Places.live().layout.furniture.find(([kind]) => kind === 'bed');
+        Object.assign(firstPos, {x:Math.floor(blocked[1]), y:Math.round(blocked[2])});
+        Game.Cottage.placeTrainer();
         Game.Cottage.leave();
         enter();
         const unique = trainers().length === 1;
         const pos = ecs.getComponent(trainers()[0], 'position');
         const player = ecs.getComponent(Game.world.playerEid, 'position');
-        const adj = [[1,0],[-1,0],[0,-1],[0,1]].map(([dx,dy]) => ({x:pos.x+dx,y:pos.y+dy}))
-            .find(p => Game.world.grid[p.y]?.[p.x]?.walkable);
-        Object.assign(player, adj);
-        Game.Turn.move(Game.world.playerEid, pos.x, pos.y);
+        // Walk from the actual landing to Mara through the furnished room.
+        const queue = [{x:player.x,y:player.y}], visited = new Set([player.x+','+player.y]);
+        for (const p of queue) {
+            if (p.x === pos.x && p.y === pos.y) {
+                const path = [];
+                for (let step = p; step.from; step = step.from) path.push(step);
+                for (const {x,y} of path.reverse()) Game.Turn.move(Game.world.playerEid,x,y);
+                break;
+            }
+            for (const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1]]) {
+                const x = p.x+dx, y = p.y+dy, tile = Game.world.grid[y]?.[x];
+                if (!Game.Tile.canWalk(tile) || tile.kind === 'cottageExit' || visited.has(x+','+y)) continue;
+                visited.add(x+','+y);
+                queue.push({x,y,from:p});
+            }
+        }
         const greeted = s.is('trainer') && s.top().say.includes("I'm Mara");
         key('Enter');
         const survival = ['Wet', 'fire', 'hungry', 'cold', 'bed'].every(word => s.top().say.includes(word));

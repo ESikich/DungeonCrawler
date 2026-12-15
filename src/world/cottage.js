@@ -279,16 +279,19 @@ Game.Cottage = (() => {
             p.x + 1 > x && p.x < x + (name === 'rug' ? 3 : 1) &&
             p.y + 1 > y && p.y < y + (name === 'rug' ? 2 : 3));
         const existing = trainerId();
-        if (existing !== undefined && !onCloth(Game.ECS.getComponent(existing, 'position'))) return;
         const entry = {x: home.entryX, y: grid.length - 2};
         const {cells} = siteRoutes(grid, entry);
+        const keepsPassagesOpen = p => siteRoutes(grid, entry, p).cells.length === cells.length - 1;
+        if (existing !== undefined) {
+            const p = Game.ECS.getComponent(existing, 'position');
+            if (cells.slice(1).some(c => c.x === p.x && c.y === p.y) &&
+                grid[p.y][p.x].kind !== 'cottageExit' && !onCloth(p) && keepsPassagesOpen(p)) return;
+        }
         const candidates = cells.slice(1).filter(p => !onCloth(p) && grid[p.y][p.x].kind !== 'cottageExit' &&
             !Game.ECS.getEntitiesAt(p.x, p.y).length);
-        // Prefer open floor away from the entrance and keep passages clear.
-        candidates.sort((a,b) => Math.abs(a.y - 3) - Math.abs(b.y - 3));
-        const openFloor = candidates.filter(p => directions.every(([dx,dy]) => grid[p.y+dy]?.[p.x+dx]?.walkable));
-        const keepsPassagesOpen = p => siteRoutes(grid, entry, p).cells.length === cells.length - 1;
-        const spot = openFloor.find(keepsPassagesOpen) || candidates.find(keepsPassagesOpen);
+        // The flood fill visits the shortest walks first. Greet the player near
+        // the landing, leaving the way through each furnished room clear.
+        const spot = candidates.find(keepsPassagesOpen);
         if (!spot) return;
         if (existing !== undefined) {
             Object.assign(Game.ECS.getComponent(existing, 'position'), spot);

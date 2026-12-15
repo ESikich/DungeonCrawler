@@ -930,7 +930,18 @@ function testFireflies() {
             pond[8][2] = Game.Tile.water();
             for (const d of [1, 2, 3, 4, 5]) pond[8][2 + d] = Game.Tile.tree();
             F.reset();
-            const pondTrees = F.treesIn(pond);
+            const pondHosts = F.treesIn(pond);
+            const pondTrees = pondHosts.filter(p => pond[p.y][p.x].kind === 'tree');
+            const plants = new Set();
+            for (let y = 0; y < forest.length; y++) for (let x = 0; x < forest[y].length; x++) {
+                if (!Game.Tile.isGrass(forest[y][x])) continue;
+                const clump = Game.Foliage.meadowClump(forest,x,y);
+                const actual = F.treesIn(forest).some(p => p.x === x && p.y === y);
+                const visible = !!clump && (!clump.needsTree || Game.Foliage.besideTree(forest,x,y));
+                if (actual !== (visible && F.waterCount(forest,x,y) > 0)) throw Error('Wrong firefly habitat at ' + x + ',' + y);
+                if (actual) plants.add(clump.needsTree && clump.scatter < 0.7 ? 'fern' : 'grass');
+            }
+            if (plants.size !== 2) throw Error('Expected grass and fern firefly habitat');
             const pondWeights = pondTrees.map(t => t.weight);
             // A lake down the left edge, trees in every column right of it:
             // trees nearer the shore see more water and are picked more often.

@@ -1159,6 +1159,8 @@ function testLakeIce() {
             const p = Game.ECS.getComponent(eid, 'position');
             const T = Game.Tile;
             const out = {};
+            // Keep the test lake on this screen, including all three swim steps.
+            Object.assign(p, {x: Math.floor(grid[0].length / 2), y: Math.floor(grid.length / 2)});
             for (let y = p.y - 4; y <= p.y + 4; y++) {
                 for (let x = p.x - 4; x <= p.x + 4; x++) if (Game.Util.inBounds(x, y)) grid[y][x] = T.grass();
             }

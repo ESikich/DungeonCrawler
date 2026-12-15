@@ -8,9 +8,8 @@
 // visible difference on this art), and every browser the game runs in
 // plays it in a <video>, which the start screen draws each frame.
 //
-// The still (frame STILL_FRAME, the angler's line out) is shown wherever the
-// video can't play: until it's loaded, where autoplay is refused, or in a
-// browser without VP9 (VS Code's Simple Browser, with its cut-down codecs).
+// Use the opening frame for the fallback still. The player can briefly need
+// it while seeking back to the start of the loop, with the pole at rest.
 //
 // Needs ffmpeg: on the PATH, or named by the FFMPEG environment variable.
 //
@@ -23,7 +22,6 @@ const rootDir = path.resolve(__dirname, '..');
 const SOURCE = path.join(rootDir, 'assets', 'source', 'splash', 'hadleyFinnNight.gif');
 const OUT = path.join(rootDir, 'assets', 'splash', 'hadleyFinnNight.webm');
 const STILL = path.join(rootDir, 'assets', 'splash', 'hadleyFinnNight.png');
-const STILL_FRAME = 130;
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const FPS = 20;   // twice the GIF's usual rate, so its 0.05 s frames keep their time
 const CRF = 20;   // VP9 quality (lower is better): 20 keeps the pixel edges clean
@@ -36,7 +34,7 @@ execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', SOURCE,
     '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-crf', String(CRF), '-b:v', '0', '-row-mt', '1', '-an', OUT],
     {stdio: 'inherit'});
 execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', SOURCE,
-    '-vf', `select=eq(n\\,${STILL_FRAME})`, '-frames:v', '1', '-compression_level', '9', STILL],
+    '-frames:v', '1', '-compression_level', '9', STILL],
     {stdio: 'inherit'});
 for (const out of [OUT, STILL]) {
     console.log(path.relative(rootDir, SOURCE) + ' -> ' + path.relative(rootDir, out)
