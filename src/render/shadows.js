@@ -43,8 +43,50 @@ Game.Shadows = (function() {
         return Game.Clock.shadowLight(minutes);
     }
 
+    // A turn moves the simulation clock immediately. Keep a separate visual
+    // pose so another turn can start from the shadow currently on screen.
+    let motion = null;
+    function poseAt(track, at) {
+        const t = Math.min(1, (at - track.start) / track.duration);
+        if (t >= 1) return track.to;
+        const mix = t * t * (3 - 2 * t);
+        return {
+            angle: track.from.angle + track.arc * mix,
+            reach: track.from.reach + (track.to.reach - track.from.reach) * mix,
+            strength: track.from.strength + (track.to.strength - track.from.strength) * mix
+        };
+    }
+
+    function visualLight() {
+        const minute = Game.Clock.totalMinutes(), at = performance.now();
+        const sleeping = Game.Clock.isSleeping();
+        if (!motion || motion.minute !== minute || motion.world !== Game.world || motion.sleeping !== sleeping) {
+            let light = directLight(Game.Clock.minutes());
+            const delta = motion ? minute - motion.minute : Infinity;
+            const glide = motion && motion.world === Game.world && !motion.sleeping && !sleeping &&
+                delta > 0 && delta <= 30 && at - motion.lastDraw < 1000;
+            const previous = glide && poseAt(motion, at);
+            const strength = light.strength;
+            // Let the last visible silhouette fade at the horizon. A change
+            // from moon to sun must never rotate a shadow across the sky.
+            if (glide && strength <= 0.01 && previous.strength > 0.01) light = motion.light;
+            const to = {angle: Math.atan2(light.dirY, light.dirX),
+                reach: Math.min(SHADOW_MAX_TILES, light.length), strength};
+            let from = to;
+            if (glide) from = motion.light.source === light.source && previous.strength > 0.01
+                ? previous : {...to, strength: 0};
+            const difference = to.angle - from.angle;
+            motion = {world: Game.world, minute, sleeping, light, from, to,
+                arc: Math.atan2(Math.sin(difference), Math.cos(difference)),
+                start: from === to ? -Infinity : at,
+                duration: delta === 1 ? 900 : Game.Walk.stepMs(Game.world.playerEid)};
+        }
+        motion.lastDraw = at;
+        return poseAt(motion, at);
+    }
+
     function shadowsActive() {
-        return Game.Areas.outdoors() && directLight(Game.Clock.minutes()).strength > 0.01;
+        return Game.Areas.outdoors() && visualLight().strength > 0.01;
     }
 
     // Fraction of a light disc of angular radius `sigma` hidden by a disc of
@@ -454,17 +496,37 @@ Game.Shadows = (function() {
         return toGpu({canvas, left, top, width: canvas.width / q, height: canvas.height / q});
     }
 
-    /** {lower, upper} shadow sprites (trunk, swaying crown) of tree shape `name` under `light`, in px from the trunk base. */
-    function treeShadow(name, light) {
+    const anchorCache = new Map();
+    const TREE_ELEVATIONS = [2, 5, 10, 20, 35, 50, 70, 85];
+
+    function cacheTree(cache, key, sprite) {
+        cache.set(key, sprite);
+        if (cache.size > TREE_SHADOW_CACHE_MAX) {
+            const oldest = cache.keys().next().value;
+            const dropped = cache.get(oldest);
+            cache.delete(oldest);
+            if (dropped.lower) giveBack(dropped.lower.canvas);
+            if (dropped.upper) giveBack(dropped.upper.canvas);
+        }
+        return sprite;
+    }
+
+    // Reference silhouettes point down the canvas. The expensive canopy raster
+    // is shared across every bearing and nearby elevations.
+    function referenceTree(name, elevation) {
         const shape = Game.TreeArt.shape(name);
         if (!shape) return null;
         const T = Game.config.TILE_SIZE;
-        const altitude = Math.max(light.altitude, 0.5) * Math.PI / 180;
-        const dirLength = Math.hypot(light.dirX, light.dirY) || 1;
-        const dx = light.dirX / dirLength, dy = light.dirY / dirLength;
-        const key = name + '|' + (Math.round(altitude * 180 / Math.PI * 4) / 4) + '|' + Math.round(Math.atan2(dy, dx) * 180 / Math.PI * 2) / 2 + '|' + T;
-        let cached = treeShadows.get(key);
-        if (cached) return cached;
+        const altitude = elevation * Math.PI / 180;
+        const dx = 0, dy = 1;
+        const key = [name, elevation, T].join('|');
+        let cached = anchorCache.get(key);
+        if (cached) {
+            // The first anchor must stay live while we fetch its neighbour.
+            anchorCache.delete(key);
+            anchorCache.set(key, cached);
+            return cached;
+        }
 
         const scale = T / 32;
         const cot = Math.min(Math.cos(altitude) / Math.sin(altitude), SHADOW_MAX_TILES);
@@ -516,15 +578,66 @@ Game.Shadows = (function() {
             lower: rasterBlurBands(lower, dir, streak, blurAt, scale),
             upper: rasterBlurBands(upper, dir, streak, blurAt, scale)
         };
-        treeShadows.set(key, cached);
-        if (treeShadows.size > TREE_SHADOW_CACHE_MAX) {
-            const oldest = treeShadows.keys().next().value;
-            const dropped = treeShadows.get(oldest);
-            treeShadows.delete(oldest);
-            if (dropped.lower) giveBack(dropped.lower.canvas);
-            if (dropped.upper) giveBack(dropped.upper.canvas);
+        return cacheTree(anchorCache, key, cached);
+    }
+
+    function treeShadow(name, light) {
+        const shape = Game.TreeArt.shape(name);
+        if (!shape) return null;
+        const T = Game.config.TILE_SIZE;
+        const degrees = Math.PI / 180;
+        const alt = Math.max(0.5, light.altitude);
+        const angle = Math.atan2(light.dirY, light.dirX);
+        // A prefetched time and the visible time can fall in the same bucket.
+        // Always render the bucket's own angle, independent of request order.
+        const elevation = Math.round(alt * 32) / 32;
+        const bearing = Math.round(angle / degrees * 32) / 32;
+        const key = [name, elevation, bearing, T].join('|');
+        let cached = treeShadows.get(key);
+        if (cached) return cached;
+
+        const anchors = TREE_ELEVATIONS;
+        const upper = anchors.find(a => a >= elevation) ?? anchors[anchors.length - 1];
+        const lower = elevation >= upper ? upper : anchors[Math.max(0, anchors.indexOf(upper) - 1)];
+        const fraction = lower === upper ? 0 : (elevation - lower) / (upper - lower);
+        const dx = Math.cos(bearing * degrees), dy = Math.sin(bearing * degrees);
+        const reach = a => Math.min(SHADOW_MAX_TILES, 1 / Math.tan(a * degrees));
+        const samples = (lower === upper ? [lower] : [lower, upper]).map(a => ({
+            sprite: referenceTree(name, a),
+            stretch: reach(elevation) / reach(a),
+            weight: a === lower ? 1 - fraction : fraction
+        }));
+        function project(part) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const {sprite, stretch} of samples) {
+                const p = sprite[part];
+                if (!p) continue;
+                for (const x of [p.left, p.left + p.width]) {
+                    for (const y of [p.top, p.top + p.height]) {
+                        const px = dy * x + dx * stretch * y;
+                        const py = -dx * x + dy * stretch * y;
+                        minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+                        minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+                    }
+                }
+            }
+            if (!Number.isFinite(minX)) return null;
+            const left = Math.floor(minX), top = Math.floor(minY);
+            const width = Math.max(1, Math.ceil(maxX) - left);
+            const height = Math.max(1, Math.ceil(maxY) - top);
+            const canvas = takeCanvas(width, height), g = canvas.getContext('2d');
+            g.globalCompositeOperation = 'lighter';
+            for (const {sprite, stretch, weight} of samples) {
+                const p = sprite[part];
+                if (!p) continue;
+                g.globalAlpha = weight;
+                g.setTransform(dy, -dx, dx * stretch, dy * stretch, -left, -top);
+                g.drawImage(p.canvas, p.left, p.top, p.width, p.height);
+            }
+            return {canvas, left, top, width, height};
         }
-        return cached;
+        cached = {lower: project('lower'), upper: project('upper')};
+        return cacheTree(treeShadows, key, cached);
     }
 
     // Casters start at rest on an alpha layer per grid, in the grid's own
@@ -670,13 +783,13 @@ Game.Shadows = (function() {
         const day = Game.TreeArt.today();
         const kinds = yard ? [] : new Array(rows * cols);
         const casters = [];
-        const add = (canvas, x, y, w, h, sways, tx, ty) =>
-            casters.push({canvas, x, y, w, h, tx: sways ? tx : null, ty, sway: 0});
+        const add = (canvas, x, y, w, h, baseX, baseY, sways, tx, ty) =>
+            casters.push({canvas, x, y, w, h, baseX, baseY, tx: sways ? tx : null, ty, sway: 0});
         function addTree(name,baseX,baseY,scale,windX,windY) {
             const shadow = Game.TreeArt.shape(name) ? treeShadow(name,light) : null;
             function part(sprite,sways) {
                 if (sprite) add(sprite.canvas,baseX+sprite.left*scale,baseY+sprite.top*scale,
-                    sprite.width*scale,sprite.height*scale,sways,windX,windY);
+                    sprite.width*scale,sprite.height*scale,baseX,baseY,sways,windX,windY);
             }
             if (shadow) {
                 used.add('tree:'+name);
@@ -689,7 +802,8 @@ Game.Shadows = (function() {
         }
         if (yard) {
             const house = cottageShadow(light,T,{rows,cols});
-            add(house.canvas,originX+house.left,originY+house.top,house.canvas.width,house.canvas.height,false);
+            add(house.canvas,originX+house.left,originY+house.top,house.canvas.width,house.canvas.height,
+                originX+cols*T/2,originY+rows*T/2,false);
             for (const tree of yard.yardTrees) {
                 const {px,py,span,windX,windY} = tree;
                 addTree(tree.shadowShape || 'summer',px+span/2,py+SHADOW_CASTERS.tree.groundY*span,span/T,windX,windY);
@@ -703,13 +817,15 @@ Game.Shadows = (function() {
                     if (tile.caveCell !== undefined) {
                         if (tile.caveCell === 4) {
                             const s = caveShadow(light,T);
-                            add(s.canvas,originX+(x-1)*T+s.left,originY+(y-1)*T+s.top,s.canvas.width,s.canvas.height,false);
+                            add(s.canvas,originX+(x-1)*T+s.left,originY+(y-1)*T+s.top,s.canvas.width,s.canvas.height,
+                                originX+(x+0.5)*T,originY+(y+0.5)*T,false);
                         }
                         continue;
                     }
                     if (kind === 'cottageWall' && grid[y][x].cell === 0) {
                         const s = cottageShadow(light,T);
-                        add(s.canvas,originX+x*T+s.left,originY+y*T+s.top,s.canvas.width,s.canvas.height,false);
+                        add(s.canvas,originX+x*T+s.left,originY+y*T+s.top,s.canvas.width,s.canvas.height,
+                            originX+(x+1.5)*T,originY+(y+2)*T,false);
                         continue;
                     }
                     const caster = SHADOW_CASTERS[kind];
@@ -727,7 +843,7 @@ Game.Shadows = (function() {
                     }
                     const sprite = sprites[kind] || (sprites[kind] = shadowSprite(kind, light));
                     used.add(kind);
-                    add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, tree, x, y);
+                    add(sprite.canvas, baseX + sprite.left, baseY + sprite.top, sprite.width, sprite.height, baseX, baseY, tree, x, y);
                 }
             }
         }
@@ -761,6 +877,90 @@ Game.Shadows = (function() {
         return rest;
     }
 
+    function drawRest(g, rest, dx, dy, seconds, shift) {
+        // Keep the raw shadow layer between frames. Only casters whose
+        // rounded displacement changed expose pixels that need repainting.
+        // At a fractional origin (a yard's), the grid clip has partially
+        // covered edge pixels. Start those frames from rest to avoid blending
+        // into the same edge repeatedly.
+        const retainSway = Number.isInteger(rest.originX) && Number.isInteger(rest.originY);
+        if (!retainSway) {
+            g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+            g.drawImage(rest.casterCanvas, dx, dy);
+        }
+        const casters = rest.casters;
+        const dirty = [];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const c of casters) {
+            const previous = retainSway ? c.sway : 0;
+            c.sway = c.tx !== null && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
+            if (c.sway === previous) continue;
+            const x0 = Math.floor(c.x + Math.min(previous, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
+            const x1 = Math.ceil(c.x + c.w + Math.max(previous, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
+            dirty.push(x0, y0, x1, y1);
+            minX = Math.min(minX, x0); minY = Math.min(minY, y0);
+            maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
+        }
+        if (dirty.length) {
+            const layer = retainSway ? rest.casterCtx : g;
+            layer.save();
+            if (!retainSway) layer.translate(dx, dy);
+            const redraw = [];
+            for (const c of casters) {
+                const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
+                const x1 = c.x + c.w + Math.max(0, c.sway) + 1, y1 = c.y + c.h + 1;
+                if (x1 <= minX || x0 >= maxX || y1 <= minY || y0 >= maxY) continue;
+                for (let i = 0; i < dirty.length; i += 4) {
+                    if (x1 > dirty[i] && x0 < dirty[i + 2] && y1 > dirty[i + 1] && y0 < dirty[i + 3]) {
+                        redraw.push(c);
+                        break;
+                    }
+                }
+            }
+            const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
+            layer.globalCompositeOperation = 'source-over';
+            layer.beginPath();
+            layer.rect(0, 0, rest.W, rest.H);
+            layer.clip();
+            if (!all) {
+                layer.beginPath();
+                for (let i = 0; i < dirty.length; i += 4) layer.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
+                layer.clip();
+            }
+            layer.clearRect(0, 0, rest.W, rest.H);   // inside the clip: just the patches
+            layer.imageSmoothingEnabled = true;
+            for (const c of all ? casters : redraw) layer.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
+            layer.restore();
+        }
+
+        if (retainSway) {
+            g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+            g.drawImage(rest.casterCanvas, dx, dy);
+        }
+    }
+
+    function drawGliding(g, rest, light, pose, dx, dy, seconds, shift) {
+        // Rotate and stretch the cached endpoint sprites around their
+        // ground contacts. No silhouette is rasterized for an in-between pose.
+        const x = light.dirX, y = light.dirY;
+        const u = Math.cos(pose.angle), v = Math.sin(pose.angle);
+        const scale = pose.reach / Math.max(0.001, Math.min(light.length, SHADOW_MAX_TILES));
+        const a = u*scale*x + v*y, b = v*scale*x - u*y;
+        const c = u*scale*y - v*x, d = v*scale*y + u*x;
+        g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+        g.save();
+        g.beginPath();
+        g.rect(dx, dy, rest.W, rest.H);
+        g.clip();
+        g.globalCompositeOperation = 'source-over';
+        for (const caster of rest.casters) {
+            const sway = caster.tx === null ? 0 : Math.round(Game.Wind.lean(caster.tx, caster.ty, seconds) * shift);
+            g.setTransform(a, b, c, d, dx + caster.baseX + sway, dy + caster.baseY);
+            g.drawImage(caster.canvas, caster.x-caster.baseX, caster.y-caster.baseY, caster.w, caster.h);
+        }
+        g.restore();
+    }
+
     // Shadows go on one layer as the light blocked (alpha), piled up with
     // source-over: where leafy shadows overlap the light passes both (darker,
     // but never past full shade). The layer is then turned into a light
@@ -768,8 +968,9 @@ Game.Shadows = (function() {
     // multiply blend of the frame.
     function renderShadows(ctx, grid, originX, originY, yard) {
         const now = Game.Clock.minutes();
-        const light = directLight(now); // the sun, or the moon at night
-        if (!light.up || light.strength <= 0.01) return;
+        const pose = visualLight();
+        if (pose.strength <= 0.01) return;
+        const light = motion.light;
 
         // A night passes in five seconds. Aim for at least 60 geometry updates
         // over the night; strength, cloud cover and wind still follow each frame.
@@ -805,7 +1006,6 @@ Game.Shadows = (function() {
             rests.splice(rests.indexOf(rest), 1);
             rests.push(rest);
         }
-        const {casterCanvas, casterCtx} = rest;
         if (!shadowCanvas) {
             shadowCanvas = document.createElement('canvas');
             shadowCtx = shadowCanvas.getContext('2d');
@@ -814,76 +1014,20 @@ Game.Shadows = (function() {
             shadowCanvas.width = W;
             shadowCanvas.height = H;
         }
-        // Keep the raw shadow layer between frames. Only casters whose
-        // rounded displacement changed expose pixels that need repainting.
-        // At a fractional origin (a yard's), the grid clip has partially
-        // covered edge pixels. Start those frames from rest to avoid blending
-        // into the same edge repeatedly.
-        const retainSway = Number.isInteger(localX) && Number.isInteger(localY);
+        const gliding = pose !== motion.to &&
+            (pose.reach !== motion.to.reach || pose.angle !== motion.to.angle);
+        const seconds = animationSeconds(), shift = Game.Wind.MAX_SHIFT * 0.8;
         const g = shadowCtx;
         g.save();
         g.globalCompositeOperation = 'copy';
-        if (!retainSway) {
-            g.clearRect(0, 0, W, H);
-            g.drawImage(casterCanvas, dx, dy);
-        }
-        const casters = rest.casters;
-        const seconds = animationSeconds();
-        const shift = Game.Wind.MAX_SHIFT * 0.8;
-        const dirty = [];
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const c of casters) {
-            const previous = retainSway ? c.sway : 0;
-            c.sway = c.tx !== null && shift ? Math.round(Game.Wind.lean(c.tx, c.ty, seconds) * shift) : 0;
-            if (c.sway === previous) continue;
-            const x0 = Math.floor(c.x + Math.min(previous, c.sway)) - 1, y0 = Math.floor(c.y) - 1;
-            const x1 = Math.ceil(c.x + c.w + Math.max(previous, c.sway)) + 1, y1 = Math.ceil(c.y + c.h) + 1;
-            dirty.push(x0, y0, x1, y1);
-            minX = Math.min(minX, x0); minY = Math.min(minY, y0);
-            maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
-        }
-        if (dirty.length) {
-            const layer = retainSway ? casterCtx : shadowCtx;
-            layer.save();
-            if (!retainSway) layer.translate(dx, dy);
-            const redraw = [];
-            for (const c of casters) {
-                const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
-                const x1 = c.x + c.w + Math.max(0, c.sway) + 1, y1 = c.y + c.h + 1;
-                if (x1 <= minX || x0 >= maxX || y1 <= minY || y0 >= maxY) continue;
-                for (let i = 0; i < dirty.length; i += 4) {
-                    if (x1 > dirty[i] && x0 < dirty[i + 2] && y1 > dirty[i + 1] && y0 < dirty[i + 3]) {
-                        redraw.push(c);
-                        break;
-                    }
-                }
-            }
-            const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
-            layer.globalCompositeOperation = 'source-over';
-            layer.beginPath();
-            if (yard) layer.rect(0,0,LW,LH);
-            else layer.rect(localX, localY, cols * T, rows * T);
-            layer.clip();
-            if (!all) {
-                layer.beginPath();
-                for (let i = 0; i < dirty.length; i += 4) layer.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
-                layer.clip();
-            }
-            layer.clearRect(0, 0, LW, LH);   // inside the clip: just the patches
-            layer.imageSmoothingEnabled = true;
-            for (const c of all ? casters : redraw) layer.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
-            layer.restore();
-        }
+        if (gliding) drawGliding(g, rest, geometry, pose, dx, dy, seconds, shift);
+        else drawRest(g, rest, dx, dy, seconds, shift);
 
         // Light blocked (alpha a) -> light multiplier 1 - k·a per channel,
         // blue-leaning as skylight fills shadows: colour the shadow
         // 1 - k·(1 - tint) where it is, then put white behind it, which
         // gives colour·a + white·(1 - a). Both are plain alpha blends.
-        const k = SHADOW_OPACITY * light.strength;
-        if (retainSway) {
-            g.clearRect(0, 0, W, H);
-            g.drawImage(casterCanvas, dx, dy);
-        }
+        const k = SHADOW_OPACITY * pose.strength;
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = `rgb(${SHADOW_TINT.map(t => 255 - Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);
