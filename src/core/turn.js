@@ -205,6 +205,9 @@ Game.Turn = (function() {
             if (Game.Battle.current()) {
                 speedActions = 0;
                 moves = [];
+                // What the player sees from where they stepped (the world
+                // shows again when the battle ends, lit from here).
+                Game.Vision.updateAll();
                 return false;
             }
             const activity = playerAttacked ? 'fight' : (moved ? 'walk' : 'rest');
