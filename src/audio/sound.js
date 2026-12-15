@@ -3,7 +3,9 @@
  *  kept between visits (in localStorage) and set from the settings screen.
  *  =========================
  *
- *  Everything plays through the Web Audio API: a looping AudioBuffer runs
+ *  Everything plays through the Web Audio API. Music comes in parts (see
+ *  Music, below), so a song is never decoded whole. The rest is decoded
+ *  whole: a looping AudioBuffer runs
  *  round without the gap an <audio loop> leaves, which matters for the
  *  ambient loops (rain), whose seams are crossfaded by
  *  scripts/build-sound-loops.js. That script also notes each loop's true
@@ -165,13 +167,15 @@ Game.Sound = (function() {
     }
 
     // The first key or click lets the page make sound; keys and clicks after
-    // that wake it if the browser put it to sleep.
+    // that wake it if the browser put it to sleep. A touch only allows sound
+    // once it ends (touchend, pointerup, click): a context made on touchstart
+    // stays suspended until the next try, so try at both ends of a touch.
     function unlock() {
         start();
         if (audio && audio.state === 'suspended' && !document.hidden) audio.resume().catch(() => {});
     }
     if (typeof document !== 'undefined' && document.addEventListener) {
-        for (const type of ['keydown', 'mousedown', 'touchstart']) document.addEventListener(type, unlock, true);
+        for (const type of ['keydown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'click']) document.addEventListener(type, unlock, true);
         // Quiet while the tab is hidden (the game stops there too).
         document.addEventListener('visibilitychange', () => {
             if (!audio) return;
@@ -234,9 +238,36 @@ Game.Sound = (function() {
     // --- Music ---
     //
     // musicWanted: {key, urls, delay, gap, fadeIn}, what should be playing.
-    // track: what is playing, {key, urls, gap, gain: GainNode, source, start,
-    // end (audio-clock seconds the play-through runs), last and upcoming
-    // (urls), bag (the shuffle's urls still to come), finishing}.
+    // track: what is playing, {key, urls, gap, gain: GainNode, song (the
+    // play-through now: see playNext), last and upcoming (urls), bag (the
+    // shuffle's urls still to come), finishing}.
+    //
+    // A song built by scripts/build-sound-loops.js comes in parts of 12 s
+    // (Game.SoundMusic). Decoded whole, a song is tens of MB of samples, and
+    // handing that over stalls a phone for 40-80 ms; so one part is decoded
+    // ahead of the one playing, and each starts on the audio clock exactly as
+    // the one before ends. A part goes once it has played. Music from
+    // elsewhere (an MP3) plays whole.
+
+    function songPlan(url) {
+        const m = Game.SoundMusic && Game.SoundMusic[url];
+        if (!m) return null;
+        return {
+            count: m.count,
+            duration: m.frames / m.rate,
+            url: k => m.dir + '/' + String(k).padStart(2, '0') + '.ogg',
+            at: k => k * m.part / m.rate,                 // where part k starts in the song
+            length: k => Math.min(m.part, m.frames - k * m.part) / m.rate
+        };
+    }
+
+    // Fetch and decode, not kept (unlike load).
+    function decodeOnce(url) {
+        return fetch(url)
+            .then(r => { if (!r.ok) throw new Error(r.status + ' ' + url); return r.arrayBuffer(); })
+            .then(data => audio.decodeAudioData(data))
+            .catch(err => { console.warn('Sound not loaded:', url, err.message || err); return null; });
+    }
 
     const shuffled = list => {
         const a = list.slice();
@@ -258,7 +289,7 @@ Game.Sound = (function() {
     // The delay counts from when the music was asked for, not from when it
     // finished loading, and on the audio clock (so it waits while the tab is hidden).
     function startTrack({key, urls, delay, gap, fadeIn}) {
-        const t = {key, urls, gap, fadeIn, gain: audio.createGain(), source: null, start: 0, end: 0,
+        const t = {key, urls, gap, fadeIn, gain: audio.createGain(), song: null,
             last: null, upcoming: null, bag: [], finishing: false};
         t.gain.gain.value = 0;
         t.gain.connect(muffle.nodes.filter);
@@ -266,35 +297,94 @@ Game.Sound = (function() {
         playNext(t, audio.currentTime + delay, true);
     }
 
-    // Play the next url through from `startAt` (or as soon as it's loaded);
-    // as it ends, the next after the gap, or, if it's finishing, whatever's
-    // wanted now. While one plays, the next is fetched, ready.
+    // Play the next url through from `startAt` (or as soon as its start is
+    // loaded); as it ends, the next after the gap, or, if it's finishing,
+    // whatever's wanted now. A song: {url, plan, trim (its recording level),
+    // start and end (audio-clock seconds), sources (parts started or waiting
+    // to), lastEnd (where the parts scheduled so far run to), dropped}.
     function playNext(t, startAt, first) {
         const url = t.upcoming || nextUrl(t);
         t.upcoming = null;
         t.last = url;
-        load(url).then(buffer => {
-            if (!buffer || track !== t) return;
+        const plan = songPlan(url);
+        const song = {url, plan, trim: null, start: 0, end: 0, sources: new Set(), lastEnd: 0, dropped: false};
+        t.song = song;
+        (plan ? decodeOnce(plan.url(0)) : load(url)).then(buffer => {
+            if (!buffer || song.dropped || track !== t || t.song !== song) return;
             const when = Math.max(audio.currentTime, startAt);
             if (first) t.gain.gain.setTargetAtTime(1, when, Math.max(0.01, t.fadeIn / 3));
-            const source = audio.createBufferSource();
-            source.buffer = buffer;
-            recordingTrim(url, source).connect(t.gain);
-            source.onended = () => {
-                if (track !== t || t.source !== source) return;
-                if (!t.finishing) { playNext(t, audio.currentTime + t.gap, false); return; }
-                t.gain.disconnect();
-                track = null;
-                if (musicWanted) startTrack(musicWanted);
-            };
-            source.start(when);
-            Object.assign(t, {source, start: when, end: when + buffer.duration});
-            if (t.urls.length > 1) load(t.upcoming = nextUrl(t));
+            song.trim = audio.createGain();
+            song.trim.gain.value = soundGain(url);
+            activeTrims.set(song.trim, url);
+            song.trim.connect(t.gain);
+            Object.assign(song, {start: when, end: when + (plan ? plan.duration : buffer.duration)});
+            playPart(t, song, 0, buffer);
+            if (t.urls.length > 1) {
+                t.upcoming = nextUrl(t);
+                if (!songPlan(t.upcoming)) load(t.upcoming);
+            }
         });
     }
 
+    // Start part k of the song at its time (a part that comes late skips
+    // what it missed), then fetch the next.
+    function playPart(t, song, k, buffer) {
+        const plan = song.plan;
+        const last = !plan || k === plan.count - 1;
+        const at = song.start + (plan ? plan.at(k) : 0);
+        const end = at + (plan ? plan.length(k) : buffer.duration);
+        const late = Math.max(0, audio.currentTime - at);
+        if (at + late >= end) { partsRanOut(t, song); return; }
+        const source = audio.createBufferSource();
+        source.buffer = buffer;
+        source.connect(song.trim);
+        source.onended = () => {
+            song.sources.delete(source);
+            if (last) songEnded(t, song);
+        };
+        // A decoder can pad a part's end: play exactly its length.
+        source.start(at + late, late, end - at - late);
+        song.sources.add(source);
+        song.lastEnd = end;
+        // The next part once this one is playing: a part's length ahead,
+        // and no more than two decoded at a time.
+        if (!last) afterAudioTime(at + late, () => {
+            if (song.dropped) return;
+            decodeOnce(plan.url(k + 1)).then(next => {
+                if (song.dropped) return;
+                if (next) playPart(t, song, k + 1, next);
+                else partsRanOut(t, song);
+            });
+        });
+    }
+
+    // Call fn once the audio clock reaches `time` (it stands still while the
+    // context is suspended, so check again rather than trust one timeout).
+    function afterAudioTime(time, fn) {
+        const wait = time - audio.currentTime;
+        if (wait <= 0) fn();
+        else setTimeout(() => afterAudioTime(time, fn), Math.max(50, wait * 1000));
+    }
+
+    // A part that didn't load: the song ends where the parts before it do.
+    function partsRanOut(t, song) {
+        setTimeout(() => songEnded(t, song), Math.max(0, song.lastEnd - audio.currentTime) * 1000);
+    }
+
+    function songEnded(t, song) {
+        if (song.dropped) return;
+        song.dropped = true;
+        song.trim.disconnect();
+        activeTrims.delete(song.trim);
+        if (track !== t || t.song !== song) return;
+        if (!t.finishing) { playNext(t, audio.currentTime + t.gap, false); return; }
+        t.gain.disconnect();
+        track = null;
+        if (musicWanted) startTrack(musicWanted);
+    }
+
     // Whether `t` is playing a song now (not waiting out a gap, a delay, or a download).
-    const sounding = t => !!t.source && audio.currentTime >= t.start && audio.currentTime < t.end;
+    const sounding = t => !!t.song && t.song.end > 0 && audio.currentTime >= t.song.start && audio.currentTime < t.song.end;
 
     function fadeOutTrack(t, fade = MUSIC_FADE_OUT) {
         const gain = t.gain.gain, now = audio.currentTime;
@@ -302,8 +392,14 @@ Game.Sound = (function() {
         gain.cancelScheduledValues(now);
         gain.setValueAtTime(level, now);
         gain.linearRampToValueAtTime(0, now + fade);
+        const song = t.song;
+        if (song) song.dropped = true;   // no more parts
         setTimeout(() => {
-            if (t.source) { t.source.onended = null; try { t.source.stop(); } catch (e) { /* not started yet */ } }
+            if (song) {
+                for (const source of song.sources) { source.onended = null; try { source.stop(); } catch (e) { /* not started yet */ } }
+                song.sources.clear();
+                if (song.trim) { song.trim.disconnect(); activeTrims.delete(song.trim); }
+            }
             t.gain.disconnect();
         }, fade * 1000 + 300);
     }

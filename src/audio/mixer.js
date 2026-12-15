@@ -39,6 +39,13 @@ function slider(name, values, key) {
     return label;
 }
 
+// A piece of music's parts, in order.
+function musicParts(url) {
+    const m = Game.SoundMusic && Game.SoundMusic[url];
+    if (!m) return null;
+    return Array.from({length: m.count}, (_, k) => `${m.dir}/${String(k).padStart(2, '0')}.ogg`);
+}
+
 function stop(url) {
     const preview = playing.get(url);
     if (!preview) return;
@@ -54,7 +61,8 @@ async function toggle(url, button) {
     if (playing.has(url)) return stop(url);
     try {
         audio ??= new AudioContext();
-        const element = new Audio(url);
+        const parts = musicParts(url);
+        const element = new Audio(parts ? parts[0] : url);
         element.loop = Boolean(Game.SoundLoops[url]);
         const source = audio.createMediaElementSource(element);
         const gain = audio.createGain();
@@ -65,6 +73,16 @@ async function toggle(url, button) {
         button.textContent = 'Stop';
         button.setAttribute('aria-pressed', 'true');
         element.onended = () => stop(url);
+        // Music is built in parts (Game.SoundMusic), played one after
+        // another. Close enough to judge a level by; the game joins them exactly.
+        if (parts) {
+            let k = 0;
+            element.onended = () => {
+                if (playing.get(url) !== preview || ++k >= parts.length) return stop(url);
+                element.src = parts[k];
+                element.play().catch(() => stop(url));
+            };
+        }
         await audio.resume();
         if (playing.get(url) === preview) await element.play();
     } catch (error) {

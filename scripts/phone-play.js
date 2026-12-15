@@ -18,6 +18,7 @@
  *                    perf-results/ (open it at https://ui.perfetto.dev)
  *   --label NAME     name for the results file (default phone)
  *   --off a,b        turn Game.Perf features off for the run (Game.Perf.FEATURES)
+ *   --eval JS        run this in the page after the seeded game starts (an A/B switch)
  *   --cool C         before each run, wait until the phone's skin is at most C
  *                    degrees (default 38.5; its thermal status goes up at 39).
  *                    0: don't wait
@@ -30,9 +31,10 @@
  * Results: a table per run, and perf-results/<label>-<time>.json.
  *
  * Every playthrough is the same: a seeded new game (summer noon, clear, the
- * clock frozen; nothing is saved), a walk around the overworld across screen
+ * clock set back to noon before each leg; nothing is saved), a walk around the overworld across screen
  * edges, the stairs into the first dungeon, and a walk there (its monsters
- * cleared first, so no battle starts).
+ * cleared first). No fights anywhere: setupScene stops battles from starting,
+ * and monsters and animals are cleared before each leg.
  *
  * The overworld walk is in legs, each across a screen edge on open ground.
  * Before a leg, with the recorder paused, the player is put at the start of a
@@ -72,6 +74,7 @@ const serial = opt('serial', null);
 const reload = !opt('no-reload', false);
 const trace = !!opt('trace', false);
 const label = opt('label', 'phone');
+const setup = typeof opt('eval', '') === 'string' ? opt('eval', '') : '';
 const off = typeof opt('off', '') === 'string' ? opt('off', '').split(',').filter(Boolean) : [];
 const cool = Number(opt('cool', 38.5));
 const outDir = path.resolve(__dirname, '..', 'perf-results');
@@ -217,6 +220,13 @@ const RECORDER = `(() => {
 })()`;
 
 const planLeg = require('./overworld-leg');
+// Monsters and animals out of the way (setupScene already stops any fight).
+const CLEAR_FOES = `Game.ECS.getEntitiesWith(['ai']).forEach(e => Game.ECS.destroyEntity(e)), 0`;
+// Back to noon before each leg. Each step still moves the clock 5 minutes
+// (and the sun and its shadows with it, as in play), but a whole walk would
+// otherwise run from noon to past midnight: dusk light, night sounds loading,
+// night animals.
+const NOON = `Game.state.timeMinutes = 12 * 60, 0`;
 const PLAN_LEG = (dir, most) => `(${planLeg})(${JSON.stringify(dir)}, ${most})`;
 
 // Besides frame times, how smoothly the camera moved, per screen kind:
@@ -346,6 +356,13 @@ async function play(cdp, run, stamp) {
     const geo = await cdp.eval(GEOMETRY);
     await cdp.eval(RECORDER);
     await cdp.eval(`Game.Perf.setupScene('day'), 0`);
+    if (setup) console.log('  eval:', JSON.stringify(await cdp.eval(`(${setup})`)));
+    // A tap on the middle of the stick (no direction, so no step), as a
+    // player taps the title screen: the browser only lets a page start sound
+    // once a touch ends, and the walk's first touch is held for a whole leg.
+    await touch(cdp, 'touchStart', [{x: geo.cx, y: geo.cy, id: 1}]);
+    await sleep(80);
+    await touch(cdp, 'touchEnd', []);
     if (off.length) await cdp.eval(`Game.Perf.set(${JSON.stringify(Object.fromEntries(off.map(f => [f, true])))}), 0`);
     await sleep(1500);
     const stats = {notices: 0, legs: []};
@@ -354,6 +371,8 @@ async function play(cdp, run, stamp) {
     let turn = 0;
     for (let n = 0; n < OVERWORLD_LEGS; n++) {
         let dir = null, leg = null;
+        await cdp.eval(NOON);
+        await cdp.eval(CLEAR_FOES);
         for (let i = 0; i < OVERWORLD_DIRECTIONS.length && !leg; i++) {
             dir = OVERWORLD_DIRECTIONS[(turn + i) % OVERWORLD_DIRECTIONS.length];
             leg = await cdp.eval(PLAN_LEG(dir, LEG_STEPS));
@@ -375,7 +394,7 @@ async function play(cdp, run, stamp) {
     await cdp.eval('Game.Stairs.take(() => Game.Dungeons.enter()), 0');
     await sleep(2500);
     // No battles in the numbers: the floor's monsters go before the walk.
-    await cdp.eval(`Game.ECS.getEntitiesWith(['ai']).forEach(e => Game.ECS.destroyEntity(e)), 0`);
+    await cdp.eval(CLEAR_FOES);
     for (const [dir, ms] of DUNGEON_ROUTE) await hold(cdp, geo, dir, ms, stats);
     await cdp.eval('window.__phonePlay.on = false');
 
@@ -444,7 +463,7 @@ async function play(cdp, run, stamp) {
         console.table(r.byScreen);
     }
     const file = path.join(outDir, `${label}-${stamp}.json`);
-    fs.writeFileSync(file, JSON.stringify({env, url: tab.url, off, results}, null, 1));
+    fs.writeFileSync(file, JSON.stringify({env, url: tab.url, off, eval: setup, results}, null, 1));
     console.log('\nWritten:', file);
     cdp.close();
     // Back to the title screen, so the phone isn't left in the seeded test game.

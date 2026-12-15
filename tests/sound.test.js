@@ -4,6 +4,17 @@ const fs = require('fs');
 const path = require('path');
 const {run, assert, rootDir} = require('./harness');
 
+// Whether a sound the game plays is in the repo: its file, or for music
+// built in parts (Game.SoundMusic), every part.
+function built(url) {
+    const music = run('Game.SoundMusic[' + JSON.stringify(url) + '] || null');
+    if (!music) return fs.existsSync(path.join(rootDir, url));
+    for (let k = 0; k < music.count; k++) {
+        if (!fs.existsSync(path.join(rootDir, music.dir, String(k).padStart(2, '0') + '.ogg'))) return false;
+    }
+    return music.count > 0;
+}
+
 function testSoundSettings() {
     const result = run(`(function() {
         const S = Game.Sound, Screens = Game.Screens;
@@ -164,7 +175,7 @@ function testRainSoundscape() {
     assert(result.noGame === 0, 'rain is not heard on the start screen');
     // The loops the soundscape plays are in the repo.
     const urls = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url, Game.Soundscape.RAIN_MUSIC, Game.Soundscape.DUNGEON_MUSIC, Game.Soundscape.DAY_MUSIC)');
-    const missing = urls.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    const missing = urls.filter(url => !built(url));
     assert(missing.length === 0, 'missing sound loops (node scripts/build-sound-loops.js): ' + missing.join(', '));
     // Each loop's true length is noted, so it loops round without the decoder's padding.
     const unmeasured = run('Game.Soundscape.RAIN.map(l => l.url).concat(Game.Soundscape.STORM.url).filter(url => !(Game.SoundLoops[url] && Game.SoundLoops[url].frames > 0))');
@@ -413,7 +424,7 @@ function testNilsTheme() {
     assert(result.talking === result.nils, 'talking to Nils should bring his theme, over the rain music: ' + JSON.stringify(result));
     assert(result.walkedAway === result.rainMusic, 'walking away from him should bring back the rain music: ' + JSON.stringify(result));
     assert(result.cameBack === result.rainMusic, 'his theme comes from talking to him, not just from being near');
-    const missing = [result.nils].filter(url => !fs.existsSync(path.join(rootDir, url)));
+    const missing = [result.nils].filter(url => !built(url));
     assert(missing.length === 0, 'missing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 
@@ -442,7 +453,7 @@ function testBattleMusic() {
     const battle = run('Game.Soundscape.BATTLE_MUSIC');
     assert(result.fighting === battle, 'a battle should bring its music, even over fishing: ' + JSON.stringify(result));
     assert(result.before !== battle && result.after !== battle, 'no battle music out of a battle: ' + JSON.stringify(result));
-    assert(fs.existsSync(path.join(rootDir, battle)), 'the battle music should be built: ' + battle);
+    assert(built(battle), 'the battle music should be built: ' + battle);
 }
 
 function testFishingMusic() {
@@ -505,7 +516,7 @@ function testFishingMusic() {
     assert(result.talking === result.nils, 'talking to Nils brings his theme');
     assert(result.fishingByNils === result.fishing, 'fishing beside Nils should bring the fishing music, not his theme: ' + JSON.stringify(result));
     assert(result.doneByNils === result.rainMusic, 'done fishing beside him, his theme should not come back: ' + JSON.stringify(result));
-    const missing = result.tracks.filter(url => !fs.existsSync(path.join(rootDir, url)));
+    const missing = result.tracks.filter(url => !built(url));
     assert(result.tracks.length > 1 && missing.length === 0, 'missing fishing music (node scripts/build-sound-loops.js): ' + missing.join(', '));
 }
 

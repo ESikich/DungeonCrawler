@@ -214,6 +214,7 @@ Game.Perf = (function() {
     }
 
     let savedTick = null;
+    let savedBegin = null;
     function newGame(seed) {
         seedRandom(seed);
         Game.Controller.initGame();
@@ -222,6 +223,13 @@ Game.Perf = (function() {
         if (!savedTick) {
             savedTick = Game.Clock.tick;
             Game.Clock.tick = function() {};
+        }
+        // No fights: a monster or animal that reaches the player would start
+        // a battle and put a different screen in the measurement. Every
+        // battle starts in Game.Battle.begin (engageAdjacent goes through it).
+        if (!savedBegin) {
+            savedBegin = Game.Battle.begin;
+            Game.Battle.begin = function() {};
         }
     }
 
@@ -395,6 +403,8 @@ Game.Perf = (function() {
         Game.Weather.force = null;
         if (savedTick) Game.Clock.tick = savedTick;
         savedTick = null;
+        if (savedBegin) Game.Battle.begin = savedBegin;
+        savedBegin = null;
         results.finishedAt = new Date().toISOString();
         return results;
     }

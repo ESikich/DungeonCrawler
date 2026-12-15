@@ -47,3 +47,93 @@ Game.SoundLoops = {
         "rate": 44100
     }
 };
+
+// Each piece of music, by the url the game asks for, as parts: dir/00.ogg,
+// 01.ogg, ... (count of them). Part k holds the piece's samples from
+// k * part to (k + 1) * part (at its rate; the last part runs to frames).
+Game.SoundMusic = {
+    "assets/sound/music/nilsTheme.ogg": {
+        "dir": "assets/sound/music/nilsTheme",
+        "rate": 48000,
+        "frames": 6604800,
+        "part": 576000,
+        "count": 12
+    },
+    "assets/sound/music/daytime.ogg": {
+        "dir": "assets/sound/music/daytime",
+        "rate": 48000,
+        "frames": 9425280,
+        "part": 576000,
+        "count": 17
+    },
+    "assets/sound/music/night.ogg": {
+        "dir": "assets/sound/music/night",
+        "rate": 48000,
+        "frames": 9600000,
+        "part": 576000,
+        "count": 17
+    },
+    "assets/sound/music/dungeon.ogg": {
+        "dir": "assets/sound/music/dungeon",
+        "rate": 48000,
+        "frames": 5913600,
+        "part": 576000,
+        "count": 11
+    },
+    "assets/sound/music/battle.ogg": {
+        "dir": "assets/sound/music/battle",
+        "rate": 48000,
+        "frames": 5817600,
+        "part": 576000,
+        "count": 11
+    },
+    "assets/sound/music/fishing/fishing1.ogg": {
+        "dir": "assets/sound/music/fishing/fishing1",
+        "rate": 48000,
+        "frames": 7641600,
+        "part": 576000,
+        "count": 14
+    },
+    "assets/sound/music/fishing/fishing2.ogg": {
+        "dir": "assets/sound/music/fishing/fishing2",
+        "rate": 48000,
+        "frames": 8269440,
+        "part": 576000,
+        "count": 15
+    },
+    "assets/sound/music/fishing/fishing3.ogg": {
+        "dir": "assets/sound/music/fishing/fishing3",
+        "rate": 48000,
+        "frames": 7104000,
+        "part": 576000,
+        "count": 13
+    },
+    "assets/sound/music/fishing/fishing4.ogg": {
+        "dir": "assets/sound/music/fishing/fishing4",
+        "rate": 48000,
+        "frames": 4512000,
+        "part": 576000,
+        "count": 8
+    },
+    "assets/sound/music/fishing/fishing5.ogg": {
+        "dir": "assets/sound/music/fishing/fishing5",
+        "rate": 48000,
+        "frames": 6220800,
+        "part": 576000,
+        "count": 11
+    },
+    "assets/sound/music/fishing/fishing6.ogg": {
+        "dir": "assets/sound/music/fishing/fishing6",
+        "rate": 48000,
+        "frames": 4460160,
+        "part": 576000,
+        "count": 8
+    },
+    "assets/sound/music/fishing/fishing7.ogg": {
+        "dir": "assets/sound/music/fishing/fishing7",
+        "rate": 48000,
+        "frames": 4416000,
+        "part": 576000,
+        "count": 8
+    }
+};
