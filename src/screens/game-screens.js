@@ -225,6 +225,9 @@
             if (Keys.is(key, 'i') || key === 'Escape') Screens.open('menu');
             else if (Keys.is(key, 'm')) Screens.open('map');
             else if (Keys.is(key, 't') && Game.Areas.outdoors()) Screens.open('tackle');
+            else if ((key === 'Enter' || Keys.is(key,'f')) && hearthTinderbox(Game.world.playerEid) >= 0) {
+                if (!e.repeat) interactAtHearth(Game.world.playerEid);
+            }
             else if (Keys.is(key,'f') && Game.Cottage.besideTrainer()) {
                 if (!e.repeat) Game.Events.emit('npc.talked', {npc: 'mara'});
             }
@@ -366,6 +369,58 @@
         render(context) {
             bind(context);
             renderNoticeOverlay(this);
+        }
+    });
+
+    function hearthTinderbox(eid) {
+        if (!Game.Cottage.besideHearth(eid) || Game.Cottage.climate().lit) return -1;
+        return Game.ECS.getComponent(eid, 'inventory').items.findIndex(item => item.effect === 'fire');
+    }
+
+    function interactAtHearth(eid) {
+        const actions = [];
+        if (Game.Cottage.besideSeat(eid)) actions.push(['Rest for 15 minutes', () => Screens.open('wait')]);
+        if (Game.Cottage.besideBed(eid)) actions.push(['Sleep in bed', () => Game.Camp.useBed(eid)]);
+        if (Game.Cottage.besideTrainer()) actions.push(['Talk to Mara', () => Game.Events.emit('npc.talked', {npc:'mara'})]);
+        const light = () => {
+            if (Game.Items.useInventoryItem(hearthTinderbox(eid))) Game.Turn.process();
+        };
+        if (!actions.length) { light(); return; }
+        actions.push(['Light the fire', light]);
+        Screens.open('hearthActions', {actions});
+    }
+
+    Screens.define('hearthActions', {
+        showsBelow: true,
+        create({actions}) { this.actions = actions; this.row = 0; },
+        input(key, e) {
+            e.preventDefault();
+            if (e.repeat) return;
+            if (key === 'Escape') { Screens.close(this); return; }
+            const step = Keys.direction(key);
+            if (step) this.row = Game.Util.clamp(this.row + step[1], 0, this.actions.length - 1);
+            else if (Keys.isConfirm(key, e)) {
+                Screens.close(this);
+                this.actions[this.row][1]();
+            }
+        },
+        render(ctx) {
+            const w = 360, h = 84 + this.actions.length * 34;
+            const x = (ctx.canvas.width - w) / 2, y = (ctx.canvas.height - h) / 2;
+            ctx.save();
+            Game.Draw.dim(ctx, 0.55);
+            Game.Draw.panel(ctx, x, y, w, h, 'rgba(30,24,16,0.97)', '#c96');
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.font = Game.font(22);
+            this.actions.forEach(([label], i) => {
+                ctx.fillStyle = i === this.row ? 'lime' : '#eee';
+                ctx.fillText((i === this.row ? '> ' : '  ') + label, x + 24, y + 36 + i * 34);
+            });
+            ctx.font = Game.font(16);
+            ctx.fillStyle = '#ddd';
+            ctx.fillText(Game.controlHint('Up/Down: choose   Enter: use   Esc: back', 'Stick: choose   A: use   B: back'), x + 16, y + h - 24);
+            ctx.restore();
         }
     });
 
@@ -690,7 +745,10 @@
         const bed = Game.Cottage.besideBed(playerEid);
         const hearth = Game.Cottage.besideHearth(playerEid);
         const seat = !bed && Game.Cottage.besideSeat(playerEid);
-        const text = trainer ? Game.controlHint('F: talk to the trainer','A: talk to the trainer')
+        const canLight = hearth && hearthTinderbox(playerEid) >= 0;
+        const text = canLight && (seat || bed || trainer) ? Game.controlHint('Enter: choose an action','A: choose an action')
+            : canLight ? Game.controlHint('Enter: light the fire','A: light the fire')
+            : trainer ? Game.controlHint('F: talk to the trainer','A: talk to the trainer')
             : bed ? Game.controlHint('Enter: sleep in bed','A: sleep in bed')
             : seat ? Game.controlHint('Enter: sit and wait 15 min','A: sit and wait 15 min')
             : hearth ? (Game.Cottage.climate().lit ? 'Use raw fillets to cook here' : 'Use a tinderbox to light the hearth')

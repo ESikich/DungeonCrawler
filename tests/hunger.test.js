@@ -373,6 +373,20 @@ function testDragonRewards() {
             const items = Game.ECS.getEntitiesAt(pos.x, pos.y).map(e => Game.ECS.getComponent(e, 'item'));
             results.push(items.filter(it => it?.kind === 'gear').map(it => it.name));
             Game.Dungeons.exit();
+            if (i === 0) {
+                if (Game.world.messages.some(m => /tinderbox/i.test(m.text))) throw Error('First victory revealed the tinderbox');
+                for (const trained of [false, true]) {
+                    Game.state.trainedByMara = trained;
+                    Game.state.heardTinderboxHint = false;
+                    const talk = () => Game.Events.emit('npc.talked', {npc:'mara'});
+                    talk();
+                    if (!/tinderbox/i.test(Game.Screens.top().say)) throw Error('Mara missed the tinderbox hint');
+                    Game.Screens.close();
+                    talk();
+                    if (/tinderbox/i.test(Game.Screens.top().say)) throw Error('Mara repeated the tinderbox hint');
+                    Game.Screens.close();
+                }
+            }
         }
         return results;
     })()`);

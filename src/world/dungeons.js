@@ -157,7 +157,7 @@ Game.Dungeons = (function() {
         Game.Items.create(reward, pos.x, pos.y);
         addMessage('The dragon dropped a ' + Game.Items.dataFor(reward).name + '!');
         const next = Game.state.nextDragonReward;
-        if (next) addMessage('Defeat a dragon in another dungeon for the ' + Game.Items.dataFor(next).name + '.');
+        if (next && next !== 'tinderbox') addMessage('Defeat a dragon in another dungeon for the ' + Game.Items.dataFor(next).name + '.');
     }
 
     // Keep the place the player is leaving, for a floor or the overworld:

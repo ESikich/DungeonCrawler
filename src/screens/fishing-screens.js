@@ -542,6 +542,13 @@
                     "It gets dangerous out there after dark. Until you've got a sleeping bag, promise me you'll be back under this roof before sundown.",
                     "There's a dragon at the bottom of each dungeon. Bring one down and you'll earn gear for the road. The first one earns you a fishing pole.",
                     "Here's a talent point. Pick a move that suits you. Each level earns another point, and you can train in more than one tree."];
+            if (Game.state.nextDragonReward === 'tinderbox' && !Game.state.heardTinderboxHint) {
+                const hint = "There's a tinderbox to be had in another dungeon, if you can best its dragon.";
+                if (Game.state.trainedByMara) this.pages[0] = hint + " Want to change your talents while you're here?";
+                else this.pages.unshift(hint);
+                Game.state.heardTinderboxHint = true;
+                Game.Controller.saveNow();
+            }
             this.page = 0;
             this.say = this.pages[0];
             this.sel = 0;

@@ -35,6 +35,7 @@ const Game = {
             playerGold: 0,
             talents: [],
             trainedByMara: false,
+            heardTinderboxHint: false,
             talentResets: 0,
             forestPass: false,
             area: 'outdoors',     // or 'dungeon' or 'cottage': ask Game.Areas.where() or outdoors()

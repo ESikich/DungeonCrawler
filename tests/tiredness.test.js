@@ -301,6 +301,36 @@ function testSitAndWait() {
     assert(result.after === 'game' && result.waited === 15, `the wait should take exactly 15 minutes: ${show}`);
     assert(Math.abs(result.tiredness - 20.75) < 0.2, `15 minutes awake should add 0.75 tiredness: ${show}`);
     assert(/quarter of an hour/.test(result.said), `it should say the time passed: ${show}`);
+
+    const hearth = run(`(() => {
+        Game.Controller.initGame();
+        const door = cottageDoor(), eid = Game.world.playerEid;
+        // This layout places a seat beside the left hearth tile.
+        Game.Places.add(Game.Cottage.key, {layout:generateCottage(1,{requireFireplace:true})});
+        Game.Cottage.enter(door.x,door.y);
+        Game.Cottage.climate().lit = false;
+        const [,x,y] = Game.Places.live().hearth;
+        Object.assign(Game.ECS.getComponent(eid,'position'), {x:Math.floor(x),y:Math.round(y)+1});
+        const s = Game.Screens, key = k => s.input(k,{key:k,preventDefault() {}});
+        key('Enter');
+        const withoutBox = s.is('wait');
+        s.close();
+        Game.ECS.getComponent(eid,'inventory').items.push(Game.Items.dataFor('tinderbox'));
+        key('f'); // Handheld A on the game screen.
+        const offered = s.is('hearthActions');
+        key('Escape');
+        const cancelled = s.is('game') && !Game.Cottage.climate().lit;
+        key('Enter'); key('Enter');
+        const rested = s.is('wait');
+        s.close();
+        key('f'); key('ArrowDown'); key('Enter');
+        const lit = s.is('game') && Game.Cottage.climate().lit;
+        key('Enter');
+        const alreadyLit = s.is('wait');
+        s.close();
+        return {withoutBox, offered, cancelled, rested, lit, alreadyLit};
+    })()`);
+    assert(Object.values(hearth).every(Boolean), 'seat and hearth actions: ' + JSON.stringify(hearth));
 }
 
 // Collapsed where you stood, the monsters keep moving: one that reaches you
