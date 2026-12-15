@@ -29,7 +29,9 @@ Game.Events.on('progression.xpAwarded', function(event) {
 });
 
 Game.Events.on('player.healed', function(event) {
-    if (event.position && event.amount > 0) {
+    // Sleep heals a point at a time as the clock runs; the health meter
+    // rising shows it, so no floating numbers.
+    if (event.position && event.amount > 0 && event.source !== 'sleep') {
         Game.VFX.heal(event.position.x, event.position.y, event.amount);
     }
 });
