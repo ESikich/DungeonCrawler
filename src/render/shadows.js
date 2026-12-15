@@ -34,7 +34,7 @@ Game.Shadows = (function() {
     const SOURCE_RADIUS = 0.265 * Math.PI / 180;
     const SHADOW_MAX_TILES = 30;       // shadows are clipped this far out (past the play area)
     const SHADOW_PIXEL_BUDGET = 30000; // most pixels to compute per shadow; long low-sun shadows use coarser pixels
-    let shadowCanvas = null;
+    let shadowCanvas = null;   // the screen's light multiplier, made each frame from the rest layers
     let shadowCtx = null;
 
     // Direct sun or moonlight. Clouds block it where they are: the cloud
@@ -196,7 +196,7 @@ Game.Shadows = (function() {
 
     function giveBack(canvas) {
         if (!canvas || canvasPool.length >= CANVAS_POOL_MAX) return;
-        if (rest && rest.canvases.has(canvas)) return;   // still drawn on screen
+        if (rests.some(rest => rest.canvases.has(canvas))) return;   // still drawn on screen
         canvasPool.push(canvas);
     }
 
@@ -527,13 +527,16 @@ Game.Shadows = (function() {
         return cached;
     }
 
-    // Casters start at rest on a shared alpha layer. Its geometry is
-    // rebuilt only when the light (whole game minutes), the grid, its
-    // place on screen or its casters change. Between rebuilds wind updates
-    // repaint only the portions swept by moving canopies.
-    let casterCanvas = null;
-    let casterCtx = null;
-    let rest = null;            // {grid, originX, originY, W, H, T, day, minutes, kinds, casters, canvases}
+    // Casters start at rest on an alpha layer per grid, in the grid's own
+    // pixels (a yard's: the screen's), so the grid can move on screen
+    // (a slide draws two of them, moving, every frame) without rebuilding it.
+    // Its geometry is rebuilt only when the light (whole game minutes), the
+    // grid or its casters change. Between rebuilds wind updates repaint only
+    // the portions swept by moving canopies.
+    // Each: {grid, originX, originY, W, H, T, day, minutes, kinds, casters,
+    // canvases, casterCanvas, casterCtx}; most recently drawn last.
+    const rests = [];
+    const RESTS_KEPT = 3;       // a slide's two grids, and one to come back to
     const SHADOW_REDRAW_SHARE = 0.75;   // past this share of casters to redraw, redraw them all
 
     // The sun moves every game minute, and building the new shadow shapes in
@@ -571,7 +574,7 @@ Game.Shadows = (function() {
         idle(step);
     }
 
-    function restCurrent(grid, originX, originY, W, H, T, rows, cols, yard) {
+    function restCurrent(rest, grid, originX, originY, W, H, T, rows, cols, yard) {
         if (!rest || rest.grid !== grid || rest.originX !== originX || rest.originY !== originY ||
             rest.W !== W || rest.H !== H || rest.T !== T ||
             rest.day !== Game.Clock.day() || rest.minutes !== Game.Clock.minutes() ||
@@ -661,7 +664,7 @@ Game.Shadows = (function() {
     }
 
     /** The casters of `grid` as drawn at rest: [{canvas, x, y, w, h, tx, ty (tile, if it sways), sway}]. */
-    function buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols, yard) {
+    function buildRestShadows(old, grid, originX, originY, light, W, H, T, rows, cols, yard) {
         const sprites = {};
         const used = new Set();    // the shadow shapes this screen needs, prepared ahead for the next light
         const day = Game.TreeArt.today();
@@ -730,15 +733,15 @@ Game.Shadows = (function() {
         }
         prepareAhead(used);
 
-        if (!casterCanvas) {
-            casterCanvas = document.createElement('canvas');
-            casterCtx = casterCanvas.getContext('2d');
-        }
+        // The grid's layers carry over, or the least recently drawn grid's.
+        let layers = old;
+        if (!layers && rests.length >= RESTS_KEPT) layers = rests.shift();
+        const casterCanvas = layers ? layers.casterCanvas : document.createElement('canvas');
         if (casterCanvas.width !== W || casterCanvas.height !== H) {
             casterCanvas.width = W;
             casterCanvas.height = H;
         }
-        const g = casterCtx;
+        const g = casterCanvas.getContext('2d');
         g.save();
         g.clearRect(0, 0, W, H);
         g.beginPath();
@@ -750,8 +753,12 @@ Game.Shadows = (function() {
         for (const c of casters) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
         g.restore();
 
-        rest = {grid, originX, originY, W, H, T, yardTrees:yard?.yardTrees, foliageDay:yard?.foliageDay, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
-            canvases: new Set(casters.map(c => c.canvas))};   // kept out of the canvas pool while on screen
+        const rest = {grid, originX, originY, W, H, T, yardTrees:yard?.yardTrees, foliageDay:yard?.foliageDay, day: Game.Clock.day(), minutes: Game.Clock.minutes(), kinds, casters,
+            canvases: new Set(casters.map(c => c.canvas)),   // kept out of the canvas pool while on screen
+            casterCanvas, casterCtx: g};
+        if (old) rests.splice(rests.indexOf(old), 1);
+        rests.push(rest);
+        return rest;
     }
 
     // Shadows go on one layer as the light blocked (alpha), piled up with
@@ -768,9 +775,19 @@ Game.Shadows = (function() {
         const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const rows = gridHeight(grid);
         const cols = gridWidth(grid);
-        if (!restCurrent(grid, originX, originY, W, H, T, rows, cols, yard)) {
-            buildRestShadows(grid, originX, originY, light, W, H, T, rows, cols, yard);
+        // The rest layer covers the grid, in its own pixels, and goes on the
+        // screen's layer at (dx, dy); a yard's covers the screen, as drawn.
+        const dx = yard ? 0 : originX, dy = yard ? 0 : originY;
+        const LW = yard ? W : cols * T, LH = yard ? H : rows * T;
+        const localX = originX - dx, localY = originY - dy;
+        let rest = rests.find(r => r.grid === grid) || null;
+        if (!restCurrent(rest, grid, localX, localY, LW, LH, T, rows, cols, yard)) {
+            rest = buildRestShadows(rest, grid, localX, localY, light, LW, LH, T, rows, cols, yard);
+        } else if (rests[rests.length - 1] !== rest) {
+            rests.splice(rests.indexOf(rest), 1);
+            rests.push(rest);
         }
+        const {casterCanvas, casterCtx} = rest;
         if (!shadowCanvas) {
             shadowCanvas = document.createElement('canvas');
             shadowCtx = shadowCanvas.getContext('2d');
@@ -781,14 +798,17 @@ Game.Shadows = (function() {
         }
         // Keep the raw shadow layer between frames. Only casters whose
         // rounded displacement changed expose pixels that need repainting.
-        // During fractional screen slides, the grid clip has partially
+        // At a fractional origin (a yard's), the grid clip has partially
         // covered edge pixels. Start those frames from rest to avoid blending
         // into the same edge repeatedly.
-        const retainSway = Number.isInteger(originX) && Number.isInteger(originY);
+        const retainSway = Number.isInteger(localX) && Number.isInteger(localY);
         const g = shadowCtx;
         g.save();
         g.globalCompositeOperation = 'copy';
-        if (!retainSway) g.drawImage(casterCanvas, 0, 0);
+        if (!retainSway) {
+            g.clearRect(0, 0, W, H);
+            g.drawImage(casterCanvas, dx, dy);
+        }
         const casters = rest.casters;
         const seconds = animationSeconds();
         const shift = Game.Wind.MAX_SHIFT * 0.8;
@@ -807,6 +827,7 @@ Game.Shadows = (function() {
         if (dirty.length) {
             const layer = retainSway ? casterCtx : shadowCtx;
             layer.save();
+            if (!retainSway) layer.translate(dx, dy);
             const redraw = [];
             for (const c of casters) {
                 const x0 = c.x + Math.min(0, c.sway) - 1, y0 = c.y - 1;
@@ -822,15 +843,15 @@ Game.Shadows = (function() {
             const all = redraw.length > casters.length * SHADOW_REDRAW_SHARE;
             layer.globalCompositeOperation = 'source-over';
             layer.beginPath();
-            if (yard) layer.rect(0,0,W,H);
-            else layer.rect(originX, originY, cols * T, rows * T);
+            if (yard) layer.rect(0,0,LW,LH);
+            else layer.rect(localX, localY, cols * T, rows * T);
             layer.clip();
             if (!all) {
                 layer.beginPath();
                 for (let i = 0; i < dirty.length; i += 4) layer.rect(dirty[i], dirty[i + 1], dirty[i + 2] - dirty[i], dirty[i + 3] - dirty[i + 1]);
                 layer.clip();
             }
-            layer.clearRect(0, 0, W, H);   // inside the clip: just the patches
+            layer.clearRect(0, 0, LW, LH);   // inside the clip: just the patches
             layer.imageSmoothingEnabled = true;
             for (const c of all ? casters : redraw) layer.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
             layer.restore();
@@ -841,7 +862,10 @@ Game.Shadows = (function() {
         // 1 - k·(1 - tint) where it is, then put white behind it, which
         // gives colour·a + white·(1 - a). Both are plain alpha blends.
         const k = SHADOW_OPACITY * light.strength;
-        if (retainSway) g.drawImage(casterCanvas, 0, 0);
+        if (retainSway) {
+            g.clearRect(0, 0, W, H);
+            g.drawImage(casterCanvas, dx, dy);
+        }
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = `rgb(${SHADOW_TINT.map(t => 255 - Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);

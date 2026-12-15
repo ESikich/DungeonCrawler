@@ -194,6 +194,28 @@ Game.HUD = (function() {
         return Math.abs(feels - air) >= 3 ? ` feels ${feels}°` : '';
     }
 
+    // What the clock line says: {isDay, label, temp}.
+    function clockParts() {
+        const isDay = Game.Clock.phase() === 'day';
+        const indoors = Game.Areas.where() === 'cottage';
+        const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text(indoors)}`;
+        const air = indoors ? Game.Cottage.climate().temp : Game.Weather.conditions().temp;
+        const temp = (indoors ? 'Indoors ' : '') + Math.round(air) + '°F' + feelsText(air);
+        return {isDay, label, temp};
+    }
+
+    // How faded message `message` is now (see renderUpdates).
+    function messageAlpha(message) {
+        const age = Date.now() - message.time;
+        const lifetime = message.lifetime || CONFIG.messageLifetime;
+        return Math.max(0.45, 1 - (age / lifetime));
+    }
+
+    // The 'starving' and 'hypothermic'/'heatstroke' chips blink.
+    function blinkOn() {
+        return Math.floor(Date.now() / 500) % 2;
+    }
+
     const Sections = {
         renderVitals(ctx, x, y, width, components) {
             const hp = components.health;
@@ -220,12 +242,12 @@ Game.HUD = (function() {
             const conds = [];
             if (components.tired) conds.push({text: components.tired.tag, color: TIRED_COLORS[components.tired.key] || COLORS.text});
             if (components.hungry) {
-                const blink = components.hungry.key === 'starving' && Math.floor(Date.now() / 500) % 2;
+                const blink = components.hungry.key === 'starving' && blinkOn();
                 conds.push({text: components.hungry.tag, color: blink ? '#922' : HUNGER_COLORS[components.hungry.key] || COLORS.text});
             }
             if (components.heat) {
                 const k = components.heat.key;
-                const blink = (k === 'hypothermic' || k === 'heatstroke') && Math.floor(Date.now() / 500) % 2;
+                const blink = (k === 'hypothermic' || k === 'heatstroke') && blinkOn();
                 conds.push({text: components.heat.tag, color: blink ? (k === 'heatstroke' ? '#922' : '#239') : HEAT_COLORS[k] || COLORS.text});
             }
             if (components.wet) conds.push({text: components.wet.tag, color: WET_COLORS[components.wet.key] || COLORS.text});
@@ -266,12 +288,8 @@ Game.HUD = (function() {
         // The temperature and clock, right-aligned at rightX; in a smaller
         // size if they'd run wider than maxWidth (fonts differ). The date and
         // the moon are on the menu's time and weather page.
-        renderClock(ctx, rightX, y, maxWidth) {
-            const isDay = Game.Clock.phase() === 'day';
-            const indoors = Game.Areas.where() === 'cottage';
-            const label = `${isDay ? 'DAY' : 'NIGHT'}  ${Game.Clock.text(indoors)}`;
-            const air = indoors ? Game.Cottage.climate().temp : Game.Weather.conditions().temp;
-            const temp = (indoors ? 'Indoors ' : '') + Math.round(air) + '°F' + feelsText(air);
+        renderClock(ctx, rightX, y, maxWidth, clock = clockParts()) {
+            const {isDay, label, temp} = clock;
             ctx.save();
             ctx.textAlign = 'right';
             for (let px = 16; px >= 11; px--) {
@@ -327,10 +345,7 @@ Game.HUD = (function() {
 
             let lineY = y + 28;
             for (const block of blocks) {
-                const message = messages[block.index];
-                const age = Date.now() - message.time;
-                const lifetime = message.lifetime || CONFIG.messageLifetime;
-                ctx.globalAlpha = Math.max(0.45, 1 - (age / lifetime));
+                ctx.globalAlpha = messageAlpha(messages[block.index]);
                 ctx.fillStyle = block.index === messages.length - 1 ? '#fff' : '#bbb';
                 for (const line of block.lines) {
                     ctx.fillText(line, x, lineY);
@@ -341,6 +356,74 @@ Game.HUD = (function() {
         }
     };
     
+    // The panel as it is now, onto ctx (all but the low-health glow).
+    function paint(ctx, components, clock, canvasWidth, hudY, hudHeight) {
+        // Setup
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        
+        ctx.fillStyle = COLORS.background;
+        ctx.fillRect(0, hudY, canvasWidth, hudHeight);
+        ctx.strokeStyle = COLORS.border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(0, hudY, canvasWidth, hudHeight);
+
+        ctx.strokeStyle = COLORS.panelLine;
+        ctx.beginPath();
+        ctx.moveTo(CONFIG.padding, hudY + 1);
+        ctx.lineTo(canvasWidth - CONFIG.padding, hudY + 1);
+        ctx.stroke();
+
+        const contentWidth = canvasWidth - CONFIG.padding * 2;
+        const gap = CONFIG.columnGap;
+        const meterWidth = Math.floor(contentWidth * 0.4);
+        const infoWidth = contentWidth - meterWidth - gap;
+        const meterX = CONFIG.padding;
+        const infoX = meterX + meterWidth + gap;
+        const contentY = hudY + CONFIG.padding;
+        const controlsY = hudY + hudHeight - 26;
+
+        if (false) { // Set to true to see zone boundaries
+            ctx.strokeStyle = '#f00';
+            ctx.strokeRect(meterX, contentY, meterWidth, hudHeight - CONFIG.padding * 2);
+            ctx.strokeStyle = '#0f0';
+            ctx.strokeRect(infoX, contentY, infoWidth, hudHeight - CONFIG.padding * 2);
+        }
+
+        ctx.strokeStyle = COLORS.panelLine;
+        ctx.beginPath();
+        ctx.moveTo(infoX - gap / 2, contentY + 4);
+        ctx.lineTo(infoX - gap / 2, controlsY - 10);
+        ctx.moveTo(CONFIG.padding, controlsY - 12);
+        ctx.lineTo(canvasWidth - CONFIG.padding, controlsY - 12);
+        ctx.stroke();
+
+        Sections.renderVitals(ctx, meterX, contentY, meterWidth - 8, components);
+        Sections.renderUpdates(ctx, infoX, contentY, infoWidth, Game.world.messages, controlsY - 16);
+        Sections.renderClock(ctx, infoX + infoWidth, contentY, infoWidth - 8, clock);
+        Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
+        ctx.restore();
+    }
+
+    // Everything the panel shows, as a string: when it changes, the panel is painted again.
+    const panel = {canvas: null, key: null};
+    function panelKey(canvasWidth, canvasHeight, components, clock) {
+        const fonts = typeof document !== 'undefined' && document.fonts ? document.fonts.status : '';
+        const stage = c => c ? c.tag + ':' + c.key : '';
+        const blinks = components.hungry?.key === 'starving' || components.heat?.key === 'hypothermic' ||
+            components.heat?.key === 'heatstroke';
+        const messages = Game.world.messages || [];
+        const shown = messages.slice(-CONFIG.maxMessages)
+            .map(m => m.text + '\u0001' + Math.round(messageAlpha(m) * 255)).join('\u0002');
+        const progress = components.progress;
+        return [canvasWidth, canvasHeight, Game.font(18), fonts, components.health.hp, components.maxHp,
+            progress ? progress.level + '/' + progress.xp + '/' + progress.next : '',
+            stage(components.tired), stage(components.hungry), stage(components.heat), stage(components.wet),
+            blinks ? blinkOn() : '', components.effects.join('\u0001'), messages.length, shown,
+            clock.isDay, clock.label, clock.temp, Game.Screens.controls(Game.handheld()).join('\u0001')].join('\u0000');
+    }
+
     // Public API
     return {
         drawMoon,
@@ -359,56 +442,33 @@ Game.HUD = (function() {
             const canvasHeight = ctx.canvas.height;
             const hudHeight = getHudHeight(canvasHeight);
             const hudY = canvasHeight - hudHeight;
-            
-            // Setup
-            ctx.save();
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'top';
-            
-            ctx.fillStyle = COLORS.background;
-            ctx.fillRect(0, hudY, canvasWidth, hudHeight);
-            ctx.strokeStyle = COLORS.border;
-            ctx.lineWidth = 1;
-            ctx.strokeRect(0, hudY, canvasWidth, hudHeight);
+            const clock = clockParts();
 
-            ctx.strokeStyle = COLORS.panelLine;
-            ctx.beginPath();
-            ctx.moveTo(CONFIG.padding, hudY + 1);
-            ctx.lineTo(canvasWidth - CONFIG.padding, hudY + 1);
-            ctx.stroke();
-
-            const contentWidth = canvasWidth - CONFIG.padding * 2;
-            const gap = CONFIG.columnGap;
-            const meterWidth = Math.floor(contentWidth * 0.4);
-            const infoWidth = contentWidth - meterWidth - gap;
-            const meterX = CONFIG.padding;
-            const infoX = meterX + meterWidth + gap;
-            const contentY = hudY + CONFIG.padding;
-            const controlsY = hudY + hudHeight - 26;
-
-            if (false) { // Set to true to see zone boundaries
-                ctx.strokeStyle = '#f00';
-                ctx.strokeRect(meterX, contentY, meterWidth, hudHeight - CONFIG.padding * 2);
-                ctx.strokeStyle = '#0f0';
-                ctx.strokeRect(infoX, contentY, infoWidth, hudHeight - CONFIG.padding * 2);
+            // The panel changes a few times a turn, not every frame: it's
+            // painted aside when what it shows changes, and copied in.
+            const key = panelKey(canvasWidth, canvasHeight, components, clock);
+            if (key !== panel.key || !panel.canvas) {
+                panel.canvas ||= document.createElement('canvas');
+                // One row above the panel: its border line is half over it.
+                if (panel.canvas.width !== canvasWidth || panel.canvas.height !== hudHeight + 1) {
+                    panel.canvas.width = canvasWidth;
+                    panel.canvas.height = hudHeight + 1;
+                }
+                const g = panel.canvas.getContext('2d');
+                g.clearRect(0, 0, panel.canvas.width, panel.canvas.height);
+                g.save();
+                g.translate(0, 1 - hudY);
+                paint(g, components, clock, canvasWidth, hudY, hudHeight);
+                g.restore();
+                panel.key = key;
             }
+            ctx.drawImage(panel.canvas, 0, hudY - 1);
 
-            ctx.strokeStyle = COLORS.panelLine;
-            ctx.beginPath();
-            ctx.moveTo(infoX - gap / 2, contentY + 4);
-            ctx.lineTo(infoX - gap / 2, controlsY - 10);
-            ctx.moveTo(CONFIG.padding, controlsY - 12);
-            ctx.lineTo(canvasWidth - CONFIG.padding, controlsY - 12);
-            ctx.stroke();
-
-            Sections.renderVitals(ctx, meterX, contentY, meterWidth - 8, components);
-            Sections.renderUpdates(ctx, infoX, contentY, infoWidth, Game.world.messages, controlsY - 16);
-            Sections.renderClock(ctx, infoX + infoWidth, contentY, infoWidth - 8);
-            Sections.renderControls(ctx, CONFIG.padding, controlsY, contentWidth);
-
-            if (components.health && components.health.hp / components.maxHp < 0.3) {
+            // Low health: the bar's glow pulses, so it's drawn every frame.
+            if (components.health.hp / components.maxHp < 0.3) {
+                const meterWidth = Math.floor((canvasWidth - CONFIG.padding * 2) * 0.4);
                 const pulse = 0.55 + Math.sin(Date.now() * 0.004) * 0.25;
-                const bar = barRect(meterX, contentY, meterWidth - 8);
+                const bar = barRect(CONFIG.padding, hudY + CONFIG.padding, meterWidth - 8);
 
                 ctx.save();
                 ctx.shadowColor = '#ff4444';
@@ -418,8 +478,6 @@ Game.HUD = (function() {
                 ctx.strokeRect(bar.x - 2, bar.y - 2, bar.w + 4, bar.h + 4);
                 ctx.restore();
             }
-            
-            ctx.restore();
         },
         
         renderMessages(ctx, messages) {

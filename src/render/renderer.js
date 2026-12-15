@@ -621,6 +621,91 @@ Game.Renderer = (function() {
         renderSwayingImage(image, px, py, fern ? lean * 0.55 : lean);
     }
 
+    // Baked sway: meadow plants and trees bend in a few shapes (their slices
+    // moved by whole pixels), drawn over and over. Each shape is drawn once,
+    // at the canvas's own resolution, and copied in whole pixels after that:
+    // the same pixels as drawing the slices there. bakeView is set for the
+    // outdoor grid pass while the view is a plain scale ({matrix, s, smooth,
+    // quality}); without it, or off whole pixels (a handheld slide), the
+    // slices are drawn directly. (Plant shadows aren't baked: their sheared
+    // silhouettes came out a little differently.)
+    let bakeView = null;
+    let bakesLeft = 0;              // new shapes allowed this pass
+    const BAKES_PER_PASS = 12;
+    // Only images drawn this often in a pass are baked: the meadow plants and
+    // summer trees, not a fall tree's own look (baking those costs more than it saves).
+    const SHARED_USES = 4;
+    let bakePass = 0;
+    const BAKED_MAX = 400;          // shapes kept before the cache starts over
+    let bakedCount = 0, bakeGeneration = 0;
+    const bakedByImage = new WeakMap();
+
+    function startBaking() {
+        const m = ctx.getTransform();
+        bakeView = m.a > 0 && m.a === m.d && !m.b && !m.c
+            ? {matrix: m, s: m.a, smooth: ctx.imageSmoothingEnabled, quality: ctx.imageSmoothingQuality} : null;
+        bakesLeft = BAKES_PER_PASS;
+        bakePass++;
+    }
+
+    // Where world point (x, y) lands on the canvas, if it can take a baked
+    // shape there: [X, Y] in whole canvas pixels, or null.
+    function bakedAt(x, y) {
+        if (!bakeView || ctx.globalAlpha !== 1 || ctx.imageSmoothingEnabled !== bakeView.smooth) return null;
+        const m = bakeView.matrix;
+        const X = m.a * x + m.e, Y = m.d * y + m.f;
+        const rx = Math.round(X), ry = Math.round(Y);
+        return Math.abs(X - rx) < 1e-6 && Math.abs(Y - ry) < 1e-6 ? [rx, ry] : null;
+    }
+
+    // The baked shapes of `image`, at this resolution; null if it isn't
+    // drawn often enough to be worth baking (counting this use).
+    function bakedFor(image) {
+        let entry = bakedByImage.get(image);
+        if (!entry) {
+            entry = {pass: bakePass, uses: 0, lastUses: 0};
+            bakedByImage.set(image, entry);
+        }
+        if (entry.pass !== bakePass) {
+            entry.lastUses = entry.pass === bakePass - 1 ? entry.uses : 0;
+            entry.uses = 0;
+            entry.pass = bakePass;
+        }
+        entry.uses++;
+        if (Math.max(entry.uses, entry.lastUses) < SHARED_USES) return null;
+        if (entry.s !== bakeView.s || entry.smooth !== bakeView.smooth || entry.generation !== bakeGeneration) {
+            Object.assign(entry, {s: bakeView.s, smooth: bakeView.smooth, generation: bakeGeneration, sway: new Map()});
+        }
+        return entry;
+    }
+
+    // draw(g) with world point (0, 0) at a whole canvas pixel, covering world box (x0, y0, w, h): {canvas, left, top}.
+    function bake(x0, y0, w, h, draw) {
+        const s = bakeView.s;
+        const left = Math.floor(x0 * s) - 1, top = Math.floor(y0 * s) - 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil((x0 + w) * s) + 1 - left;
+        canvas.height = Math.ceil((y0 + h) * s) + 1 - top;
+        const g = canvas.getContext('2d');
+        g.imageSmoothingEnabled = bakeView.smooth;
+        g.imageSmoothingQuality = bakeView.quality;
+        g.setTransform(s, 0, 0, s, -left, -top);
+        draw(g);
+        bakesLeft--;
+        if (++bakedCount > BAKED_MAX) {
+            bakedCount = 0;
+            bakeGeneration++;
+        }
+        return {canvas, left, top};
+    }
+
+    function drawBaked(sprite, at) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(sprite.canvas, at[0] + sprite.left, at[1] + sprite.top);
+        ctx.restore();
+    }
+
     const plantSilhouettes = new WeakMap();
     function drawPlantShadow(image, x, y, size, fern, light, sunlight) {
         let silhouette = plantSilhouettes.get(image);
@@ -653,23 +738,57 @@ Game.Renderer = (function() {
         ctx.restore();
     }
 
-    function renderSwayingImage(image, x, y, lean, size = Game.config.TILE_SIZE) {
-        const shift = lean * Game.Wind.MAX_SHIFT;
-        if (Math.round(shift) === 0 || Game.Perf.skip.sway) {
-            ctx.drawImage(image, x, y, size, size);
-            return;
-        }
+    // The sprite in SWAY_SLICES, each moved `offsets[i]` whole pixels across.
+    function paintSwaySlices(g, image, x, y, offsets, size) {
         const srcW = image.naturalWidth || image.width;
         const srcH = image.naturalHeight || image.height;
         for (let i = 0; i < SWAY_SLICES.length - 1; i++) {
             const top = Math.round(srcH * SWAY_SLICES[i] / 32);
             const rows = Math.round(srcH * SWAY_SLICES[i + 1] / 32) - top;
             if (rows <= 0) continue;
-            const offset = Math.round(shift * swayBend((top + rows / 2) / srcH));
             const destTop = Math.round(size * top / srcH);
             const destBottom = Math.round(size * (top + rows) / srcH);
-            ctx.drawImage(image, 0, top, srcW, rows, x + offset, y + destTop, size, destBottom - destTop);
+            g.drawImage(image, 0, top, srcW, rows, x + offsets[i], y + destTop, size, destBottom - destTop);
         }
+    }
+
+    const swayOffsets = new Array(SWAY_SLICES.length - 1).fill(0);
+    function renderSwayingImage(image, x, y, lean, size = Game.config.TILE_SIZE) {
+        const shift = lean * Game.Wind.MAX_SHIFT;
+        if (Math.round(shift) === 0 || Game.Perf.skip.sway) {
+            ctx.drawImage(image, x, y, size, size);
+            return;
+        }
+        const srcH = image.naturalHeight || image.height;
+        // The offsets, and a number naming them (each well inside ±16 px).
+        let key = size;
+        let lo = 0, hi = 0;
+        for (let i = 0; i < SWAY_SLICES.length - 1; i++) {
+            const top = Math.round(srcH * SWAY_SLICES[i] / 32);
+            const rows = Math.round(srcH * SWAY_SLICES[i + 1] / 32) - top;
+            const offset = rows > 0 ? Math.round(shift * swayBend((top + rows / 2) / srcH)) : 0;
+            swayOffsets[i] = offset;
+            key = key * 32 + clamp(offset + 16, 0, 31);
+            lo = Math.min(lo, offset);
+            hi = Math.max(hi, offset);
+        }
+        const at = bakedAt(x, y);
+        if (!at) {
+            paintSwaySlices(ctx, image, x, y, swayOffsets, size);
+            return;
+        }
+        const entry = bakedFor(image);
+        let baked = entry && entry.sway.get(key);
+        if (!baked) {
+            if (!entry || bakesLeft <= 0) {
+                paintSwaySlices(ctx, image, x, y, swayOffsets, size);
+                return;
+            }
+            const offsets = swayOffsets.slice();
+            baked = bake(lo - 1, -1, size + hi - lo + 2, size + 2, g => paintSwaySlices(g, image, 0, 0, offsets, size));
+            entry.sway.set(key, baked);
+        }
+        drawBaked(baked, at);
     }
 
 
@@ -1421,6 +1540,7 @@ Game.Renderer = (function() {
             const grass = drawOutdoorGround(grid, cols, rows, left, top);
             const plants = meadowPlantArt(seasonTint.fade);
             const matrix = ctx.getTransform();
+            startBaking();
             // Water features fit inside one tile. Include the tree canopy's
             // overhang so both passes can use the same visible grid bounds.
             const size = Game.config.TILE_SIZE;
@@ -1482,6 +1602,7 @@ Game.Renderer = (function() {
                         seconds, grid, day);
                 }
             }
+            bakeView = null;
             if (timed) P.end('render.trees', t);
         },
 
