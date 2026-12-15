@@ -231,6 +231,12 @@
             return sleep.kind || 'night';
         },
 
+        /** End the sleep under way now (one slept through a battle, its time run out by the rounds). */
+        wake() {
+            Game.state.sleep = null;
+            this._realtimeCarry = 0;
+        },
+
         /** Days elapsed since the game began (0 on the first day). */
         day() {
             return Number.isFinite(Game.state.day) ? Game.state.day : 0;

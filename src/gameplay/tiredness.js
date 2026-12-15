@@ -6,7 +6,8 @@
  *  and when cold, hot or wet (Game.BodyHeat). Sleep takes it off (see Game.Camp). It slows the player
  *  (each step takes longer); tired, they see less far at night and
  *  underground; exhausted, they nod off now and then; at 100 they fall
- *  asleep where they stand.
+ *  asleep where they stand, open to any monster that finds them (see
+ *  Game.Camp.stirWhileCollapsed).
  *
  *  Game.state.tiredness holds it: {level, at, stage, nextYawn, graceUntil},
  *  `at` being the game minute (Game.Clock.preciseMinutes) last counted.
@@ -115,12 +116,14 @@ Game.Tiredness = (function() {
 
     /**
      * After time has passed (a turn, or the clock running by itself): count
-     * it, and at 100 fall asleep on the spot, unless a monster is in sight.
-     * Returns true if the player collapsed.
+     * it, and at 100 fall asleep on the spot, unless a monster is in sight;
+     * in a battle, even then (the player sleeps through their turns, see
+     * Game.Battle). Returns true if the player collapsed.
      */
     function afterTime(activity, playerEid) {
         update(activity);
-        if (state().level < COLLAPSE || Game.Clock.isSleeping() || Game.Camp.monsterInSight(playerEid)) return false;
+        if (state().level < COLLAPSE || Game.Clock.isSleeping()) return false;
+        if (!Game.Battle.current() && Game.Camp.monsterInSight(playerEid)) return false;
         Game.Camp.collapse(playerEid);
         return true;
     }

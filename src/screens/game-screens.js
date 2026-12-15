@@ -422,7 +422,8 @@
     // --- Asleep on the bedroll (Game.state.sleep; see Game.Clock.startSleep) ---
 
     // Bedded down (see Game.Camp.useBedroll).
-    Game.Events.on('player.sleepStarted', () => Screens.open('sleep'));
+    // (Collapsing mid-battle, the battle screen shows the sleep: see Game.Battle.asleep.)
+    Game.Events.on('player.sleepStarted', () => { if (!Game.Battle.current()) Screens.open('sleep'); });
 
     Screens.define('sleep', {
         showsBelow: true,
@@ -439,6 +440,11 @@
             Game.Tiredness.restWhileSleeping(sleep);
             Game.BodyHeat.whileSleeping(sleep);
             Game.Hunger.whileSleeping(sleep);
+            // Collapsed in the open: a monster may find you (its battle opens over this).
+            if (Game.Camp.stirWhileCollapsed(sleep, playerEid)) {
+                Screens.close(this);
+                return;
+            }
             if (woke) {
                 Game.Camp.wakeUp(woke, playerEid, sleep);
                 Screens.close(this);

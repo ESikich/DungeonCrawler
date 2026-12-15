@@ -403,6 +403,11 @@ Game.Battle = (function() {
         const healed = hpOf(Game.world.playerEid) - hpBefore;
         tell(beats, lines);
         if (healed > 0) beat(beats, {kind: 'heal', target: 'hero', amount: healed, text: 'You regain ' + healed + ' HP.'});
+        // Hunger can finish the player between blows.
+        if (!battle.over && hpOf(Game.world.playerEid) <= 0) {
+            battle.over = 'lost';
+            beat(beats, {kind: 'fall', target: 'hero', text: 'You collapse...'});
+        }
     }
 
     // Foes no longer beside the player (a scroll blinked them away, a ward
@@ -548,6 +553,11 @@ Game.Battle = (function() {
             return battle;
         },
 
+        /** Whether the player is asleep in the battle (collapsed): their turns pass until they wake. */
+        asleep() {
+            return !!battle && !battle.over && Game.Clock.isSleeping();
+        },
+
         /**
          * A battle with monster `eid` starts (or it joins the one starting
          * this turn): `initiative` 'player' if the player approached it,
@@ -607,6 +617,7 @@ Game.Battle = (function() {
         /**
          * The player acts: {type: 'fight', target} (a foe's index), {type:
          * 'item', index} (into the pack), {type: 'guard'} or {type: 'run'}.
+         * Asleep (see asleep()), whatever the action, the turn passes.
          * Then, unless it's over or the player gets another action, the foes
          * act and the round ends. Returns the beats; beats.spent is false if
          * the action couldn't be taken (the item couldn't be used), and the
@@ -618,7 +629,14 @@ Game.Battle = (function() {
             if (!battle || battle.over) return beats;
             const playerEid = Game.world.playerEid;
 
+            if (Game.Clock.isSleeping()) {
+                beat(beats, {text: "You're fast asleep..."});
+                action = {type: 'sleep'};
+            }
             switch (action.type) {
+                case 'sleep':
+                    if (!Game.Clock.isSleeping()) return beats;
+                    break;
                 case 'talent':
                 case 'fight': {
                     let i = action.target | 0;

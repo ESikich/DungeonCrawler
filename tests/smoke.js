@@ -94,6 +94,7 @@ const {
     testFishingRules,
     testHandheldFishingButtons,
     testTiredness,
+    testCollapsedHeroIsFound,
     testSitAndWait,
     testAngler,
     testHunger,
@@ -218,6 +219,7 @@ testNewItemEffects();
 testEffectsAddUpAndWearOff();
 testBedroll();
 testTiredness();
+testCollapsedHeroIsFound();
 testSitAndWait();
 testFishingPoleDelivery();
 testFishingStorageRewards();

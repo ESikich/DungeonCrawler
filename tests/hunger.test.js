@@ -103,7 +103,7 @@ function testHunger() {
             out.bedShare = Game.state.sleep.healShare;
             Game.state.sleep = null;
 
-            // --- Starving: health drains, but never the last of it ---
+            // --- Starving: health drains, to death ---
             H.setLevel(100, true);
             H.update('rest');
             hp.hp = 50;
@@ -111,8 +111,16 @@ function testHunger() {
             out.starvedHourHp = hp.hp;
             out.starvingTag = H.tag();
             hp.hp = 2;
+            let died = 0;
+            const onDeath = () => died++;
+            Game.Events.on('player.death', onDeath);
             for (let i = 0; i < 24; i++) { C.advance(5); H.update('rest'); }
+            Game.Events.off('player.death', onDeath);
             out.starvedFloor = hp.hp;
+            out.starvedDeaths = died;
+            out.deathCause = Game.stats.deathCause;
+            hp.hp = 50;
+            Game.Screens.reset('game');
 
             // --- Food ---
             const use = item => { inv.items.push(item); return Game.Items.useInventoryItem(inv.items.length - 1); };
@@ -306,7 +314,8 @@ function testHunger() {
         `going to bed hungry should halve a night's healing: ${show}`);
 
     assert(result.starvedHourHp === 47 && result.starvingTag === 'STARVING', `starving should cost 3 HP an hour: ${show}`);
-    assert(result.starvedFloor === 1, `starving alone should never take the last HP: ${show}`);
+    assert(result.starvedFloor === 0 && result.starvedDeaths === 1 && result.deathCause === 'Starvation',
+        `starving should drain the last HP and kill, once: ${show}`);
 
     assert(result.ateRation && result.afterRation === 25 && result.rationHp === 55 && result.rationGone,
         `a trail ration should take 35 off and heal 5: ${show}`);

@@ -88,7 +88,7 @@ Tiredness (`src/gameplay/tiredness.js`) runs from 0 (rested) to 100 and builds w
 | 40 | Sleepy | Shown under the health and level bars; yawns every hour or two; you can nap; steps take 1.1× as long |
 | 65 | Tired | Sight −1 at night and underground; steps take 1.25× as long |
 | 85 | Exhausted | Sight −2; steps take 1.5× as long; a chance each turn to nod off and lose it, (level − 85) × 0.08% per game minute, not again for 50 minutes |
-| 100 | Collapse | You fall asleep where you stand for 4 hours (not with a monster in sight) |
+| 100 | Collapse | You fall asleep where you stand for 4 hours (not with a monster in sight). In a battle you collapse even with foes around. The monsters keep moving while you're out: one that reaches you starts a battle and strikes first. Asleep in a battle, your turns pass until the 4 hours are up, so you will likely die |
 
 Sleep takes it off per hour: 15 camping at night, 10 napping, 8 sheltering from a storm or collapsed. Extra sleep isn't banked; a short night leaves you partly tired. A mild first day exploring ends just sleepy at sunset.
 
@@ -101,7 +101,7 @@ Hunger (`src/gameplay/hunger.js`) runs from 0 (full) to 100 (starving). A run st
 | 40 | Peckish | Shown under the bars; your stomach growls every hour or two; tiredness builds 1.1× as fast |
 | 60 | Hungry | STR −1; a night's sleep heals half as much; tiredness builds 1.25× as fast |
 | 80 | Ravenous | STR −2; sleep doesn't heal; tiredness builds 1.5× as fast |
-| 100 | Starving | STR −3; tiredness builds 1.75× as fast; you lose 1 HP every 20 game minutes awake, but hunger alone never takes your last HP |
+| 100 | Starving | STR −3; tiredness builds 1.75× as fast; you lose 1 HP every 20 game minutes awake, and you starve to death if you don't eat |
 
 A mild first day exploring ends still fed at sunset (about 32), and you wake up nearly peckish.
 

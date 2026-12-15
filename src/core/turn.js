@@ -231,8 +231,40 @@ Game.Turn = (function() {
             return false;
         },
 
-        /** A round of a battle (Game.Battle) passes: a turn of fighting. */
+        /**
+         * The monsters take a turn while the player can't act (collapsed
+         * asleep, see Game.Camp.stirWhileCollapsed): they move, and awake
+         * ones that reach the player start a battle, striking first.
+         * Returns whether a battle started.
+         */
+        monstersAct() {
+            Game.Monsters.updateWildlife();
+            Game.Monsters.processAI();
+            processMoves();
+            Game.Vision.updateAll();
+            Game.Battle.engageAdjacent('foes');
+            return !!Game.Battle.current();
+        },
+
+        /**
+         * A round of a battle (Game.Battle) passes: a turn of fighting; or,
+         * asleep (collapsed), a turn's sleep, waking once its time is up.
+         */
         battleRound() {
+            const sleep = Game.state.sleep;
+            if (sleep) {
+                Game.Effects.tick(Game.world.playerEid);
+                Game.state.turnCount++;
+                Game.Clock.advance(Math.max(1, Game.Clock.minutesPerTurn('rest')));
+                Game.Tiredness.restWhileSleeping(sleep);
+                Game.Hunger.whileSleeping(sleep);
+                Game.BodyHeat.whileSleeping(sleep);
+                if (Game.Clock.totalMinutes() >= sleep.to) {
+                    Game.Clock.wake();
+                    addMessage('You wake with a start, in the middle of a fight!');
+                }
+                return;
+            }
             restedSince();
             passTime('fight');
         }

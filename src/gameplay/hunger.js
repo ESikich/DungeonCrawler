@@ -5,8 +5,8 @@
  *  when they're cold or wet (Game.BodyHeat). Asleep it builds slowly. Eating takes it off (fish
  *  fillets, cooked or raw, and other food). Hungry, the player is weaker
  *  and sleep heals less. They tire faster as hunger grows. Ravenous, sleep
- *  no longer heals. Starving, they lose health, though hunger alone never takes the
- *  last of it.
+ *  no longer heals. Starving, they lose health, and starve to death if they
+ *  don't eat.
  *
  *  Game.state.hunger holds it: {level, at, stage, nextGrowl, starveCarry,
  *  starveSaidAt}, `at` being the game minute (Game.Clock.preciseMinutes)
@@ -40,7 +40,7 @@ Game.Hunger = (function() {
             message: "You're starving! You're getting weaker by the minute."}
     ];
 
-    // Starving: 1 HP lost for each minutesPerHp awake, never the last one;
+    // Starving: 1 HP lost for each minutesPerHp awake, to the last one;
     // said at most once every sayEveryMinutes.
     const STARVE = {minutesPerHp: 20, sayEveryMinutes: 60};
 
@@ -117,7 +117,7 @@ Game.Hunger = (function() {
         }
     }
 
-    // `minutes` awake while starving: health goes, 1 HP at a time, but not the last.
+    // `minutes` awake while starving: health goes, 1 HP at a time, to death.
     function starve(minutes) {
         const s = state();
         const eid = Game.world.playerEid;
@@ -125,11 +125,20 @@ Game.Hunger = (function() {
         if (!hp) return;
         s.starveCarry += minutes;
         let lost = 0;
-        while (s.starveCarry >= STARVE.minutesPerHp) {
+        while (s.starveCarry >= STARVE.minutesPerHp && hp.hp > 0) {
             s.starveCarry -= STARVE.minutesPerHp;
-            if (hp.hp > 1) { hp.hp--; lost++; }
+            hp.hp--;
+            lost++;
         }
         if (!lost) return;
+        if (hp.hp <= 0) {
+            Game.stats.deathCause = 'Starvation';
+            Game.stats.killedBy = 'starvation';
+            Game.stats.endTime = Date.now();
+            addMessage('You starve to death.');
+            Game.Events.emit('player.death', {attackerId: null, attackerName: 'starvation', targetId: eid});
+            return;
+        }
         const now = Game.Clock.preciseMinutes();
         if (s.starveSaidAt === null || now - s.starveSaidAt >= STARVE.sayEveryMinutes) {
             s.starveSaidAt = now;

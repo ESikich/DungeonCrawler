@@ -232,6 +232,8 @@
             }
             this.mode = 'command';
             if (!this.battle.foes[this.target] || !this.battle.foes[this.target].alive) this.target = this.standing()[0] || 0;
+            // Asleep, the player has no choice: the turn passes.
+            if (Game.Battle.asleep()) this.act({type: 'sleep'}, now);
         },
 
         choose(now) {
@@ -279,6 +281,7 @@
             Game.Battle.end();
             Screens.close(this);
             if (lost) Screens.open('gameOver');
+            else if (Game.Clock.isSleeping() && !Screens.has('sleep')) Screens.open('sleep');   // still asleep: sleep it off
         },
 
         // --- Animations ---

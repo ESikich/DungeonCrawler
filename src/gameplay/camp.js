@@ -124,6 +124,30 @@ Game.Camp = (function() {
     }
 
     /**
+     * Collapsed where you stood, you're out in the open: the monsters keep
+     * moving while you sleep, a turn for each turn's worth of minutes gone
+     * by. One that reaches you starts a battle with its blow, and you sleep
+     * on through it, passing your turns, until the collapse runs its course
+     * (see Game.Battle). Called as the sleep moves on (the sleep screen).
+     * Returns true if a monster found the player.
+     */
+    function stirWhileCollapsed(sleep, playerEid) {
+        if (!sleep || sleep.kind !== 'collapse') return false;
+        const perTurn = Game.Clock.minutesPerTurn('rest');
+        if (!(perTurn > 0)) return false;   // (indoors turns take no time, and no monster comes)
+        if (sleep.stirredAt === undefined) sleep.stirredAt = sleep.from;
+        const now = Math.min(Game.Clock.totalMinutes(), sleep.to);
+        while (now - sleep.stirredAt >= perTurn) {
+            sleep.stirredAt += perTurn;
+            if (!Game.Turn.monstersAct()) continue;
+            Game.Tiredness.restWhileSleeping(sleep);
+            addMessage('Something found you where you fell!');
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * What's around (x, y) for camping: whether a tree, rock or water is among
      * its 8 neighbours.
      */
@@ -275,6 +299,7 @@ Game.Camp = (function() {
         bedrollShelters,
         monsterInSight,
         collapse,
+        stirWhileCollapsed,
         checkSunsetWarning,
         campSiteAt,
         campHint,

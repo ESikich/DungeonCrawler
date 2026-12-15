@@ -302,4 +302,101 @@ function testSitAndWait() {
     assert(/quarter of an hour/.test(result.said), `it should say the time passed: ${show}`);
 }
 
-module.exports = {testTiredness, testSitAndWait};
+// Collapsed where you stood, the monsters keep moving: one that reaches you
+// starts a battle with its blow, and you sleep through your turns until the
+// collapse runs out. With none about, you sleep it off. Collapsing mid-battle
+// is the same.
+function testCollapsedHeroIsFound() {
+    const result = run(`
+        (function() {
+            const out = {};
+            Game.Controller.initGame();
+            Game.ECS.getComponent(Game.world.playerEid, 'progress').level = 3;
+            Game.Dungeons.enter();
+            const eid = Game.world.playerEid;
+            const pos = Game.ECS.getComponent(eid, 'position');
+            const grid = Game.world.grid;
+            // A floor tile a few steps' walk away.
+            const seen = new Set([pos.x + ',' + pos.y]);
+            let ring = [{x: pos.x, y: pos.y}], spot = null;
+            for (let d = 1; d <= 4 && ring.length; d++) {
+                const next = [];
+                for (const p of ring) for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const q = {x: p.x + dx, y: p.y + dy};
+                    if (seen.has(q.x + ',' + q.y) || grid[q.y]?.[q.x]?.kind !== 'floor') continue;
+                    seen.add(q.x + ',' + q.y);
+                    next.push(q);
+                }
+                ring = next;
+                if (d === 4 && ring.length) spot = ring[0];
+            }
+            out.spot = !!spot;
+            const sleepThrough = () => {
+                const fell = Game.state.sleep;
+                let found = false;
+                for (let i = 1; i <= 24 && Game.state.sleep && !found; i++) {
+                    Game.Clock.updateSleep(fell.startMs + fell.durationMs * i / 24);
+                    found = Game.Camp.stirWhileCollapsed(fell, eid);
+                }
+                return found;
+            };
+
+            // Alone: the collapse runs its course.
+            Game.Places.clearEntities();
+            Game.Camp.collapse(eid);
+            out.aloneFound = sleepThrough();
+            out.aloneAsleep = Game.Clock.isSleeping();
+            out.aloneBattle = !!Game.Battle.current();
+
+            // A goblin on your trail finds you.
+            Game.Places.clearEntities();
+            const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), spot.x, spot.y);
+            Object.assign(Game.ECS.getComponent(foe, 'ai'), {active: true, lastPlayerPos: {x: pos.x, y: pos.y}});
+            Game.Tiredness.setLevel(100, true);
+            Game.Camp.collapse(eid);
+            const fell = Game.state.sleep;
+            out.found = sleepThrough();
+            out.foundAsleep = Game.Battle.asleep();
+            const battle = Game.Battle.current();
+            out.foundBattle = !!battle && battle.initiative === 'foes' && battle.foes.some(f => f.eid === foe);
+            // Asleep, a chosen attack is a turn passed: the goblin's health is untouched.
+            const foeHp = Game.ECS.getComponent(foe, 'health');
+            Object.assign(foeHp, {hp: 999, maxHp: 999});
+            const heroHp = Game.ECS.getComponent(eid, 'health');
+            Object.assign(heroHp, {hp: 100000, maxHp: 100000});
+            Game.Battle.opening();
+            const beats = Game.Battle.act({type: 'fight', target: 0});
+            out.passed = beats.spent && beats.some(b => /fast asleep/.test(b.text)) && foeHp.hp === 999;
+            // ...until the collapse's time is up.
+            let rounds = 0;
+            while (Game.Battle.asleep() && rounds < 1000) { Game.Battle.act({type: 'fight', target: 0}); rounds++; }
+            out.wokeInBattle = !Game.Clock.isSleeping() && !!Game.Battle.current() && !Game.Battle.current().over;
+            out.wokeAtEnd = Game.Clock.totalMinutes() >= fell.to;
+            out.awakeHits = Game.Battle.act({type: 'fight', target: 0}).some(b => b.actor === 'hero' && b.target === 0);
+            Game.Battle.end();
+            Game.Screens.reset('game');
+
+            // Collapsing mid-battle: asleep at once, with the foes around.
+            Game.Places.clearEntities();
+            const rat = Game.Monsters.createFromData(Game.Monsters.dataFor('rat'), spot.x, spot.y);
+            Game.Battle.begin(rat, 'player');
+            Game.Tiredness.setLevel(100, true);
+            out.collapsedInBattle = Game.Tiredness.afterTime('fight', eid) && Game.Battle.asleep();
+            Game.Clock.wake();
+            Game.Battle.end();
+            Game.Screens.reset('game');
+            Object.assign(heroHp, {hp: 100, maxHp: 100});
+
+            return out;
+        })()
+    `);
+    const show = JSON.stringify(result);
+    assert(result.spot, 'the test needs a floor tile 4 steps away: ' + show);
+    assert(!result.aloneFound && !result.aloneAsleep && !result.aloneBattle, 'with no monster about, a collapse should be slept off: ' + show);
+    assert(result.found && result.foundAsleep && result.foundBattle, 'a monster that reaches a collapsed player should open a battle they sleep in: ' + show);
+    assert(result.passed, 'asleep in a battle, the player\'s turn should pass: ' + show);
+    assert(result.wokeInBattle && result.wokeAtEnd && result.awakeHits, 'the player should wake when the collapse runs out, and fight again: ' + show);
+    assert(result.collapsedInBattle, 'at 100 the player should collapse mid-battle, foes or not: ' + show);
+}
+
+module.exports = {testTiredness, testSitAndWait, testCollapsedHeroIsFound};
