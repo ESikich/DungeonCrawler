@@ -386,4 +386,43 @@ function testHearthWarmth() {
         'a lit hearth should dry you faster up close; across the room, or cold, just the room: ' + show);
 }
 
-module.exports = {testBodyHeat, testWaders, testHearthWarmth};
+// Away from the cottage for days, its climate is brought up a little every
+// frame (Game.Cottage.keepUp), not all at once on coming back, and the room
+// comes out exactly as working it out in one go would.
+function testCottageClimateKeepsUp() {
+    const result = run(`(function() {
+        Game.Controller.initGame();
+        const home = Game.world.places[Game.Cottage.key];
+        Game.Cottage.climate();
+        const saved = structuredClone(home.climate);
+        const away = Game.Clock.totalMinutes() + 3 * 1440 + 17;
+        const setNow = t => { Game.state.day = Math.floor(t / 1440); Game.state.timeMinutes = t % 1440; };
+        setNow(away);
+        const once = structuredClone(Game.Cottage.climate());
+        // The same days again, a frame's worth at a time.
+        home.climate = structuredClone(saved);
+        home.previousClimate = null;
+        let frames = 0, biggest = 0;
+        for (let last = home.climate.at; frames < 1000; frames++) {
+            Game.Cottage.keepUp();
+            biggest = Math.max(biggest, home.climate.at - last);
+            if (home.climate.at === last) break;
+            last = home.climate.at;
+        }
+        const behind = away - home.climate.at;
+        const stepped = structuredClone(Game.Cottage.climate());
+        // Caught up, keepUp leaves the place alone (and doesn't mark it changed).
+        Game.Places.takeTouched();
+        Game.Cottage.keepUp();
+        const touched = Game.Places.takeTouched();
+        Game.Controller.initGame();
+        return {once, stepped, frames, biggest, behind, touched};
+    })()`);
+    const show = JSON.stringify(result);
+    assert(result.frames > 60 && result.biggest <= 60, 'keepUp should catch up in parts of an hour at most: ' + show);
+    assert(result.behind <= 60, 'keepUp should leave the room within an hour of now: ' + show);
+    assert(JSON.stringify(result.stepped) === JSON.stringify(result.once), 'caught up in parts, the room should be the same as at once: ' + show);
+    assert(!result.touched.includes('house:start'), 'keepUp with nothing to do should not mark the cottage changed: ' + show);
+}
+
+module.exports = {testBodyHeat, testWaders, testHearthWarmth, testCottageClimateKeepsUp};

@@ -70,6 +70,21 @@ Game.Cottage = (() => {
         return result;
     }
 
+    // The room's climate is worked out a game minute at a time from where it
+    // was last asked for. Away from the cottage nothing asks, so coming back
+    // after days would work them all out in one frame (a visible stall). So
+    // every frame it's brought up a little, until it's within CATCH_UP_LAG
+    // minutes of now; stepping it in parts gives the same room as all at once.
+    const CATCH_UP_LAG = 60;
+    const CATCH_UP_STEP = 60;   // game minutes per frame: well ahead of the clock, even asleep
+
+    function keepUp() {
+        const home = Game.world.places[key];   // (not Places.get: that notes it as changed)
+        if (!home || !home.climate) return;
+        const now = Game.Clock.totalMinutes();
+        if (now - home.climate.at > CATCH_UP_LAG) climate(home.climate.at + CATCH_UP_STEP);
+    }
+
     const hearthShare = 0.5; // A hearth warms half as much as a campfire the same number of steps away.
 
     /** Degrees (°F) the hearth adds at `pos` (whether or not it's lit: the caller asks). */
@@ -323,5 +338,5 @@ Game.Cottage = (() => {
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
+    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,keepUp,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

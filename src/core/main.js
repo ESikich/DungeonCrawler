@@ -124,6 +124,7 @@ Game.Controller = (function() {
             Game.Stairs.update();
             if (Game.world.playerEid && Game.Screens.has('game')) Game.TipUps.watch();
             if (Game.Screens.inPlay()) Game.Camp.checkSunsetWarning();
+            if (Game.world.playerEid) Game.Cottage.keepUp();
             this.updateSky();
             Game.Soundscape.update();
             messageSystem.update();

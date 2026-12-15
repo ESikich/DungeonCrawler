@@ -103,6 +103,7 @@ const {
     testOpeningDungeonGold,
     testBodyHeat,
     testHearthWarmth,
+    testCottageClimateKeepsUp,
     testWaders,
     testSoundSettings,
     testRainSoundscape,
@@ -241,6 +242,7 @@ testDragonRewards();
 testOpeningDungeonGold();
 testBodyHeat();
 testHearthWarmth();
+testCottageClimateKeepsUp();
 testWaders();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();
