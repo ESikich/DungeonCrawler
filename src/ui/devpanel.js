@@ -96,6 +96,14 @@
     }
     function heading(text) { panel.appendChild(el('h3', {text})); }
 
+    const godMode = el('input', {type: 'checkbox', role: 'switch'});
+    godMode.checked = Game.Creative.enabled;
+    godMode.addEventListener('change', () => Game.Creative.setEnabled(godMode.checked));
+    Game.Events.on('creative.changed', ({enabled}) => { godMode.checked = enabled; });
+    panel.appendChild(el('label', {class: 'row', title: 'Full health and peaceful monsters'}, [
+        godMode, el('span', {text: 'God mode'})
+    ]));
+
     const mixer = el('details', {id: 'devMixer'}, [el('summary', {text: 'Live sound mixer'})]);
     panel.appendChild(mixer);
     mixer.addEventListener('toggle', () => {

@@ -45,6 +45,7 @@ Game.Thunderbolts = (function() {
 
     /** Whether a strike landing on (x, y) hits the player; see the top of the file. */
     function hitsPlayer(x, y) {
+        if (Game.Creative.enabled) return false;
         const eid = Game.world.playerEid;
         const pos = eid && Game.ECS.getComponent(eid, 'position');
         if (!pos || Game.Camp.bedrollShelters()) return false;

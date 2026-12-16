@@ -186,6 +186,45 @@ const Game = {
 // (freshState() asks some of them, such as Game.Tackle, for their part):
 // main.js lays out placeholders, and Game.Controller.initGame a real run.
 
+// A play preference shared with the local training dashboard across tabs.
+Game.Creative = (() => {
+    const key = 'dungeonDurgon.godMode';
+    let enabled = false;
+    function read() {
+        try { return localStorage.getItem(key) === 'true'; }
+        catch { return false; }
+    }
+    function apply(value) {
+        if (enabled === value) return;
+        enabled = value;
+        Game.Events.emit('creative.changed', {enabled});
+    }
+    enabled = read();
+    if (typeof window !== 'undefined') window.addEventListener?.('storage', event => {
+        if (event.key === key || event.key === null) apply(read());
+    });
+    return {
+        get enabled() { return enabled; },
+        setEnabled(value) {
+            try { localStorage.setItem(key, String(!!value)); } catch { /* session only */ }
+            apply(!!value);
+        },
+        restorePlayer() {
+            if (!enabled || Game.world?.playerEid == null) return;
+            const player = Game.world.playerEid;
+            const hp = Game.ECS.getComponent(player, 'health');
+            if (!hp || hp.hp <= 0) return;
+            hp.hp = Game.Effects.maxHp(player);
+            Game.Hunger.setLevel(Game.Hunger.START, true);
+            Game.Tiredness.setLevel(0, true);
+            Game.BodyHeat.setLevel(0, true);
+            Game.BodyHeat.setWet(0, true);
+            if (Game.state.sleep?.kind === 'collapse') Game.Clock.wake();
+        }
+    };
+})();
+Game.Events.on('creative.changed', () => Game.Creative.restorePlayer());
+
 // How text looks. The font is Azeret Mono, bundled in assets/fonts (see
 // styles.css): monospace, with plain zeros (no slash or dot to read as an 8).
 // Its weight and size, and how much the CRT shader blurs the picture, can

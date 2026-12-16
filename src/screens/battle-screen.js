@@ -51,6 +51,14 @@
     Game.Events.on('battle.started', () => {
         if (!Screens.has('battle')) Screens.open('battle');
     });
+    Game.Events.on('creative.changed', ({enabled}) => {
+        const battle = Game.Battle.current();
+        if (enabled && battle && battle.over !== 'lost') {
+            Game.Battle.end();
+            Screens.close('battle');
+            if (Game.Clock.isSleeping() && !Screens.has('sleep')) Screens.open('sleep');
+        }
+    });
 
     const ease = p => 1 - Math.pow(1 - clamp(p, 0, 1), 3);
     const playerEid = () => Game.world.playerEid;

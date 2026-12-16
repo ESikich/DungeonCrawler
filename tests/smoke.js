@@ -57,6 +57,7 @@ const {
     testOverworldWaterAndBridgeShapes,
     testCombatDamageEvent,
     testBumpingStartsABattleAndWinningIt,
+    testGodMode,
     testSteppingBesideAMonsterGivesPlayerInitiative,
     testMonstersStartBattlesAndStrikeFirst,
     testFourEnemiesReachPlayerTogether,
@@ -200,6 +201,7 @@ testScreensPreparedAhead();
 testFallFoliage();
 testCombatDamageEvent();
 testBumpingStartsABattleAndWinningIt();
+testGodMode();
 testSteppingBesideAMonsterGivesPlayerInitiative();
 testMonstersStartBattlesAndStrikeFirst();
 testFourEnemiesReachPlayerTogether();

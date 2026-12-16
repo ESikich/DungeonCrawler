@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Overworld terrain · Dungeon Crawler</title>
+  <link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script><script defer src="/board.js"></script>
+</head>
+<body>
+  <header><div class="wrap mast"><span class="brand"><i aria-hidden="true">▦</i> Dungeon Crawler</span><span class="division">/</span> Experiment dashboard</div></header>
+  <main class="wrap">
+    <div class="intro"><div><h1>Overworld training</h1><p>Pick your favorite of the four. It earns an Elo win against each other map. Clear all drops any returning maps on the board from training.</p></div>
+      <div class="actions"><label class="god-mode" title="Full health and peaceful monsters while playing"><input type="checkbox" id="godMode" role="switch"> God mode</label><a class="play-model" href="/play" target="_blank" rel="noopener">Play current model</a><button id="boardPause" disabled>Pause training</button><button id="boardClear" disabled>Clear all</button></div>
+    </div>
+    <section aria-label="Continuous training board">
+      <div class="board-stats"><strong id="boardMode">Starting trainer…</strong>
+        <span id="boardStep"></span><span id="boardLoss"></span><span id="boardMix"></span></div>
+      <div class="board-stats pick-totals" aria-label="Blind picks this run">
+        <strong id="boardCount">Picks this run</strong><span id="pickSplit"></span><span id="pickLead"></span><span id="binSize"></span></div>
+      <div id="freshNN" class="board-stats" title="Counts votes since picks-only training began, on boards that offered a fresh NN map."></div>
+      <p id="boardMessage" role="status"></p>
+      <div id="boardCards" class="board-cards"></div>
+    </section>
+    <iframe hidden id="boardRenderer" src="/board-renderer" title="Game terrain renderer"></iframe>
+    <dialog id="mapZoom"><div><strong id="zoomCaption"></strong><button id="zoomClose">Close</button></div><canvas></canvas></dialog>
+    <details class="experiments" id="rankedBin"><summary>Training bin · Highest rated first</summary>
+      <nav class="card-head" aria-label="Training bin pages">
+        <span id="binRange" aria-live="polite"></span>
+        <div class="actions"><button id="binPrev" disabled>Previous</button><button id="binNext" disabled>Next</button></div>
+      </nav>
+      <p id="binMessage" role="status" class="hint"></p>
+      <div id="binMaps" class="bin-maps"></div>
+    </details>
+    <details class="experiments" id="liveGallery"><summary>Random samples from the live model</summary>
+      <div class="card-head"><span id="galleryStatus" role="status"></span><button id="newGallery">Generate four more</button></div>
+      <div class="live-samples" id="galleryMaps"></div>
+    </details>
+    <details class="experiments"><summary>Batch training and map inspector</summary>
+    <div class="intro"><div><h2>Overworld terrain experiment</h2><p>Neural terrain completion from a sparse map sketch.</p></div>
+      <div class="actions"><button id="sample" disabled>New samples</button><button id="train" class="primary" disabled>▶ &nbsp;Train model</button></div>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <section class="card controls" aria-labelledby="controlsTitle">
+      <div class="card-head"><h2 id="controlsTitle">Terrain controls</h2><button type="button" id="reset">Reset defaults</button></div>
+      <div class="biases">
+        <label>Forest odds <output for="forest"></output><input id="forest" type="range" min="-2" max="2" step=".25" value="0"></label>
+        <label>Water odds <output for="water"></output><input id="water" type="range" min="-2" max="2" step=".25" value="0"></label>
+        <label>Rock odds <output for="rock"></output><input id="rock" type="range" min="-2" max="2" step=".25" value="0"></label>
+      </div>
+      <p class="hint">Move a slider to preview the final map. Water odds affect both inland water and ocean. Sketch tiles stay fixed.</p>
+      <details><summary>Run settings</summary>
+        <div class="settings">
+          <fieldset><legend>Sketch and evaluation</legend>
+            <label>Hint spacing (tiles)<input type="number" id="spacing" min="2" max="8" step="1" value="4" required></label>
+            <label>World batch<select id="batch"><option value="current">Reuse displayed worlds</option><option value="fresh">Fresh worlds</option></select></label>
+            <label>Worlds to score<select id="testWorlds"><option value="">Automatic</option><option>8</option><option>16</option><option>32</option><option>64</option><option>128</option><option>256</option></select></label>
+          </fieldset>
+          <fieldset><legend>Training budget</legend>
+            <label>Training worlds<input type="number" id="trainWorlds" min="8" max="2048" value="512" required></label>
+            <label>Epochs<input type="number" id="epochs" min="1" max="150" value="50" required></label>
+            <label>Learning rate<input type="number" id="learningRate" min=".0001" max=".01" step=".0001" value=".002" required></label>
+          </fieldset>
+          <fieldset><legend>Training penalties</legend>
+            <label>Extra weight near bridges<input type="number" id="bridgeWeight" min="0" max="20" step=".5" value="5" required></label>
+            <label>Isolated water penalty<input type="number" id="waterPenalty" min="0" max="20" step=".5" value="4" required></label>
+          </fieldset>
+        </div>
+      </details>
+    </section>
+    <div class="workspace">
+      <section class="card viewer"><div class="card-head"><h2>Map inspector</h2><span class="mono" id="coordinate">—</span></div>
+        <div class="maps">
+          <figure><div class="map-label"><strong>Batch sample</strong><span class="epoch" id="mapEpoch"></span></div>
+            <canvas id="prediction" aria-label="Selected batch sample"></canvas></figure>
+        </div>
+        <div id="legend" class="legend"></div>
+        <div class="samples-head"><h3>Sample worlds</h3><span id="seed" class="mono"></span></div>
+        <div class="samples" id="samples" aria-label="Select a sample world"></div>
+        <p id="rule" class="sample-rule"></p>
+        <div class="like-actions"><button id="likeMap" aria-pressed="false" disabled>♡ Like this map</button>
+          <a href="#likedMaps" id="likedLink">View liked maps</a></div>
+      </section>
+      <aside class="card training">
+        <div class="card-head"><h2>Training</h2><span id="status" role="status">Connecting</span></div>
+        <div class="epoch-block"><span class="label">Selected epoch</span><div class="big" id="epoch">—</div></div>
+        <div class="timeline"><button id="play" aria-label="Play epoch history" disabled>▶</button><input id="scrub" type="range" min="0" max="0" value="0" aria-label="Training epoch" disabled></div>
+        <div class="loss-head"><h3>Training loss</h3><b class="mono" id="loss">—</b></div>
+        <canvas id="chart" width="560" height="130" role="img" aria-label="Training loss by epoch"></canvas>
+        <dl><div><dt>Training worlds</dt><dd id="worlds">—</dd></div><div><dt>Compute</dt><dd id="device">—</dd></div></dl>
+        <p id="progress">Loading run…</p>
+      </aside>
+    </div>
+    <section id="likedMaps" class="card preferences"><div class="card-head">
+      <h2>Liked maps</h2><button class="primary" id="findSimilar" disabled>Find similar maps</button></div>
+      <p class="hint">Like maps in the inspector or the results below. Each search compares terrain coverage, patch boundaries, and layout on fresh worlds.</p>
+      <div class="favorites" id="favorites" aria-label="Saved examples"></div>
+      <p class="hint" id="searchStatus" role="status">Choose a map in the inspector to start.</p>
+      <div class="matches" id="matches" aria-label="Similar maps"></div>
+    </section>
+    <section class="card results"><div class="card-head"><h2>Constraint checks</h2><span class="mono" id="tested"></span></div>
+      <p id="scoredSettings"></p>
+      <div class="table-scroll"><table><thead><tr><th>Terrain source</th><th>Maps passing</th><th>Hidden tile accuracy</th><th>Isolated water¹</th><th>Invalid bridges¹</th><th>Cut-off caves¹</th></tr></thead>
+        <tbody id="metrics"></tbody></table></div>
+      <p>¹ Counts are maps with a violation. Bridge and cave checks show the number of affected maps out of those containing that feature.</p>
+    </section>
+    </details>
+  </main>
+</body></html>

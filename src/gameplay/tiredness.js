@@ -74,7 +74,7 @@ Game.Tiredness = (function() {
     // Set the level; going up a stage says so, and starts the yawns.
     function setLevel(level, quiet = false) {
         const s = state();
-        s.level = Math.max(0, Math.min(COLLAPSE, level));
+        s.level = Game.Creative.enabled ? 0 : Math.max(0, Math.min(COLLAPSE, level));
         const index = stageIndex(s.level);
         if (index > s.stage && !quiet) addMessage(STAGES[index].message);
         if (index > 0 && (s.stage === 0 || s.nextYawn === null)) scheduleYawn(s);
@@ -106,7 +106,7 @@ Game.Tiredness = (function() {
         const now = Game.Clock.preciseMinutes();
         const gap = s.at === null ? 0 : now - s.at;
         s.at = now;
-        if (Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
+        if (Game.Creative.enabled || Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
         setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * weatherFactor() * Game.Hunger.tirednessFactor() * Game.Waders.tiringFactor(activity));
         if (s.stage > 0 && s.nextYawn !== null && now >= s.nextYawn) {
             addMessage(YAWNS[Math.floor(Math.random() * YAWNS.length)]);

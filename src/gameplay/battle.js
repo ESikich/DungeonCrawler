@@ -565,6 +565,7 @@ Game.Battle = (function() {
          * the player join in.
          */
         begin(eid, initiative) {
+            if (Game.Creative.enabled) return;
             if (battle) {
                 join(eid);
                 return;
@@ -579,6 +580,7 @@ Game.Battle = (function() {
 
         /** Start a battle with nearby awake monsters. The approaching side acts first. */
         engageAdjacent(initiative) {
+            if (Game.Creative.enabled) return;
             const first = beside().find(ready);
             if (first !== undefined) this.begin(first, initiative);
         },

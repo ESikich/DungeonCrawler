@@ -229,6 +229,7 @@ Game.Save = (function() {
             if (key.startsWith(PLACE)) Game.world.places[key.slice(PLACE.length)] = revive(saved[key]);
         }
         Game.ECS.restore(core.ecs);
+        Game.Creative.restorePlayer();
         // The live place's things are the entities just put back, so its grid is all to show.
         Game.world.grid = Game.world.places[Game.Places.liveKey()].grid;
         if (Game.Areas.where() === 'cottage') Game.Cottage.placeTrainer();

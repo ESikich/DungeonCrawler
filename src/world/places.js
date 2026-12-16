@@ -122,9 +122,10 @@ Game.Places = (function() {
     }
 
     function generateOverworld(section) {
-        const grid = Game.OverworldGen.generateOverworldSection(section).grid;
-        Game.OverworldGen.matchOverworldSeams(grid, section);
-        return grid;
+        const gen = Game.OverworldGen;
+        const {grid, entrance} = gen.generateOverworldSection(section);
+        gen.matchOverworldSeams(grid, section);
+        return gen.completeTerrain?.(grid, entrance, section) ?? grid;
     }
 
     /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */
