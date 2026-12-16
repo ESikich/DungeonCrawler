@@ -300,6 +300,7 @@ Game.WeatherView = (function() {
     // colours (warmed) while the rest of the night stays dark.
     let tintCanvas = null;
     let tintCtx = null;
+    let tintFor = '';       // the light the tint was drawn in (its lights flicker on the scenery clock)
 
     function campfireLights() {
         const fires = Game.Slide.active() ? [] : Game.Campfire.fires();
@@ -334,7 +335,15 @@ Game.WeatherView = (function() {
             tintCanvas = document.createElement('canvas');
             tintCtx = tintCanvas.getContext('2d');
         }
-        if (tintCanvas.width !== W || tintCanvas.height !== H) { tintCanvas.width = W; tintCanvas.height = H; }
+        const key = light.join(',') + '|' + lights.length;
+        if (tintCanvas.width !== W || tintCanvas.height !== H) { tintCanvas.width = W; tintCanvas.height = H; tintFor = ''; }
+        // Between scenery ticks (only someone moved) the fires burn as they did.
+        if (key === tintFor && Game.Frame && !Game.Frame.scenery()) {
+            ctx.drawImage(tintCanvas, 0, 0);
+            ctx.restore();
+            return;
+        }
+        tintFor = key;
         tintCtx.globalCompositeOperation = 'source-over';
         tintCtx.fillStyle = `rgb(${light.join(',')})`;
         tintCtx.fillRect(0, 0, W, H);

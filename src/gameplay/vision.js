@@ -118,6 +118,9 @@ Game.Vision = (function() {
     }
 
     return {
+        /** Sight updates so far: what the dungeon's darkness was drawn for (Game.Renderer.renderLighting). */
+        updates: 0,
+
         Mask,
         mask,
         revive,
@@ -145,6 +148,8 @@ Game.Vision = (function() {
          * (the minimap's fog of war, and dungeon floors as they were left).
          */
         update(eid) {
+            Game.Frame?.invalidate();
+            this.updates++;
             const pos = Game.ECS.getComponent(eid, 'position');
             const v = Game.ECS.getComponent(eid, 'vision');
             if (!pos || !v) return;

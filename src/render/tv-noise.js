@@ -41,5 +41,19 @@ window.addEventListener('load', function() {
     requestAnimationFrame(renderNoise);
   }
 
-  renderNoise();
+  // Only without the WebGL CRT shader, which draws its own static (and only
+  // on the frames the game draws). It isn't known to work until its first
+  // frame, so the static waits a moment and starts if it's still needed.
+  let running = false;
+  Game.TvNoise = {
+    start() {
+      if (running) return;
+      running = true;
+      canvas.style.display = '';
+      renderNoise();
+    }
+  };
+  setTimeout(() => {
+    if (!document.getElementById('crtScreen')?.classList.contains('webgl-crt')) Game.TvNoise.start();
+  }, 1500);
 });

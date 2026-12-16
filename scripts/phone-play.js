@@ -20,7 +20,8 @@
  *                    trace of the walk and of the dungeon, the ms per second each
  *                    thread spends in tasks (renderer main, its compositor, GPU
  *                    main, viz compositor), wall and CPU. The fps cap hides work
- *                    that this shows.
+ *                    that this shows. Adds an idle leg (standing still, IDLE_MS)
+ *                    after each walk, and the frames the game drew per second.
  *   --url U          play the game at U (the tab is sent there first), e.g. a
  *                    second server with the code to compare against
  *   --label NAME     name for the results file (default phone)
@@ -96,6 +97,12 @@ const OVERWORLD_LEGS = 10;
 // How many steps of a leg to take on each side of the edge, at most.
 const LEG_STEPS = 9;
 const DUNGEON_ROUTE = [['right', 2000], ['down', 2000], ['left', 2000], ['up', 2000]];
+// --busy: how long to stand still after each walk (no touch, nothing moving
+// but the scenery), where drawing only what changed saves the most.
+const IDLE_MS = 20000;
+// Frames the game drew (Game.Frame.drawn, where the page has it).
+// (Game is a const of the page's scripts, not a property of window.)
+const DRAWN = `typeof Game !== 'undefined' && Game.Frame ? Game.Frame.drawn : 0`;
 
 // --- adb ---
 function findAdb() {
@@ -373,6 +380,18 @@ const BUSY_THREADS = {
     VizCompositorThread: 'viz compositor'
 };
 
+/** Busy time while standing still for IDLE_MS, and the frames drawn per second. */
+async function idleBusy(cdp) {
+    await sleep(1500);      // the last step's glide and the camera settle
+    const stop = await startTrace(cdp, BUSY_TRACE);
+    const drawn = await cdp.eval(DRAWN), at = Date.now();
+    await sleep(IDLE_MS);
+    const drew = await cdp.eval(DRAWN) - drawn, seconds = (Date.now() - at) / 1000;
+    const out = busyFromTrace(await stop());
+    out.drawnPerSecond = Math.round(drew / seconds * 10) / 10;
+    return out;
+}
+
 /**
  * Busy ms per second of each of BUSY_THREADS over a trace: the time inside
  * top-level tasks (nested ones counted once), on the wall clock and in CPU
@@ -468,6 +487,11 @@ async function play(cdp, run, stamp) {
         if (file) stats.trace = file;
         if (busy) stats.busy = {overworld: busyFromTrace(events)};
     }
+    if (busy) {
+        await cdp.eval(NOON);
+        await cdp.eval(CLEAR_FOES);
+        stats.busy.overworldIdle = await idleBusy(cdp);
+    }
     // Into the dungeon by its own stairs (the fade), wherever the walk ended.
     await cdp.eval('window.__phonePlay.on = true');
     await cdp.eval('Game.Stairs.take(() => Game.Dungeons.enter()), 0');
@@ -477,6 +501,7 @@ async function play(cdp, run, stamp) {
     const stopBusy = busy ? await startTrace(cdp, BUSY_TRACE) : null;
     for (const [dir, ms] of DUNGEON_ROUTE) await hold(cdp, geo, dir, ms, stats);
     if (stopBusy) stats.busy.dungeon = busyFromTrace(await stopBusy());
+    if (busy) stats.busy.dungeonIdle = await idleBusy(cdp);
     await cdp.eval('window.__phonePlay.on = false');
 
     const after = await cdp.eval(LAYOUT);
@@ -548,8 +573,8 @@ async function play(cdp, run, stamp) {
             (r.trace ? `\n  trace: ${r.trace}` : ''));
         console.table(r.byScreen);
         if (r.busy) for (const area in r.busy) {
-            const {seconds, ...threads} = r.busy[area];
-            console.log(`  busy, ${area} (${seconds} s), ms per second:`);
+            const {seconds, drawnPerSecond, ...threads} = r.busy[area];
+            console.log(`  busy, ${area} (${seconds} s${drawnPerSecond ? ', ' + drawnPerSecond + ' frames drawn/s' : ''}), ms per second:`);
             console.table(Object.fromEntries(Object.entries(threads).map(([k, v]) => [k, v || {wallMsPerS: '-', cpuMsPerS: '-'}])));
         }
     }

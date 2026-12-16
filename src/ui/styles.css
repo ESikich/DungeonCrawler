@@ -103,11 +103,13 @@ body::before {
   background: var(--primary-glow);
   border-radius: 50%;
   box-shadow: 0 0 10px var(--primary-glow);
-  animation: powerLED 2s ease-in-out infinite alternate;
+  /* Pulsed by Game.CRT on the frames the game draws (between 0.75 and
+     0.9, as the powerLED animation did) rather than animated by CSS, which
+     made the browser redraw the screen every refresh. */
+  opacity: var(--led, 0.82);
   z-index: 3;
 }
 
-@keyframes powerLED { from { opacity: 0.75; } to { opacity: 0.9; } }
 
 /* FIXED: Game container preserves transforms */
 .game-container {
@@ -281,6 +283,18 @@ canvas {
     height: auto;
   }
 }
+
+/* With the WebGL shader running, it draws the flicker, the static, the
+   glass and the grade itself, and only on the frames the game draws
+   (CRTShader.CSS in crt-shader.js). As CSS they made the browser redraw the
+   whole screen every refresh, picture changed or not. The game canvas
+   behind it is the shader's input, not shown, unless the profiler switches
+   the shader off. */
+.webgl-crt canvas { animation: none; }
+.webgl-crt #noiseCanvas { display: none; }
+.crt-screen.webgl-crt::after { display: none; }
+.game-container:has(> .crt-screen.webgl-crt) { filter: none; }
+.crt-screen.webgl-crt.crt-shown #gameCanvas { visibility: hidden; }
 
 @media (max-width: 768px) and (max-aspect-ratio: 860 / 800) {
   .crt-container { width: calc(100vw - 16px); }

@@ -97,6 +97,7 @@ Game.Places = (function() {
 
     /** Make place `key` the live one: its grid and the things there. */
     function show(key) {
+        Game.Frame?.invalidate();
         const place = touch(key);
         clearEntities();
         Game.world.grid = Game.Tile.shareGrid(place.grid);

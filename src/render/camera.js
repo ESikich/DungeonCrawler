@@ -28,6 +28,7 @@ Game.Camera = (function() {
     // where the focus wants it (see shiftToFocus) over about PAN_MS.
     const PAN_MS = 90;
     const pan = {x: 0, y: 0, at: 0};
+    let easing = false;     // the view still catching up with the player (see moving)
 
     // The view's size on screen: whole pixels per tile, so tile edges land
     // on pixels (at a fraction they blur and the gaps show as lines).
@@ -110,6 +111,9 @@ Game.Camera = (function() {
             pan.at = now;
             pan.x += (to.x - pan.x) * k;
             pan.y += (to.y - pan.y) * k;
+            // Still easing while it's more than a quarter of a screen pixel
+            // off: drawn in whole screen pixels, less than that doesn't show.
+            easing = Math.max(Math.abs(to.x - pan.x), Math.abs(to.y - pan.y)) * f.scale > 0.25;
             centre.x += pan.x;
             centre.y += pan.y;
         } else {
@@ -136,10 +140,14 @@ Game.Camera = (function() {
     return {
         COLS, ROWS, PANEL_PX, view, focused,
 
-        /** Draw at places in the world from here on (until end): zoomed and clipped to the view. */
-        begin(ctx) {
+        /** Whether the view is still easing towards the player (Game.Frame draws every refresh while it is). */
+        moving() {
+            return easing && !!Game.handheld && Game.handheld();
+        },
+
+        /** Draw at places in the world from here on (until end): zoomed and clipped to the view (`v`: view(), if it's been asked already this frame). */
+        begin(ctx, v = view()) {
             ctx.save();
-            const v = view();
             if (!v) return;
             ctx.beginPath();
             ctx.rect(v.x, v.y, v.w, v.h);

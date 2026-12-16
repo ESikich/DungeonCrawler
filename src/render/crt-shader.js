@@ -74,6 +74,14 @@ class CRTShader {
       uniform vec2 uTexel;     // one source pixel, in texture coordinates
       uniform float uBlur;     // Gaussian sigma in source pixels (0 = sharp)
       uniform float uScanLines; // scanlines from top to bottom (see scanlineCount)
+      // What the page's CSS used to lay over the picture, here so the whole
+      // CRT look is this one pass (see CRTShader.CSS):
+      uniform vec3 uFlicker;    // the canvases' flicker: contrast, brightness, saturate (1,1,1 = off)
+      uniform vec3 uGrade;      // the screen's grade: brightness, contrast, saturate (1,1,1 = off)
+      uniform vec2 uStaticGrid; // the TV static's cells across and down
+      uniform float uStaticSeed; // a new pattern each frame drawn
+      uniform float uStatic;    // the static sheet's opacity (0 = off)
+      uniform bool uOverlay;    // the glass: a soft highlight in the middle, darker towards the rim
 
       // The game picture softened like a CRT's beam: a 5x5 Gaussian around uv.
       vec4 softened(vec2 uv) {
@@ -104,6 +112,20 @@ class CRTShader {
       float random(vec2 st) {
         return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
       }
+
+      // Into 0-1 (GLSL's clamp, spelt out).
+      vec3 unit(vec3 c) { return min(max(c, 0.0), 1.0); }
+      float unit(float x) { return min(max(x, 0.0), 1.0); }
+
+      // CSS filter functions, each clamped as the browser does.
+      vec3 cssSaturate(vec3 c, float s) {
+        return unit(vec3(
+          (0.213 + 0.787 * s) * c.r + (0.715 - 0.715 * s) * c.g + (0.072 - 0.072 * s) * c.b,
+          (0.213 - 0.213 * s) * c.r + (0.715 + 0.285 * s) * c.g + (0.072 - 0.072 * s) * c.b,
+          (0.213 - 0.213 * s) * c.r + (0.715 - 0.715 * s) * c.g + (0.072 + 0.928 * s) * c.b));
+      }
+      vec3 cssContrast(vec3 c, float k) { return unit((c - 0.5) * k + 0.5); }
+      vec3 cssBrightness(vec3 c, float k) { return unit(c * k); }
 
       void main() {
         vec2 uv = curve(vTextureCoord);
@@ -146,12 +168,41 @@ class CRTShader {
         vignette = pow(vignette, 0.25);
         color.rgb *= vignette;
 
-        // edge fade
+        // Past the curved edge: black (it was the canvas's CSS background).
+        vec3 c = unit(color.rgb);
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-          color = vec4(0.0);
+          c = vec3(0.0);
         }
 
-        gl_FragColor = color;
+        // The flicker (contrast, brightness, saturate, in that order).
+        c = cssSaturate(cssBrightness(cssContrast(c, uFlicker.x), uFlicker.y), uFlicker.z);
+
+        // TV static: a black sheet (the static canvas's CSS background)
+        // with faint coloured specks in about a quarter of its cells, laid
+        // over the picture at uStatic.
+        if (uStatic > 0.0) {
+          vec2 cell = floor(vTextureCoord * uStaticGrid);
+          vec3 sheet = vec3(0.0);
+          if (random(cell + uStaticSeed) < 0.24) {
+            sheet = vec3(random(cell + uStaticSeed + 17.0), random(cell + uStaticSeed + 41.0), random(cell + uStaticSeed + 73.0)) * (38.0 / 255.0);
+          }
+          c = mix(c, sheet, uStatic);
+        }
+
+        // The glass: a highlight in the middle, darkening towards the rim
+        // (two elliptical gradients over a box 10% bigger than the screen).
+        if (uOverlay) {
+          float t = length((vTextureCoord - 0.5) / 0.55) / 1.41421356;
+          float rim = 0.45 * unit((t - 0.56) / 0.44);
+          c *= 1.0 - rim;
+          float shine = 0.09 * unit(1.0 - t / 0.32);
+          c = c * (1.0 - shine) + shine;
+        }
+
+        // The screen's grade (brightness, contrast, saturate).
+        c = cssSaturate(cssContrast(cssBrightness(c, uGrade.x), uGrade.y), uGrade.z);
+
+        gl_FragColor = vec4(c, 1.0);
       }
     `;
 
@@ -174,6 +225,12 @@ class CRTShader {
         uTexel: this.gl.getUniformLocation(this.shaderProgram, 'uTexel'),
         uBlur: this.gl.getUniformLocation(this.shaderProgram, 'uBlur'),
         uScanLines: this.gl.getUniformLocation(this.shaderProgram, 'uScanLines'),
+        uFlicker: this.gl.getUniformLocation(this.shaderProgram, 'uFlicker'),
+        uGrade: this.gl.getUniformLocation(this.shaderProgram, 'uGrade'),
+        uStaticGrid: this.gl.getUniformLocation(this.shaderProgram, 'uStaticGrid'),
+        uStaticSeed: this.gl.getUniformLocation(this.shaderProgram, 'uStaticSeed'),
+        uStatic: this.gl.getUniformLocation(this.shaderProgram, 'uStatic'),
+        uOverlay: this.gl.getUniformLocation(this.shaderProgram, 'uOverlay'),
       },
     };
   }
@@ -300,6 +357,20 @@ class CRTShader {
     const shown = this.canvas.clientWidth || sourceCanvas.width;
     this.gl.uniform1f(this.programInfo.uniformLocations.uBlur, this.settings.blur * sourceCanvas.width / shown);
     this.gl.uniform1f(this.programInfo.uniformLocations.uScanLines, this.scanLines || 240);
+    const css = CRTShader.CSS, skip = (typeof Game !== 'undefined' && Game.Perf && Game.Perf.skip) || {};
+    const filters = !skip.cssFilters;
+    // The flicker: eased back and forth between its two looks.
+    const phase = (performance.now() / 1000 / css.flickerSeconds) % 2;
+    const p = phase > 1 ? 2 - phase : phase, e = p * p * (3 - 2 * p);
+    const f0 = css.flickerFrom, f1 = css.flickerTo;
+    if (filters) this.gl.uniform3f(this.programInfo.uniformLocations.uFlicker, f0[0] + (f1[0] - f0[0]) * e, f0[1] + (f1[1] - f0[1]) * e, f0[2] + (f1[2] - f0[2]) * e);
+    else this.gl.uniform3f(this.programInfo.uniformLocations.uFlicker, 1, 1, 1);
+    const grade = filters ? css.grade : [1, 1, 1];
+    this.gl.uniform3f(this.programInfo.uniformLocations.uGrade, grade[0], grade[1], grade[2]);
+    this.gl.uniform2f(this.programInfo.uniformLocations.uStaticGrid, css.staticCells[0], css.staticCells[1]);
+    this.gl.uniform1f(this.programInfo.uniformLocations.uStaticSeed, Math.floor(Math.random() * 1000));
+    this.gl.uniform1f(this.programInfo.uniformLocations.uStatic, skip.noise ? 0 : css.staticOpacity);
+    this.gl.uniform1i(this.programInfo.uniformLocations.uOverlay, !skip.cssOverlays);
 
     // Texture binding
     this.gl.activeTexture(this.gl.TEXTURE0);
@@ -324,6 +395,23 @@ class CRTShader {
 // The most pixels the shader canvas gets (about 2560 x 1440).
 CRTShader.MAX_PIXELS = 3.7e6;
 
+// What styles.css lays over the screen without the shader, done in the
+// shader with it (the CSS is turned off under .webgl-crt): the canvases'
+// crtFlicker animation, the TV static canvas (tv-noise.js: 200 x 175 cells,
+// a speck of alpha 38/255 in about a quarter, on the canvas's black CSS
+// background, at opacity 0.18: it also darkens the picture by 18%),
+// the .crt-screen::after glass and the .game-container filter. Drawn here,
+// they cost nothing on a frame that isn't drawn; as CSS, the browser
+// redrew the whole screen every refresh to animate them.
+CRTShader.CSS = {
+  flickerSeconds: 1.2,
+  flickerFrom: [1.04, 1.04, 1.12],    // contrast, brightness, saturate
+  flickerTo: [1.08, 1.02, 1.16],
+  grade: [1.2, 1.0, 1.3],             // brightness, contrast, saturate
+  staticCells: [200, 175],
+  staticOpacity: 0.18
+};
+
 // Initialize CRT effects when the page loads
 window.addEventListener('load', function () {
   const gameCanvas   = document.getElementById('gameCanvas');
@@ -335,9 +423,10 @@ window.addEventListener('load', function () {
   function useCssCrtCurve() {
     shaderCanvas.style.display = 'none';
     if (crtScreen) {
-      crtScreen.classList.remove('webgl-crt');
+      crtScreen.classList.remove('webgl-crt', 'crt-shown');
       crtScreen.classList.add('css-crt-curve');
     }
+    if (Game.TvNoise) Game.TvNoise.start();
   }
 
   // Made the first time it's needed. On the handheld too: measured on a
@@ -355,25 +444,47 @@ window.addEventListener('load', function () {
     return false;
   }
 
-  (function renderCRT() {
-    if (!crtShader && !start()) return;
-    shaderCanvas.style.display = 'block';
-    // The shader draws the scanlines; the CSS ones are the fallback's.
-    if (crtScreen) crtScreen.classList.add('webgl-crt');
-    if (Game.state) crtShader.setOutdoors(Game.Areas.outdoors());
-    // The softening, as set in the dev panel (Game.Display).
-    if (Game.Display) crtShader.settings.blur = Game.Display.settings.blur;
-    if (!Game.Perf.skip.crt) {
+  // After each frame the game draws (Game.Frame): nothing is drawn, here
+  // or on the page, on a refresh where the picture didn't change.
+  let failed = false;
+  // The power LED's slow pulse (0.75 to 0.9 and back every 4 s), set a few
+  // times a second at most, in steps too small to see.
+  const console_ = document.querySelector('.crt-container');
+  let ledAt = 0, led = null;
+  function pulseLed() {
+    const now = performance.now();
+    if (!console_ || now - ledAt < 100) return;
+    ledAt = now;
+    const phase = (now / 2000) % 2, p = phase > 1 ? 2 - phase : phase;
+    const value = Math.round((0.75 + 0.15 * p * p * (3 - 2 * p)) * 100) / 100;
+    if (value !== led) console_.style.setProperty('--led', led = value);
+  }
+  Game.CRT = {
+    present() {
+      pulseLed();
+      if (failed || (!crtShader && !start())) { failed = true; return; }
+      shaderCanvas.style.display = 'block';
+      // The shader draws the scanlines, static, flicker and glass; the
+      // CSS ones are the fallback's.
+      if (crtScreen) {
+        crtScreen.classList.add('webgl-crt');
+        // The game canvas only shows if the shader is switched off (Game.Perf).
+        crtScreen.classList.toggle('crt-shown', !Game.Perf.skip.crt);
+      }
+      if (Game.state) crtShader.setOutdoors(Game.Areas.outdoors());
+      // The softening, as set in the dev panel (Game.Display).
+      if (Game.Display) crtShader.settings.blur = Game.Display.settings.blur;
+      if (Game.Perf.skip.crt) return;
       // The upload waits for the game canvas's pending drawing, so this
       // section can include GPU work queued by the renderer.
       const t = Game.Perf.begin();
       const ok = crtShader.render(gameCanvas);
       Game.Perf.end('crt', t);
       if (ok === false) {
+        failed = true;
         useCssCrtCurve();
-        return;
       }
     }
-    requestAnimationFrame(renderCRT);
-  })();
+  };
+  if (Game.Frame) Game.Frame.invalidate();
 });

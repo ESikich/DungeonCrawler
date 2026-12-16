@@ -146,6 +146,34 @@
         }
     }
 
+    // ---------- Drawing (Game.Frame) ----------
+    heading('DRAWING');
+    const frames = Game.Frame;
+    const onDemand = el('input', {type: 'checkbox', title: 'Unticked: draw every refresh, as before'});
+    onDemand.addEventListener('change', () => { frames.enabled = onDemand.checked; frames.invalidate(); onDemand.blur(); });
+    panel.appendChild(el('div', {class: 'row'}, [onDemand, el('label', {class: 'name', text: 'On demand'})]));
+    // The scenery's clock: 0 is the usual (by where you are), else a fixed rate.
+    const hzSlider = el('input', {type: 'range', min: 0, max: 60, step: 1});
+    const hzVal = el('span', {class: 'val'});
+    hzSlider.addEventListener('input', () => { frames.hz = Number(hzSlider.value) || null; });
+    hzSlider.addEventListener('change', () => hzSlider.blur());
+    panel.appendChild(el('div', {class: 'row'}, [el('label', {class: 'name', text: 'Scenery'}), hzSlider, hzVal]));
+    const drawnLabel = el('span', {class: 'hint'});
+    panel.appendChild(el('div', {class: 'row'}, [drawnLabel]));
+    let drawnAt = performance.now(), drawnBefore = frames.drawn, sceneryBefore = frames.sceneryDrawn;
+    function refreshDrawing() {
+        onDemand.checked = frames.enabled;
+        if (document.activeElement !== hzSlider) hzSlider.value = frames.hz || 0;
+        const {outdoors, falling, indoors} = frames.SCENERY_HZ;
+        hzVal.textContent = frames.hz ? frames.hz + ' Hz' : `auto (${outdoors}/${falling}/${indoors})`;
+        const now = performance.now(), seconds = (now - drawnAt) / 1000;
+        if (seconds < 1) return;
+        drawnLabel.textContent = `drawn ${Math.round((frames.drawn - drawnBefore) / seconds)}/s, scenery ${Math.round((frames.sceneryDrawn - sceneryBefore) / seconds)}/s`;
+        drawnAt = now;
+        drawnBefore = frames.drawn;
+        sceneryBefore = frames.sceneryDrawn;
+    }
+
     // ---------- Date & time ----------
     heading('DATE & TIME');
     const dateInput = el('input', {type: 'date'});
@@ -301,6 +329,7 @@
     function refresh() {
         if (!panel.classList.contains('open')) return;
         refreshText();
+        refreshDrawing();
         if (!W() || !Game.Screens.has('game')) return;
         const day = Game.Clock.day();
         if (document.activeElement !== dateInput) dateInput.value = dateValue(day);

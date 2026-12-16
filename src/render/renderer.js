@@ -18,6 +18,7 @@ Game.Renderer = (function() {
     let ctx = null;
     let lightCanvas = null;
     let lightCtx = null;
+    const lightKey = {};          // what lightCanvas was drawn for (renderLighting)
     const tileImages = {};
     const cottageWindowsOnScreen = [];
     const caveTorchesOnScreen = [];
@@ -50,7 +51,7 @@ Game.Renderer = (function() {
 
     function loadTileImage(name, src) {
         const image = new Image();
-        image.onload = () => { groundVersion++; };
+        image.onload = () => { groundVersion++; Game.Frame?.invalidate(); };
         image.src = src;
         tileImages[name] = image;
     }
@@ -618,6 +619,137 @@ Game.Renderer = (function() {
             }
         }
         drawPixelsAt(floor.surface, at[0], at[1]);
+    }
+
+    // Layers of the world kept on surfaces the size of the view, redrawn only
+    // when the scenery ticks or something in them changed (Game.Frame.scenery())
+    // and copied as they were in between: a frame drawn because someone moved,
+    // the view glided or a key was pressed then draws only the people and what
+    // changes with them. On the handheld a surface reaches a tile past the view
+    // on every side, and the view moves in whole screen pixels, so while it
+    // glides the surface is copied that many pixels over: the same pixels as
+    // drawing the layer there. Past the margin, at a new zoom or shaking, it's
+    // drawn afresh.
+    //   scene: below the people: ground, plants, water, shadows, falling
+    //     leaves, trees and buildings (renderGrid), on black (the canvas under
+    //     it). The torches and windows found drawing it are kept with it, as
+    //     their flames go on top of the night.
+    //   veil: over them, outdoors: fog, and rain or snow (which moves on
+    //     with the scenery clock: its drops stay put between ticks).
+    function worldLayer(backdrop) {
+        return {backdrop, surface: null, brush: null, grid: null, scale: 0, left: 0, top: 0, shaking: false, smooth: null};
+    }
+    const scene = worldLayer('black');
+    const veil = worldLayer(null);
+
+    // Draw `layer` with paint() (onto ctx, under the camera) if it's due, and
+    // copy it onto the canvas. `view`: the camera's (null without one).
+    function drawLayer(layer, grid, view, shake, paint) {
+        const main = ctx;
+        if (!main.getTransform().isIdentity) {
+            // (Not seen: drawn under some other transform, the layer goes straight on.)
+            layer.grid = null;
+            withCamera(view, shake, paint);
+            return;
+        }
+        const scale = view ? view.scale : 1;
+        const margin = view ? Math.ceil(Game.config.TILE_SIZE * scale) : 0;
+        const width = view ? view.w + 2 * margin : canvas.width;
+        const height = view ? view.h + 2 * margin : canvas.height;
+        const shaking = !!(shake.x || shake.y);
+        // How far the view has moved since the surface was drawn, in screen pixels.
+        let dx = view ? Math.round((view.left - layer.left) * scale) : 0;
+        let dy = view ? Math.round((view.top - layer.top) * scale) : 0;
+        if (Game.Frame.scenery() || !layer.surface || layer.grid !== grid || layer.scale !== scale
+            || layer.surface.width !== width || layer.surface.height !== height || shaking || layer.shaking
+            || layer.smooth !== main.imageSmoothingEnabled || Math.abs(dx) > margin || Math.abs(dy) > margin) {
+            if (!layer.surface) layer.surface = document.createElement('canvas');
+            if (layer.surface.width !== width || layer.surface.height !== height) {
+                layer.surface.width = width;        // also clears it and its drawing state
+                layer.surface.height = height;
+                layer.brush = null;
+            }
+            const brush = layer.brush || (layer.brush = layer.surface.getContext('2d'));
+            brush.setTransform(1, 0, 0, 1, 0, 0);
+            brush.globalAlpha = 1;
+            brush.globalCompositeOperation = 'source-over';
+            if (layer.backdrop) {
+                brush.fillStyle = layer.backdrop;
+                brush.fillRect(0, 0, width, height);
+            } else {
+                brush.clearRect(0, 0, width, height);
+            }
+            brush.imageSmoothingEnabled = main.imageSmoothingEnabled;
+            brush.imageSmoothingQuality = main.imageSmoothingQuality;
+            brush.textRendering = main.textRendering;
+            brush.translate(margin, margin);
+            if (view) {
+                brush.scale(scale, scale);
+                brush.translate(-view.left, -view.top);
+            }
+            brush.translate(shake.x, shake.y);
+            ctx = brush;
+            try {
+                paint();
+            } finally {
+                ctx = main;
+            }
+            Object.assign(layer, {grid, scale, shaking, smooth: main.imageSmoothingEnabled,
+                left: view ? view.left : 0, top: view ? view.top : 0});
+            dx = dy = 0;
+        }
+        main.save();
+        if (view) {
+            main.beginPath();
+            main.rect(view.x, view.y, view.w, view.h);
+            main.clip();
+        }
+        main.imageSmoothingEnabled = false;
+        main.drawImage(layer.surface, (view ? view.x : 0) - margin - dx, (view ? view.y : 0) - margin - dy);
+        main.restore();
+    }
+
+    // draw() under the camera (and a shake), as the world is drawn.
+    function withCamera(view, shake, draw) {
+        Game.Camera.begin(ctx, view);
+        ctx.translate(shake.x, shake.y);
+        draw();
+        Game.Camera.end(ctx);
+    }
+
+    function drawScene(world, playerEid, view, shake) {
+        drawLayer(scene, world.grid, view, shake, () => {
+            cottageWindowsOnScreen.length = 0;
+            caveTorchesOnScreen.length = 0;
+            Game.Renderer.renderDungeon(world, playerEid);
+        });
+    }
+
+    // Fog and rain over the people (the veil), between the clouds and the
+    // night's tint. Off the camera while it's copied. Returns a new timing mark.
+    function drawVeil(world, view, shake, sliding) {
+        const P = Game.Perf;
+        const sky = Game.Weather.sky();
+        const fog = !P.skip.fog && sky.fog > 0.01;
+        const rain = !P.skip.rain;
+        const falling = rain && (sky.rain > 0 || Game.Rain.drops.length > 0 || Game.Rain.splashes.length > 0);
+        const paint = () => {
+            let mark = P.begin();
+            if (fog) Game.WeatherView.renderFog(ctx);
+            mark = P.lap('render.fog', mark);
+            if (rain) Game.WeatherView.renderRain(ctx, world);
+            P.end('render.rain', mark);
+        };
+        if (sliding || (!fog && !falling)) {
+            veil.grid = null;
+            paint();            // (nothing falling: rain keeps its clock, and draws nothing)
+        } else {
+            Game.Camera.end(ctx);
+            drawLayer(veil, world.grid, view, shake, paint);
+            Game.Camera.begin(ctx, view);
+            ctx.translate(shake.x, shake.y);
+        }
+        return P.begin();
     }
 
     // Draw a tree bending in the wind. The sprite is cut into horizontal
@@ -1257,7 +1389,7 @@ Game.Renderer = (function() {
             ctx = canvas.getContext('2d');
             // No ligatures: Azeret Mono would join 'fi' into one glyph, which reads as 'fı'.
             ctx.textRendering = 'optimizeSpeed';
-            document.fonts?.addEventListener('loadingdone', () => { groundVersion++; });
+            document.fonts?.addEventListener('loadingdone', () => { groundVersion++; Game.Frame?.invalidate(); });
             
             if (!canvas || !ctx) {
                 throw new Error('Canvas not supported or not found');
@@ -1335,17 +1467,19 @@ Game.Renderer = (function() {
             const P = Game.Perf;
             const off = P.skip;
             let t = P.begin();
-            Game.Camera.begin(ctx);   // (on the handheld, zoomed in around the player)
-            ctx.translate(shakeOffset.x, shakeOffset.y);
-            cottageWindowsOnScreen.length = 0;
-            caveTorchesOnScreen.length = 0;
+            const view = Game.Camera.view();   // (on the handheld, zoomed in around the player)
             const sliding = Game.Slide.active();
+            if (!sliding) drawScene(world, playerEid, view, shakeOffset);   // times its own parts
+            t = P.begin();
+            Game.Camera.begin(ctx, view);
+            ctx.translate(shakeOffset.x, shakeOffset.y);
             if (sliding) {
+                scene.grid = null;    // (the torches and windows found are the slide's: draw the scene afresh after)
+                cottageWindowsOnScreen.length = 0;
+                caveTorchesOnScreen.length = 0;
                 this.renderOverworldTransition(playerEid);
                 t = P.lap('render.slide', t);
             } else {
-                this.renderDungeon(world, playerEid);   // times its own parts
-                t = P.begin();
                 this.renderEntities(playerEid, gridOrigin(world.grid));
                 Game.VisualEffects.Explosions.render(ctx, gridOrigin(world.grid));
                 t = P.lap('render.entities', t);
@@ -1353,7 +1487,13 @@ Game.Renderer = (function() {
                 t = P.lap('render.lighting', t);
             }
             const seconds = animationSeconds();
-            if (Game.Areas.outdoors()) t = drawOutdoorWeather(world,seconds,t);
+            if (Game.Areas.outdoors()) {
+                Game.WeatherView.renderClouds(ctx);
+                t = P.lap('render.clouds', t);
+                t = drawVeil(world, view, shakeOffset, sliding);
+                if (!off.tint) Game.WeatherView.renderTint(ctx, caveTorchesOnScreen);
+                Game.WeatherView.renderLightning(ctx, seconds);
+            }
             else if (Game.Areas.where() !== 'cottage' && Game.Rain.lastSeconds !== null) Game.Rain.reset();
             if (Game.Areas.where() === 'cottage') {
                 const flash = Game.Lightning.flash(seconds);
@@ -1912,9 +2052,18 @@ Game.Renderer = (function() {
             const vision = Game.ECS.getComponent(playerEid, 'vision');
             if (!pos || !vision) return;
             
-            this.setupLightCanvas();
-            this.renderMemoryLayer(vision);
-            this.renderVisionGradient(pos, vision, Game.Effects.visionRadius(playerEid));
+            // The darkness changes only with what the player sees (each sight
+            // update) and how far: drawn afresh then, and copied as it is.
+            const radius = Game.Effects.visionRadius(playerEid);
+            const key = lightKey;
+            if (key.sight !== Game.Vision.updates || key.visible !== vision.visible || key.seen !== vision.seen
+                || key.x !== pos.x || key.y !== pos.y || key.radius !== radius || key.grid !== Game.world.grid) {
+                Object.assign(key, {sight: Game.Vision.updates, visible: vision.visible, seen: vision.seen,
+                    x: pos.x, y: pos.y, radius, grid: Game.world.grid});
+                this.setupLightCanvas();
+                this.renderMemoryLayer(vision);
+                this.renderVisionGradient(pos, vision, radius);
+            }
             
             // Apply lighting to main canvas
             ctx.drawImage(lightCanvas, 0, 0);

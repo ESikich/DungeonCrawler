@@ -103,6 +103,7 @@ Game.Screens = (function() {
         },
 
         open(name, args) {
+            Game.Frame?.invalidate();
             const screen = make(name, args);
             if (screen) stack.push(screen);
             return screen;
@@ -115,6 +116,7 @@ Game.Screens = (function() {
 
         /** Put `name` in place of the top screen. */
         swap(name, args) {
+            Game.Frame?.invalidate();
             const screen = make(name, args);
             if (!screen) return null;
             if (stack.length) stack[stack.length - 1] = screen;
@@ -127,6 +129,7 @@ Game.Screens = (function() {
          * called by the given name. The base scene stays. Returns whether one closed.
          */
         close(target) {
+            Game.Frame?.invalidate();
             const i = target === undefined ? stack.length - 1 : indexOf(target);
             if (i <= 0) return false;
             stack.splice(i, 1);

@@ -189,6 +189,7 @@ Game.Turn = (function() {
         // the second runs the rest of the turn. Returns whether the
         // player gets another action before the monsters move.
         process() {
+            Game.Frame?.invalidate();
             playerAttacked = false;
             const playerEid = Game.world.playerEid;
             const pos = Game.ECS.getComponent(playerEid, 'position');

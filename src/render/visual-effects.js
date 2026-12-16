@@ -50,6 +50,11 @@ Game.VisualEffects = (function() {
     }
     
     return {
+        /** Whether a shake, an explosion or a damage number is playing (Game.Frame draws every refresh while one is). */
+        busy() {
+            return dungeonShakeData !== null || explosions.length > 0 || damageNumbers.length > 0;
+        },
+
         // Once a frame (from Game.Controller.update), whatever the turns do.
         update() {
             updateDamageNumbers();

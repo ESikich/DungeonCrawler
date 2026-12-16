@@ -91,17 +91,23 @@ Game.Controller = (function() {
             this.startGameLoop();
         },
         
-        // Game loop
+        // Game loop: the logic every refresh; the picture only when it
+        // changed (Game.Frame), then the CRT pass over it.
         startGameLoop() {
             const loop = () => {
                 // One moment for the whole frame (see Game.Util.holdAnimationClock).
                 Game.Util.holdAnimationClock();
                 try {
+                    const now = performance.now();
                     let t = Game.Perf.begin();
                     this.update();
                     t = Game.Perf.lap('update', t);
-                    this.render();
-                    Game.Perf.end('render', t);
+                    if (Game.Frame.due(now)) {
+                        this.render();
+                        Game.Perf.end('render', t);
+                        if (Game.CRT) Game.CRT.present();
+                        Game.Frame.drew(now);
+                    }
                 } finally {
                     Game.Util.releaseAnimationClock();
                 }

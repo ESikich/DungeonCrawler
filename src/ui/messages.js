@@ -5,6 +5,7 @@
 
 Game.MessageSystem = {
     add(text) {
+        Game.Frame?.invalidate();
         // Long messages stay up longer, so there's time to read them.
         const lifetime = Math.max(5000, String(text).length * 90);
         Game.world.messages.push({text: text, time: Date.now(), lifetime: lifetime});

@@ -78,6 +78,12 @@ Game.Walk = (function() {
 
         stepMs,
 
+        /** Whether anyone is mid-step at `now` (ms): the picture is moving. */
+        moving(now = Date.now()) {
+            for (const s of tracks.values()) if (now - s.start < s.ms) return true;
+            return false;
+        },
+
         /**
          * Say how much slower than usual someone steps: `pace(eid)` returns
          * how many times longer their glide takes (1 as usual). Waders slow

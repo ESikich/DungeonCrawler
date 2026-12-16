@@ -125,6 +125,7 @@ const Game = {
         },
 
         emit(type, payload) {
+            Game.Frame?.invalidate();    // something happened: it shows at the next refresh
             const handlers = this.listeners[type];
             if (!handlers) return;
             for (const handler of handlers.slice()) {
