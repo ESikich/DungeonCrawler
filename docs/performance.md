@@ -1,6 +1,6 @@
 # Performance profiling
 
-Run `npm start` and open `http://localhost:8080/?bench` on the machine you want to measure. Use a separate browser profile if you have a run you want to keep. Benchmark scenes start new games and can replace the save for that origin. Leave the window in front for about eight minutes. The benchmark measures seeded scenes with individual features switched off and reports the difference from each baseline. Choose **Download JSON** to save the results.
+Run `npm start` and open `http://localhost:8080/?bench` on the machine you want to measure. Benchmark scenes start new games but never save, so the saved run is safe; saving stays off in that tab until it is reloaded. Leave the window in front for about eight minutes. The benchmark measures seeded scenes with individual features switched off and reports the difference from each baseline. Choose **Download JSON** to save the results.
 
 For live timings, open `?profile` and press `F8`. The handheld layout opens the overlay automatically. Set `Game.Perf.skip.<feature> = true` to disable a feature, or call `Game.Perf.set({noise: true, crt: true})` to disable that pair.
 

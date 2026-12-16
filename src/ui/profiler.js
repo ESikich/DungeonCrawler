@@ -217,6 +217,10 @@ Game.Perf = (function() {
     let savedBegin = null;
     function newGame(seed) {
         seedRandom(seed);
+        // Never save: a bench game would replace the player's run. Saving
+        // stays off for the rest of the tab (a reload brings it back), so a
+        // scene left running after the bench isn't saved either.
+        Game.Save.useStore(null);
         Game.Controller.initGame();
         // Freeze the clock: the same light all run. (realtimeHeld is the dev
         // panel's to set, every second, so stub the tick instead.)

@@ -34,8 +34,8 @@
  * clock set back to noon before each leg), a walk around the overworld across screen
  * edges, the stairs into the first dungeon, and a walk there (its monsters
  * cleared first). No fights anywhere: setupScene stops battles from starting,
- * and monsters and animals are cleared before each leg. Use a test profile or
- * origin: seeded runs use normal autosave and can replace the previous run.
+ * and monsters and animals are cleared before each leg. Nothing is saved:
+ * setupScene turns saving off, so the run saved on the phone is kept.
  *
  * The overworld walk is in legs, each across a screen edge on open ground.
  * Before a leg, with the recorder paused, the player is put at the start of a

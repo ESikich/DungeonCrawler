@@ -124,9 +124,9 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
    holds it sideways. The game must be in the handheld layout, with the
    stick and buttons showing. If it isn't, one tap on the phone's screen
    brings it back.
-4. Use a site address or browser profile with no saved run you want to keep.
-   The runner starts new games with autosave available. It attaches to the
-   first page whose URL contains `:8080/`, so keep just one matching tab open.
+4. The runner attaches to the first page whose URL contains `:8080/`, so
+   keep just one matching tab open. Its games never save (`setupScene` turns
+   saving off until the next reload), so the saved run on the phone is kept.
 
 ### Running
 
