@@ -1,6 +1,7 @@
 /** =========================
  *  Water Features - reeds, lily pads, underwater weeds and rocks in the
- *  water of shore chunks (see Game.Areas.enterShore).
+ *  water of shore chunks (see Game.Areas.enterShore). On the overworld,
+ *  deeper ocean tiles also carry the ocean weeds layer (kelp).
  *
  *  Features are layers on a water tile (tile.features, bottom first), which
  *  stays lake 'water' or 'ocean' underneath, so everything that looks for
@@ -475,7 +476,8 @@ Game.WaterFeatures = (function() {
     // every frame for every feature, so no key strings are built for them.
     const KIND_INDEX = {rock: 0, weeds: 1, lilyPad: 2, reeds: 3};   // (as LAYERS)
     const WHERE_INDEX = {lake: 0, ocean: 1, land: 2};
-    const DEPTH_STEPS = 11;   // depthOf's 0.0 to 1.0, in tenths
+    // depthOf's 0.0 to 1.0 in thirtieths: its tenths (by tone) and fifteenths (the ocean's distance to shore).
+    const DEPTH_STEPS = 31;
 
     function spriteIndex(kind, where, variant, bend, thin) {
         return ((((KIND_INDEX[kind] * 3 + WHERE_INDEX[where]) * VARIANTS + variant) * BENDS.length
@@ -496,9 +498,16 @@ Game.WaterFeatures = (function() {
         return art;
     }
 
-    /** How deep a water tile looks, 0 (shallows) to 1 (deepest), from its tone, in steps of 0.1. */
+    /**
+     * How deep a water tile looks, 0 (shallows) to 1 (deepest): on the
+     * overworld's ocean from its distance to shore, in fifteenths (several
+     * within each flat colour band); elsewhere from its tone, in tenths.
+     */
     const depthByBlue = new Float32Array(256).fill(-1);
     function depthOf(tile) {
+        if (tile.kind === 'ocean' && Number.isFinite(tile.shoreDistance)) {
+            return clamp(tile.shoreDistance / 15, 0.1, 1);
+        }
         const blue = tile.color[2];
         let depth = depthByBlue[blue];
         if (depth < 0) depth = depthByBlue[blue] = Math.round(clamp((230 - blue) / 130, 0.1, 0.95) * 10) / 10;
@@ -516,7 +525,7 @@ Game.WaterFeatures = (function() {
      */
     // The sprite numbered `index` (spriteIndex), `base`, seen under water `depth` deep.
     function underwater(index, base, depth) {
-        const k = index * DEPTH_STEPS + Math.round(depth * 10);
+        const k = index * DEPTH_STEPS + Math.round(depth * (DEPTH_STEPS - 1));
         if (underwaterSprites[k]) return underwaterSprites[k];
         const src = base.pixels || base.getContext('2d').getImageData(0, 0, SIZE, SIZE).data;
         const canvas = document.createElement('canvas');

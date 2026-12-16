@@ -1137,6 +1137,35 @@ function testScreenSlideHoldsMoves() {
     assert(result.resetClears, 'resetting the run should stop a slide under way');
 }
 
+function testOverworldKelp() {
+    const result = run(`(() => {
+        const previousSeed = Game.world.overworldSeed;
+        try {
+            Game.world.overworldSeed = 12345;
+            const section = {x:4, y:-2};
+            const generate = () => Game.OverworldGen.generateOverworldSection(section).grid;
+            const grid = generate();
+            const beds = grid => grid.map(row => row.map(t =>
+                t.features?.includes('weeds') ? (t.weedsThin ? '1' : '2') : '.').join('')).join('|');
+            const pattern = beds(grid);
+            const kelp = grid.flat().filter(t => t.features?.includes('weeds'));
+            const legacy = structuredClone(grid);
+            for (const t of legacy.flat()) {
+                delete t.features;
+                delete t.weedsThin;
+                delete t.shoreDistance;
+            }
+            Game.OverworldGen.restoreOceanKelp(legacy, section);
+            return kelp.some(t => t.shoreDistance === 4) && kelp.some(t => t.shoreDistance > 5) &&
+                kelp.every(t => t.kind === 'ocean' && !t.walkable && t.shoreDistance >= 4) &&
+                pattern === beds(generate()) && pattern === beds(legacy);
+        } finally {
+            Game.world.overworldSeed = previousSeed;
+        }
+    })()`);
+    assert(result, 'overworld kelp should form reproducible beds on deep ocean tiles, including in old maps');
+}
+
 function testOverworldWaterAndBridgeShapes() {
     const result = run(`
         (function() {
@@ -1549,5 +1578,6 @@ module.exports = {
     testOverworldSectionTravelAndPersistence,
     testScreenSeams,
     testForestChunks,
-    testOverworldWaterAndBridgeShapes
+    testOverworldWaterAndBridgeShapes,
+    testOverworldKelp
 };

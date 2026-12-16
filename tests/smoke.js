@@ -55,6 +55,7 @@ const {
     testScreensPreparedAhead,
     testForestChunks,
     testOverworldWaterAndBridgeShapes,
+    testOverworldKelp,
     testCombatDamageEvent,
     testBumpingStartsABattleAndWinningIt,
     testGodMode,
@@ -185,6 +186,7 @@ testScreenSlideHoldsMoves();
 testStairsFade();
 testHeldKeyStepsOncePerGlide();
 testOverworldWaterAndBridgeShapes();
+testOverworldKelp();
 testDayNightClock();
 testMoonPhases();
 testWindSway();

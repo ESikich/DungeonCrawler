@@ -1112,6 +1112,36 @@ Game.OverworldGen = (function() {
         return !Tile.isWater(tile) && tile.kind !== 'bridge';
     }
 
+    function addOceanKelp(tile, section, x, y) {
+        if (tile.kind !== 'ocean' || tile.shoreDistance < 4 || tile.walkable || tile.features) return;
+        const wx = overworldWorldX(section, x), wy = overworldWorldY(section, y);
+        // A continuous field makes beds across screen edges. Individual tufts
+        // break up their margins, and the beds thin out farther offshore.
+        const bed = overworldField(wx * 4, wy * 4, 916) + (seededUnit(wx, wy, 917) - 0.5) * 0.16;
+        const edge = 0.57 + Math.max(0, tile.shoreDistance - 6) * 0.018;
+        if (bed < edge) return;
+        tile.features = ['weeds'];   // The weeds layer in ocean water draws kelp.
+        if (bed < edge + 0.12) tile.weedsThin = true;
+    }
+
+    // Kelp on an overworld screen from a save (made before kelp, or without
+    // the shore distances): measured again where it's missing.
+    function restoreOceanKelp(section) {
+        const w = gridWidth(grid);
+        let land = null;
+        for (let y = 0; y < gridHeight(grid); y++) {
+            for (let x = 0; x < w; x++) {
+                const tile = grid[y][x];
+                if (tile.kind !== 'ocean') continue;
+                if (tile.shoreDistance === undefined) {
+                    land ??= distanceField(isWaterToneSource, 14);
+                    tile.shoreDistance = land[y * w + x];
+                }
+                addOceanKelp(tile, section, x, y);
+            }
+        }
+    }
+
     function applyWaterTones() {
         // (The field first: the tiles toned here are water, never a source.)
         const w = gridWidth(grid);
@@ -1143,7 +1173,11 @@ Game.OverworldGen = (function() {
                     applyOverworldTile(x, y, Tile.veryDeepWater());
                 }
                 // Keep the distance within each gameplay depth band for the water renderer.
-                if (grid.place?.kind === 'overworld') grid[y][x].shoreDistance = shoreDistance;
+                if (grid.place?.kind === 'overworld') {
+                    const tile = grid[y][x];
+                    tile.shoreDistance = shoreDistance;
+                    addOceanKelp(tile, grid.place, x, y);
+                }
             }
         }
     }
@@ -1488,6 +1522,7 @@ Game.OverworldGen = (function() {
         applyShorelineSand: onGrid(applyShorelineSand),
         applyGrassTones: onGrid(applyGrassTones),
         applyWaterTones: onGrid(applyWaterTones),
+        restoreOceanKelp: onGrid(restoreOceanKelp),
         seamKind,
         seamOutcome,
         MIN_START_LAND_TILES,

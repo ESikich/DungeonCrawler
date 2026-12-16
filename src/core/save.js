@@ -178,6 +178,7 @@ Game.Save = (function() {
                     }
                 }
             }
+            if (place.section) Game.OverworldGen.restoreOceanKelp(place.grid, place.section);
         }
         Tile.shareGrid(place.grid);
         if (place.seen) place.seen = Game.Vision.revive(place.seen);
