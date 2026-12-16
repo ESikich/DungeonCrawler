@@ -453,12 +453,12 @@ function testDungeonBacktrackingAndPersistence() {
             // What the player has seen of the floor: what they see now, plus
             // a far corner marked as seen (as a mapping scroll would).
             const sight = () => Game.ECS.getComponent(Game.world.playerEid, 'vision').seen;
-            sight().add('0,0');
+            sight().add(0, 0);
             const seenBefore = sight().size;
 
             Game.Dungeons.descend();
             const reachedLowerFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -2;
-            const lowerFloorFresh = !sight().has('0,0') && sight().size < seenBefore + 200;
+            const lowerFloorFresh = !sight().has(0, 0) && sight().size < seenBefore + 200;
 
             Game.Dungeons.climb();
             const returnedToFirstFloor = Game.Areas.where() === 'dungeon' && Game.state.floor === -1;
@@ -473,13 +473,13 @@ function testDungeonBacktrackingAndPersistence() {
             const sameGrid = Game.world.grid === firstGrid && Game.world.places[Game.Areas.placeKey()].grid === firstGrid;
             const monstersKept = after.length === Math.max(0, before.length - 1) && (!moved ||
                 after.some(e => { const q = Game.ECS.getComponent(e, 'position'); return q.x === spot.x && q.y === spot.y; }));
-            const seenKept = sight().has('0,0') && sight().size >= seenBefore;
+            const seenKept = sight().has(0, 0) && sight().size >= seenBefore;
 
             Game.Dungeons.climb();
             const finalArea = Game.Areas.where(), finalFloor = Game.state.floor;
             // Out and back in: the first floor is still as explored.
             Game.Dungeons.enter();
-            const seenKeptAfterLeaving = Game.state.floor === -1 && sight().has('0,0');
+            const seenKeptAfterLeaving = Game.state.floor === -1 && sight().has(0, 0);
             Game.Dungeons.exit();
 
             return {

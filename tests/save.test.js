@@ -13,6 +13,7 @@ run(`
         },
         text() {
             return JSON.stringify(this.roots(), (key, value) =>
+                value instanceof Game.Vision.Mask ? {mask: [value.cols, value.rows, ...value.bits]} :
                 value && typeof value === 'object' && typeof value.has === 'function' && typeof value.add === 'function' ? {set: [...value]} : value);
         },
         shared() {

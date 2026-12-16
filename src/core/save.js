@@ -179,6 +179,12 @@ Game.Save = (function() {
                 }
             }
         }
+        Tile.shareGrid(place.grid);
+        if (place.seen) place.seen = Game.Vision.revive(place.seen);
+        // Only the player's sight is kept: older saves kept every monster's too.
+        for (const parts of place.entities || []) {
+            if (parts.vision) { delete parts.vision.visible; delete parts.vision.seen; }
+        }
         if (Array.isArray(place.rooms)) place.rooms.forEach(room => Object.setPrototypeOf(room, Room.prototype));
         return place;
     }
@@ -227,6 +233,16 @@ Game.Save = (function() {
         Object.assign(Game.world, core.world);
         for (const key in saved) {
             if (key.startsWith(PLACE)) Game.world.places[key.slice(PLACE.length)] = revive(saved[key]);
+        }
+        for (const [eid, parts] of core.ecs.entities) {
+            if (!parts.vision) continue;
+            if (eid === Game.world.playerEid) {
+                parts.vision.visible = Game.Vision.revive(parts.vision.visible);
+                parts.vision.seen = Game.Vision.revive(parts.vision.seen);
+            } else {
+                delete parts.vision.visible;
+                delete parts.vision.seen;
+            }
         }
         Game.ECS.restore(core.ecs);
         Game.Creative.restorePlayer();

@@ -141,7 +141,7 @@ function testTiredness() {
             // --- Collapse: at 100 you sleep where you stand, unless a monster is in sight ---
             const vision = Game.ECS.getComponent(eid, 'vision');
             const foe = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), pos.x + ring[4][0], pos.y + ring[4][1]);
-            vision.visible.add((pos.x + ring[4][0]) + ',' + (pos.y + ring[4][1]));
+            vision.visible.add(pos.x + ring[4][0], pos.y + ring[4][1]);
             T.setLevel(100, true);
             out.collapseWithFoe = T.afterTime('rest', eid);
             Game.ECS.destroyEntity(foe);

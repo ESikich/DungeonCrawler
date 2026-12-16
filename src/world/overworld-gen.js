@@ -126,7 +126,7 @@ Game.OverworldGen = (function() {
                 let tile;
                 if (dx === 0 && dy === 0) tile = Tile.dungeonEntrance();
                 else if (dx === 0 && dy === 1) {
-                    tile = old.walkable && !Tile.isWater(old) ? old :
+                    tile = old.walkable && !Tile.isWater(old) ? Object.assign(new Tile(), old) :
                         Tile.isWater(old) ? Tile.bridge('vertical') : Tile.grass();
                 } else tile = Tile.rock();
                 tile.caveCell = (dy+1)*3 + dx+1;
@@ -450,9 +450,34 @@ Game.OverworldGen = (function() {
         return best;
     }
 
+    // Whether any of `points`, grown by `pad` on every side, reaches the box.
+    function pointsReach(points, pad, box) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of points) {
+            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+        }
+        return maxX + pad >= box.x0 && minX - pad <= box.x1 && maxY + pad >= box.y0 && minY - pad <= box.y1;
+    }
+
+    // Whether a lake (its basin or its river) could paint any tile in `box`.
+    // The basin's warp is at most 0.21, so it stays inside 1.1 times its
+    // longer radius; the river's width noise adds at most 1.15.
+    function basinReaches(feature, box) {
+        const r = Math.max(feature.radiusX, feature.radiusY) * 1.1 + 1;
+        return pointsReach([{x: feature.cx, y: feature.cy}], r, box) ||
+            pointsReach([feature.source, feature.mid, feature.mouth], feature.riverWidth + 2.15, box);
+    }
+
     function paintRegionalWater(section) {
-        const basins = regionalWaterFeaturesNearSection(section);
-        const rivers = regionalRiverFeaturesNearSection(section);
+        // Only the lakes and rivers that reach this screen: the rest can't
+        // paint any of it, and testing them was most of a screen's generation.
+        const box = {
+            x0: overworldWorldX(section, 0), x1: overworldWorldX(section, Game.config.SCREEN_WIDTH - 1),
+            y0: overworldWorldY(section, 0), y1: overworldWorldY(section, Game.config.SCREEN_HEIGHT - 1)
+        };
+        const basins = regionalWaterFeaturesNearSection(section).filter(feature => basinReaches(feature, box));
+        const rivers = regionalRiverFeaturesNearSection(section).filter(feature => pointsReach(feature.points, feature.width + 1.85, box));
 
         for (let y = 0; y < Game.config.SCREEN_HEIGHT; y++) {
             for (let x = 0; x < Game.config.SCREEN_WIDTH; x++) {
@@ -1164,18 +1189,23 @@ Game.OverworldGen = (function() {
         return 'fixed';
     }
 
+    // A border is kept as a string with a letter a tile, the first of its
+    // seamKind: one of these is kept for every screen ever generated.
+    const SEAM_KINDS = {t: 'tree', r: 'rock', o: 'open', f: 'fixed'};
+
     function readSeamEdges(grid) {
         const w = gridWidth(grid), h = gridHeight(grid);
-        const edges = {left: [], right: [], top: [], bottom: []};
+        const letter = tile => seamKind(tile)[0];
+        let left = '', right = '', top = '', bottom = '';
         for (let y = 0; y < h; y++) {
-            edges.left.push(seamKind(grid[y][0]));
-            edges.right.push(seamKind(grid[y][w - 1]));
+            left += letter(grid[y][0]);
+            right += letter(grid[y][w - 1]);
         }
         for (let x = 0; x < w; x++) {
-            edges.top.push(seamKind(grid[0][x]));
-            edges.bottom.push(seamKind(grid[h - 1][x]));
+            top += letter(grid[0][x]);
+            bottom += letter(grid[h - 1][x]);
         }
-        return edges;
+        return {left, right, top, bottom};
     }
 
     // The recorded borders (see naturalSeamEdges), by section key, for the
@@ -1232,13 +1262,13 @@ Game.OverworldGen = (function() {
         const rollY = (worldX, worldY) => seededUnit(worldX, worldY, 913);
         for (let y = 1; y < h - 1; y++) {
             const wy = overworldWorldY(section, y);
-            set(0, y, seamOutcome(natural.left[y], left.right[y], rollX(overworldWorldX(section, 0), wy)));
-            set(w - 1, y, seamOutcome(natural.right[y], right.left[y], rollX(overworldWorldX({x: sx + 1, y: sy}, 0), wy)));
+            set(0, y, seamOutcome(SEAM_KINDS[natural.left[y]], SEAM_KINDS[left.right[y]], rollX(overworldWorldX(section, 0), wy)));
+            set(w - 1, y, seamOutcome(SEAM_KINDS[natural.right[y]], SEAM_KINDS[right.left[y]], rollX(overworldWorldX({x: sx + 1, y: sy}, 0), wy)));
         }
         for (let x = 1; x < w - 1; x++) {
             const wx = overworldWorldX(section, x);
-            set(x, 0, seamOutcome(natural.top[x], top.bottom[x], rollY(wx, overworldWorldY(section, 0))));
-            set(x, h - 1, seamOutcome(natural.bottom[x], bottom.top[x], rollY(wx, overworldWorldY({x: sx, y: sy + 1}, 0))));
+            set(x, 0, seamOutcome(SEAM_KINDS[natural.top[x]], SEAM_KINDS[top.bottom[x]], rollY(wx, overworldWorldY(section, 0))));
+            set(x, h - 1, seamOutcome(SEAM_KINDS[natural.bottom[x]], SEAM_KINDS[bottom.top[x]], rollY(wx, overworldWorldY({x: sx, y: sy + 1}, 0))));
         }
         for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
             const kind = seamKind(grid[y][x]);

@@ -96,7 +96,7 @@ Game.Camp = (function() {
         return Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
             const p = Game.ECS.getComponent(eid, 'position');
             const hp = Game.ECS.getComponent(eid, 'health');
-            return (!hp || hp.hp > 0) && (!vision || vision.visible.has(p.x + ',' + p.y));
+            return (!hp || hp.hp > 0) && (!vision || vision.visible.has(p.x, p.y));
         });
     }
 

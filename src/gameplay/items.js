@@ -323,7 +323,7 @@ Game.Items = (function() {
             for (let y = 0; y < gridHeight(grid); y++) {
                 for (let x = 0; x < gridWidth(grid); x++) {
                     if (grid[y][x].walkable) {
-                        vision.seen.add(x + ',' + y);
+                        vision.seen.add(x, y);
                     }
                 }
             }

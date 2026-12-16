@@ -17,6 +17,47 @@
         this.kind = kind;
     }
 
+    // --- Shared tiles ---
+    //
+    // A map is mostly the same few tiles over and over: a whole world has
+    // a few hundred that differ in any way. Once a grid is made, each of its
+    // tiles is swapped for the one shared, frozen tile just like it
+    // (shareGrid), so a screen is 425 references to those, not 425 tiles of
+    // its own (about 2 KB rather than 60). A shared tile can't be changed:
+    // to change a tile on a map, put a new one in its place (grid[y][x] =
+    // Tile.grass()), as the game always has. Making a grid, tiles are new
+    // and can be changed freely until it's shared.
+    const sharedTiles = new Map();
+
+    function keyPart(value) {
+        if (Array.isArray(value)) return '[' + value.map(keyPart).join(',') + ']';
+        if (value && typeof value === 'object') return JSON.stringify(value);
+        return typeof value + ':' + value;
+    }
+
+    /** The shared, frozen tile just like `tile` (it, frozen, if it's the first like it). */
+    Tile.shared = function(tile) {
+        if (!tile || Object.isFrozen(tile)) return tile;
+        let key = '';
+        for (const field in tile) key += field + '=' + keyPart(tile[field]) + ';';
+        let shared = sharedTiles.get(key);
+        if (!shared) {
+            for (const field in tile) if (Array.isArray(tile[field])) Object.freeze(tile[field]);
+            shared = Object.freeze(tile);
+            sharedTiles.set(key, shared);
+        }
+        return shared;
+    };
+
+    /** Swap every tile of `grid` for its shared tile (see Tile.shared). Returns the grid. */
+    Tile.shareGrid = function(grid) {
+        if (!Array.isArray(grid)) return grid;
+        for (const row of grid) {
+            for (let x = 0; x < row.length; x++) row[x] = Tile.shared(row[x]);
+        }
+        return grid;
+    };
+
     /** Whether `tile` is water of any kind: a lake or river, or the ocean. */
     Tile.isWater = function(tile) {
         return !!tile && (tile.kind === 'water' || tile.kind === 'ocean');

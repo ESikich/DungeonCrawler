@@ -245,6 +245,9 @@ Game.Perf = (function() {
     // Move the player next to a tree and walk into it: a dense forest chunk.
     function enterForest() {
         Game.state.forestPass = true;
+        // Luna already met and not camped today: her introduction would
+        // otherwise open over the forest, and the scene would measure that.
+        Game.state.luna = {met: true, introduced: true, camp: null, day: Game.Clock.day()};
         const grid = Game.world.grid;
         const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
         for (let y = 1; y < grid.length - 1; y++) {

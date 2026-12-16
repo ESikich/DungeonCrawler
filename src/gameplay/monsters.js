@@ -398,7 +398,7 @@ Game.Monsters = (function() {
 
         const eid = ecs.createEntity();
         ecs.addComponent(eid, 'position', {x: x, y: y});
-        ecs.addComponent(eid, 'vision', {radius: 6, visible: new Set(), seen: new Set()});
+        ecs.addComponent(eid, 'vision', {radius: 6});   // (just how far it sees: see Game.Vision)
         ecs.addComponent(eid, 'blocker', {passable: false});
         ecs.addComponent(eid, 'ai', {
             behavior: scaledData.behavior || 'chase',

@@ -13,6 +13,15 @@ class CRTShader {
     this.initBuffers();
     this.setupTexture();
 
+    // The canvas's size on the page, measured again only when it changes:
+    // asking every frame made the browser lay the page out every frame.
+    this.fitted = null;
+    if (window.ResizeObserver) {
+      this.resizeObserver = new ResizeObserver(() => { this.fitted = null; });
+      this.resizeObserver.observe(canvas);
+    }
+    window.addEventListener('resize', () => { this.fitted = null; });
+
     // All effects on by default
     this.settings = {
       scanlines: true,
@@ -233,8 +242,11 @@ class CRTShader {
   // it (a stretched canvas gives uneven scanlines). Capped for huge screens.
   fitToScreen() {
     const dpr = window.devicePixelRatio || 1;
+    if (this.fitted && this.fitted.dpr === dpr) return;
     const cssW = this.canvas.clientWidth, cssH = this.canvas.clientHeight;
     if (!cssW || !cssH) return;
+    // (Without a ResizeObserver to say when it changes, measured every frame.)
+    this.fitted = this.resizeObserver ? {dpr} : null;
     let w = cssW * dpr, h = cssH * dpr;
     const cap = Math.min(1, Math.sqrt(CRTShader.MAX_PIXELS / (w * h)));
     w = Math.round(w * cap); h = Math.round(h * cap);

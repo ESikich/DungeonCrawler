@@ -99,7 +99,7 @@ Game.Places = (function() {
     function show(key) {
         const place = touch(key);
         clearEntities();
-        Game.world.grid = place.grid;
+        Game.world.grid = Game.Tile.shareGrid(place.grid);
         putEntities(place.entities);
         if (place.visited) return;
         place.visited = true;
@@ -125,7 +125,7 @@ Game.Places = (function() {
         const gen = Game.OverworldGen;
         const {grid, entrance} = gen.generateOverworldSection(section);
         gen.matchOverworldSeams(grid, section);
-        return gen.completeTerrain?.(grid, entrance, section) ?? grid;
+        return Game.Tile.shareGrid(gen.completeTerrain?.(grid, entrance, section) ?? grid);
     }
 
     /** Overworld screen `section`'s place, generated (seams matched) if it hasn't been yet. */
@@ -195,7 +195,7 @@ Game.Places = (function() {
             const key = liveKey();
             const place = Game.world.places[key] || (Game.world.places[key] = {});
             touch(key);
-            place.grid = Game.world.grid;
+            place.grid = Game.Tile.shareGrid(Game.world.grid);
             place.entities = takeEntities();
         },
 

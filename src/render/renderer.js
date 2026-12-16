@@ -1336,11 +1336,10 @@ Game.Renderer = (function() {
                 g.fillRect(0, 0, mw, mh);
                 for (let y = 0; y < rows; y++) {
                     for (let x = 0; x < cols; x++) {
-                        const k = x + ',' + y;
-                        if (!sight.seen.has(k)) continue;
+                        if (!sight.seen.has(x, y)) continue;
                         g.fillStyle = getMapTileColor(grid[y][x]);
                         g.fillRect(x * cell, y * cell, cell, cell);
-                        if (!sight.visible.has(k)) {
+                        if (!sight.visible.has(x, y)) {
                             g.fillStyle = 'rgba(0,0,0,0.45)';
                             g.fillRect(x * cell, y * cell, cell, cell);
                         }
@@ -1644,8 +1643,8 @@ Game.Renderer = (function() {
             const screenX = x * Game.config.TILE_SIZE + offsetX;
             const screenY = y * Game.config.TILE_SIZE + offsetY;
             const isOutdoors = Game.Areas.outdoors();
-            const isVisible = isOutdoors || vision.visible.has(`${x},${y}`);
-            const isSeen = isOutdoors || vision.seen.has(`${x},${y}`);
+            const isVisible = isOutdoors || vision.visible.has(x, y);
+            const isSeen = isOutdoors || vision.seen.has(x, y);
 
             if (isVisible) {
                 paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage, x, y);
@@ -1677,7 +1676,7 @@ Game.Renderer = (function() {
                 
                 // Skip dead entities or invisible ones; campfires are drawn
                 // over the night lighting (renderCampfires).
-                if ((hp && hp.hp <= 0) || (useSightMask && !vision.visible.has(`${pos.x},${pos.y}`))) {
+                if ((hp && hp.hp <= 0) || (useSightMask && !vision.visible.has(pos.x, pos.y))) {
                     continue;
                 }
                 if (Game.ECS.getComponent(eid, 'campfire')) continue;
@@ -1771,9 +1770,8 @@ Game.Renderer = (function() {
             lightCtx.globalCompositeOperation = 'destination-out';
             lightCtx.beginPath();
             
-            vision.seen.forEach(key => {
-                if (!vision.visible.has(key)) {
-                    const [x, y] = key.split(',').map(Number);
+            vision.seen.forEach((x, y) => {
+                if (!vision.visible.has(x, y)) {
                     const tileX = x * Game.config.TILE_SIZE;
                     const tileY = y * Game.config.TILE_SIZE;
                     lightCtx.rect(tileX, tileY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
@@ -1810,8 +1808,7 @@ Game.Renderer = (function() {
             lightCtx.beginPath();
             
             // Create visibility mask
-            vision.visible.forEach(key => {
-                const [x, y] = key.split(',').map(Number);
+            vision.visible.forEach((x, y) => {
                 const tileX = x * Game.config.TILE_SIZE;
                 const tileY = y * Game.config.TILE_SIZE;
                 lightCtx.rect(tileX, tileY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
