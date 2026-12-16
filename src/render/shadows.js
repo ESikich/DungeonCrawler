@@ -877,6 +877,8 @@ Game.Shadows = (function() {
         return rest;
     }
 
+    // Returns whether the shadows moved. Retaining (whole-pixel origin), it
+    // only brings rest.casterCanvas up to date; the caller copies it onto g.
     function drawRest(g, rest, dx, dy, seconds, shift) {
         // Keep the raw shadow layer between frames. Only casters whose
         // rounded displacement changed expose pixels that need repainting.
@@ -932,11 +934,7 @@ Game.Shadows = (function() {
             for (const c of all ? casters : redraw) layer.drawImage(c.canvas, c.x + c.sway, c.y, c.w, c.h);
             layer.restore();
         }
-
-        if (retainSway) {
-            g.clearRect(0, 0, g.canvas.width, g.canvas.height);
-            g.drawImage(rest.casterCanvas, dx, dy);
-        }
+        return !retainSway || dirty.length > 0;
     }
 
     function drawGliding(g, rest, light, pose, dx, dy, seconds, shift) {
@@ -1000,8 +998,10 @@ Game.Shadows = (function() {
         const LW = yard ? W : cols * T, LH = yard ? H : rows * T;
         const localX = originX - dx, localY = originY - dy;
         let rest = rests.find(r => r.grid === grid) || null;
+        let built = false;
         if (!restCurrent(rest, grid, localX, localY, LW, LH, T, rows, cols, yard, minutes)) {
             rest = buildRestShadows(rest, grid, localX, localY, geometry, LW, LH, T, rows, cols, yard, minutes);
+            built = true;
         } else if (rests[rests.length - 1] !== rest) {
             rests.splice(rests.indexOf(rest), 1);
             rests.push(rest);
@@ -1013,21 +1013,38 @@ Game.Shadows = (function() {
         if (shadowCanvas.width !== W || shadowCanvas.height !== H) {
             shadowCanvas.width = W;
             shadowCanvas.height = H;
+            finished.rest = null;
         }
         const gliding = pose !== motion.to &&
             (pose.reach !== motion.to.reach || pose.angle !== motion.to.angle);
         const seconds = animationSeconds(), shift = Game.Wind.MAX_SHIFT * 0.8;
+        const k = SHADOW_OPACITY * pose.strength;
+        // A cloud blocks the sun, so cast shadows fade out beneath it instead
+        // of stacking with the cloud's shade (mask: white, alpha = density).
+        const mask = Game.WeatherView.cloudMask(yard?.yardOffset);
         const g = shadowCtx;
         g.save();
         g.globalCompositeOperation = 'copy';
-        if (gliding) drawGliding(g, rest, geometry, pose, dx, dy, seconds, shift);
-        else drawRest(g, rest, dx, dy, seconds, shift);
+        const moved = gliding ? (drawGliding(g, rest, geometry, pose, dx, dy, seconds, shift), true)
+            : drawRest(g, rest, dx, dy, seconds, shift);
+        // The finished layer is kept: made again only when a shadow moved a
+        // pixel, the light's strength changed or a cloud drifted over.
+        const f = finished, maskVersion = mask ? mask.version : -1;
+        if (!moved && !built && f.rest === rest && f.dx === dx && f.dy === dy && f.k === k && f.mask === maskVersion) {
+            g.restore();
+            multiplyOnto(ctx);
+            return;
+        }
+        Object.assign(f, {rest: gliding ? null : rest, dx, dy, k, mask: maskVersion});
+        if (!gliding && Number.isInteger(rest.originX) && Number.isInteger(rest.originY)) {
+            g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+            g.drawImage(rest.casterCanvas, dx, dy);
+        }
 
         // Light blocked (alpha a) -> light multiplier 1 - k·a per channel,
         // blue-leaning as skylight fills shadows: colour the shadow
         // 1 - k·(1 - tint) where it is, then put white behind it, which
         // gives colour·a + white·(1 - a). Both are plain alpha blends.
-        const k = SHADOW_OPACITY * pose.strength;
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = `rgb(${SHADOW_TINT.map(t => 255 - Math.round(255 * Math.min(1, k) * (1 - t / 255))).join(',')})`;
         g.fillRect(0, 0, W, H);
@@ -1035,16 +1052,19 @@ Game.Shadows = (function() {
         g.fillStyle = '#fff';
         g.fillRect(0, 0, W, H);
 
-        // A cloud blocks the sun, so cast shadows fade out beneath it instead
-        // of stacking with the cloud's shade (mask: white, alpha = density).
-        const mask = Game.WeatherView.cloudMask(yard?.yardOffset);
         if (mask) {
             g.globalCompositeOperation = 'source-over';
             g.imageSmoothingEnabled = true;
             g.drawImage(mask.canvas, 0, 0, mask.canvas.width * mask.cell, mask.canvas.height * mask.cell);
         }
         g.restore();
+        multiplyOnto(ctx);
+    }
 
+    // What the finished shadow layer (shadowCanvas) was made for (renderShadows).
+    const finished = {rest: null, dx: 0, dy: 0, k: 0, mask: -1};
+
+    function multiplyOnto(ctx) {
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
         ctx.drawImage(shadowCanvas, 0, 0);

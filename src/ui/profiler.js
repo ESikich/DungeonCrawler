@@ -46,6 +46,10 @@ Game.Perf = (function() {
 
     const skip = {};
     for (const name in FEATURES) skip[name] = false;
+    // ?off=crt,shadows: those features off from the start, without the
+    // profiler (which draws every frame): what each costs, measured on a phone.
+    const offAtStart = (params.get('off') || '').split(',').filter(name => name in skip);
+    for (const name of offAtStart) skip[name] = true;
 
     // --- Frame accounting ---
     const MAX_FRAMES = 4000;
@@ -138,6 +142,8 @@ Game.Perf = (function() {
         const shader = document.getElementById('crtShaderCanvas');
         if (shader) shader.style.visibility = skip.crt ? 'hidden' : '';
     }
+
+    if (offAtStart.length) applyCss();
 
     function set(flags) {
         for (const name in skip) skip[name] = !!(flags && flags[name]);

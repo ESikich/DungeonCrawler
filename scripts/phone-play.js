@@ -65,7 +65,7 @@
  *    battle) instead of mixing into overworld or dungeon.
  *  - A "found an item" notice stops walking; it's closed with A.
  */
-const {execFileSync} = require('child_process');
+const {execFileSync, spawn} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -114,6 +114,26 @@ function findAdb() {
 function adb(args, opts) {
     return execFileSync(findAdb(), (serial ? ['-s', serial] : []).concat(args), opts);
 }
+// The GPU's clock (MHz), sampled 10 times a second from start until the
+// returned stop() (which resolves to the average). Mali's governor raises the
+// clock with the load, and the power with it, so this follows the work the
+// GPU itself does (the shader's pixels), which no Chrome thread's busy time
+// shows. null if the phone doesn't let it be read.
+const GPU_FREQ = '/sys/devices/platform/1c500000.mali/cur_freq';
+function sampleGpuClock() {
+    const child = spawn(findAdb(), (serial ? ['-s', serial] : []).concat(['shell',
+        `while true; do cat ${GPU_FREQ} || exit; sleep 0.1; done`]), {stdio: ['ignore', 'pipe', 'ignore']});
+    let text = '';
+    child.stdout.on('data', d => { text += d; });
+    const exited = new Promise(r => child.on('exit', r));
+    return async () => {
+        child.kill();
+        await exited;
+        const khz = text.split(/\s+/).map(Number).filter(n => n > 0);
+        return khz.length ? Math.round(khz.reduce((a, b) => a + b, 0) / khz.length / 1000) : null;
+    };
+}
+
 function forward() {
     adb(['forward', 'tcp:' + port, 'localabstract:chrome_devtools_remote'], {stdio: 'inherit'});
 }
@@ -361,11 +381,13 @@ async function startTrace(cdp, categories = FULL_TRACE) {
         if (m.method === 'Tracing.tracingComplete' && done) { active = false; done(); }
     });
     await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: categories}});
-    /** Stop; write the trace to `file` if given; the events. */
+    const stopClock = sampleGpuClock();
+    /** Stop; write the trace to `file` if given; the events (and events.gpuMHz: the GPU's average clock). */
     return async file => {
         const finished = new Promise(r => { done = r; });
         await cdp.send('Tracing.end');
         await finished;
+        events.gpuMHz = await stopClock();
         if (file) fs.writeFileSync(file, JSON.stringify({traceEvents: events}));
         return events;
     };
@@ -432,7 +454,7 @@ function busyFromTrace(events) {
         // Several renderers: keep the busiest (the game's).
         if (!byName[name] || byName[name].wall < row.wall) byName[name] = row;
     }
-    const out = {seconds: Math.round(seconds * 10) / 10};
+    const out = {seconds: Math.round(seconds * 10) / 10, gpuMHz: events.gpuMHz ?? null};
     for (const name in BUSY_THREADS) {
         const row = byName[name];
         out[BUSY_THREADS[name]] = row ? {wallMsPerS: Math.round(row.wall * 10) / 10, cpuMsPerS: row.cpu === null ? null : Math.round(row.cpu * 10) / 10} : null;
@@ -573,8 +595,9 @@ async function play(cdp, run, stamp) {
             (r.trace ? `\n  trace: ${r.trace}` : ''));
         console.table(r.byScreen);
         if (r.busy) for (const area in r.busy) {
-            const {seconds, drawnPerSecond, ...threads} = r.busy[area];
-            console.log(`  busy, ${area} (${seconds} s${drawnPerSecond ? ', ' + drawnPerSecond + ' frames drawn/s' : ''}), ms per second:`);
+            const {seconds, drawnPerSecond, gpuMHz, ...threads} = r.busy[area];
+            console.log(`  busy, ${area} (${seconds} s${drawnPerSecond ? ', ' + drawnPerSecond + ' frames drawn/s' : ''}` +
+                `${gpuMHz ? ', GPU clock ' + gpuMHz + ' MHz on average' : ''}), ms per second:`);
             console.table(Object.fromEntries(Object.entries(threads).map(([k, v]) => [k, v || {wallMsPerS: '-', cpuMsPerS: '-'}])));
         }
     }
@@ -582,10 +605,17 @@ async function play(cdp, run, stamp) {
     fs.writeFileSync(file, JSON.stringify({env, url: tab.url, off, eval: setup, results}, null, 1));
     console.log('\nWritten:', file);
     cdp.close();
-    // Back to the title screen, so the phone isn't left in the seeded test game.
+    // Back to the title screen, so the phone isn't left in the seeded test
+    // game, nor with features turned off (?off=) for the measurement.
     if (reload) {
         const again = await connect(tab);
-        await again.send('Page.reload', {ignoreCache: true});
+        const shown = new URL(gameUrl || tab.url);
+        if (shown.searchParams.has('off')) {
+            shown.searchParams.delete('off');
+            await again.send('Page.navigate', {url: shown.href});
+        } else {
+            await again.send('Page.reload', {ignoreCache: true});
+        }
         again.close();
     }
 })().catch(e => { console.error(e.message || e); process.exit(1); });

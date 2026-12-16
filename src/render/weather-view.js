@@ -21,6 +21,8 @@ Game.WeatherView = (function() {
     let cloudMaskCtx = null;
     let cloudMaskImage = null;
     let cloudKey = null;
+    let cloudSeconds = null;     // the CLOUD_UPDATES_PER_SECOND tick the field was last looked at
+    let cloudVersion = 0;        // counts rebuilds: what the shadows' cloud mask was taken from
     let cloudVisible = false;
     // Rain cells: the thickest parts of the cloud, darker, where light rain
     // falls; the weather says how much of the sky they take up. One value
@@ -152,15 +154,23 @@ Game.WeatherView = (function() {
         const view = cloudView();
         const originX = view.x + (yardOffset?.x ?? 0);
         const originY = view.y + (yardOffset?.y ?? 0);
-        const seconds = Math.floor(animationSeconds() * CLOUD_UPDATES_PER_SECOND) / CLOUD_UPDATES_PER_SECOND;
-        const driftX = Game.Clouds.driftX, driftY = Game.Clouds.driftY;
+        // Rebuilt when what it shows has changed, at most CLOUD_UPDATES_PER_SECOND:
+        // the drift is followed in whole pixels (it creeps between game
+        // minutes), so still clouds (night, a held clock, no wind) cost nothing.
+        const seconds = Math.floor(animationSeconds() * CLOUD_UPDATES_PER_SECOND);
+        const driftX = Math.round(Game.Clouds.driftX * T) / T, driftY = Math.round(Game.Clouds.driftY * T) / T;
         const darken = lit ? sky.shade * sun.strength : 0;
         const cellDarken = sky.cellShade;
         const cellCover = Game.Clouds.threshold(sky.rainCells);
         const cover = Game.Clouds.threshold(sky.cover);
-        const key = seconds + '|' + driftX.toFixed(3) + ',' + driftY.toFixed(3) + '|' + originX.toFixed(3) + ',' + originY.toFixed(3) + '|' + darken.toFixed(3) + '|' +
+        const scene = originX.toFixed(3) + ',' + originY.toFixed(3) + '|' + darken.toFixed(3) + '|' +
             cellDarken.toFixed(3) + '|' + cover.toFixed(3) + '|' + Game.world.overworldSeed;
+        const key = scene + '|' + driftX.toFixed(4) + ',' + driftY.toFixed(4);
         if (key === cloudKey) return cloudVisible;
+        // (Only the drift waits for the next tick: a new view or sky shows at once.)
+        if (seconds === cloudSeconds && cloudKey !== null && cloudKey.startsWith(scene + '|')) return cloudVisible;
+        cloudSeconds = seconds;
+        cloudVersion++;
 
         const sampleField = cloudFieldGrid(originX - driftX, originY - driftY, CLOUD_CELL / (2 * T), cols * 2, rows * 2);
         cloudKey = key;
@@ -503,7 +513,7 @@ Game.WeatherView = (function() {
         /** The cloud mask (white, alpha = cloud density) with its cell size, or null with no clouds on screen. */
         cloudMask(yardOffset) {
             return (yardOffset || Game.Areas.outdoors()) && !Game.Perf.skip.clouds && updateCloudField(yardOffset)
-                ? {canvas: cloudMaskCanvas, cell: CLOUD_CELL} : null;
+                ? {canvas: cloudMaskCanvas, cell: CLOUD_CELL, version: cloudVersion} : null;
         }
     };
 })();
