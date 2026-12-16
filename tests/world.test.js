@@ -1481,6 +1481,8 @@ function testScreensPreparedAhead() {
             Game.world.dungeons = {};
             const here = {x: -2, y: -1};
             Game.Places.showOverworld(here);
+            // A slide an earlier test started (430 ms of real time) would hold the preparing back.
+            Game.Slide.reset();
             const p = Game.ECS.getComponent(Game.world.playerEid, 'position');
             p.x = Game.config.SCREEN_WIDTH - 2;
             p.y = 3;

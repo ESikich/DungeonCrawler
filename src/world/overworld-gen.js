@@ -1056,36 +1056,46 @@ Game.OverworldGen = (function() {
         }
     }
 
-    function nearestDistance(x, y, sources, maxDistance) {
-        let nearest = maxDistance + 1;
-
-        for (let i = 0; i < sources.length; i++) {
-            const distance = Math.abs(x - sources[i].x) + Math.abs(y - sources[i].y);
-            if (distance < nearest) nearest = distance;
-            if (nearest === 1) break;
+    /**
+     * Each tile's walking distance (Manhattan) to the nearest tile for
+     * which isSource(tile) is true, up to cap: one breadth-first pass from
+     * every source at once, in place of searching the sources from every
+     * tile. Read it at y * width + x. Farther than cap (or no source) reads cap + 1.
+     */
+    function distanceField(isSource, cap) {
+        const w = gridWidth(grid), h = gridHeight(grid), n = w * h;
+        const dist = new Uint8Array(n).fill(cap + 1);
+        const queue = new Int32Array(n);
+        let head = 0, tail = 0;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (isSource(grid[y][x])) { dist[y * w + x] = 0; queue[tail++] = y * w + x; }
+            }
         }
-
-        return nearest;
+        while (head < tail) {
+            const i = queue[head++], next = dist[i] + 1;
+            if (next > cap) continue;
+            const x = i % w;
+            if (x > 0 && dist[i - 1] > next) { dist[i - 1] = next; queue[tail++] = i - 1; }
+            if (x < w - 1 && dist[i + 1] > next) { dist[i + 1] = next; queue[tail++] = i + 1; }
+            if (i >= w && dist[i - w] > next) { dist[i - w] = next; queue[tail++] = i - w; }
+            if (i + w < n && dist[i + w] > next) { dist[i + w] = next; queue[tail++] = i + w; }
+        }
+        return dist;
     }
 
     function applyGrassTones() {
-        const forestSources = [];
-        const shoreSources = [];
+        // (Fields first: the tiles toned here are grass, never a source.)
+        const w = gridWidth(grid);
+        const forest = distanceField(tile => tile.kind === 'tree', 8);
+        const shore = distanceField(tile => tile.kind === 'sand' || Tile.isWater(tile), 8);
 
         for (let y = 0; y < gridHeight(grid); y++) {
-            for (let x = 0; x < gridWidth(grid); x++) {
-                const kind = grid[y][x].kind;
-                if (kind === 'tree') forestSources.push({x, y});
-                if (kind === 'sand' || Tile.isWater(grid[y][x])) shoreSources.push({x, y});
-            }
-        }
-
-        for (let y = 0; y < gridHeight(grid); y++) {
-            for (let x = 0; x < gridWidth(grid); x++) {
+            for (let x = 0; x < w; x++) {
                 if (!isGrassLikeTile(grid[y][x])) continue;
 
-                const forestDistance = nearestDistance(x, y, forestSources, 8);
-                const shoreDistance = nearestDistance(x, y, shoreSources, 8);
+                const forestDistance = forest[y * w + x];
+                const shoreDistance = shore[y * w + x];
 
                 if (forestDistance <= 2 && shoreDistance > 1) {
                     applyOverworldTile(x, y, Tile.darkGrass());
@@ -1103,22 +1113,16 @@ Game.OverworldGen = (function() {
     }
 
     function applyWaterTones() {
-        const landSources = [];
+        // (The field first: the tiles toned here are water, never a source.)
+        const w = gridWidth(grid);
+        const land = distanceField(isWaterToneSource, 14);
 
         for (let y = 0; y < gridHeight(grid); y++) {
-            for (let x = 0; x < gridWidth(grid); x++) {
-                if (isWaterToneSource(grid[y][x])) {
-                    landSources.push({x, y});
-                }
-            }
-        }
-
-        for (let y = 0; y < gridHeight(grid); y++) {
-            for (let x = 0; x < gridWidth(grid); x++) {
+            for (let x = 0; x < w; x++) {
                 const kind = grid[y][x].kind;
                 if (!Tile.isWater(grid[y][x])) continue;
 
-                const shoreDistance = nearestDistance(x, y, landSources, 14);
+                const shoreDistance = land[y * w + x];
                 if (kind === 'ocean') {
                     if (shoreDistance <= 1) {
                         applyOverworldTile(x, y, Tile.shallowOcean());
