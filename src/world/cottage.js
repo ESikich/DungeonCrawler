@@ -211,28 +211,34 @@ Game.Cottage = (() => {
         return best;
     }
 
-    function findSite(grid, entrance, bridges, section) {
+    function withExterior(grid, left, top) {
+        const candidate = grid.slice();
+        candidate.place = grid.place;
+        for (let y = 0; y < 3; y++) {
+            candidate[top+y] = grid[top+y].slice();
+            for (let x = 0; x < 3; x++) {
+                const door = x === 1 && y === 2;
+                candidate[top+y][left+x] = Object.assign(Game.Tile.grass(), {
+                    kind:door ? 'cottageDoor' : 'cottageWall', walkable:door,
+                    opaque:!door, sprite:'starterCottage', cell:y*3+x
+                });
+            }
+        }
+        return candidate;
+    }
+
+    function previewSite(grid, entrance, bridges, section, position) {
         const width = grid[0].length;
         let best = null;
         for (let top = 1; top < grid.length-4; top++) {
             for (let left = 1; left < width-4; left++) {
+                if (position && (position.left !== left || position.top !== top)) continue;
                 const caveGap = wallDistance(entrance.x,entrance.y,left,top);
                 if (caveGap < 7) continue;
                 const doorstep = {x:left+1, y:top+3};
                 if (!openGround(grid[doorstep.y][doorstep.x])) continue;
                 if (!grid.slice(top,top+3).every(row => row.slice(left,left+3).every(openGround))) continue;
-                const candidate = grid.slice();
-                candidate.place = grid.place;
-                for (let y = 0; y < 3; y++) {
-                    candidate[top+y] = grid[top+y].slice();
-                    for (let x = 0; x < 3; x++) {
-                        const door = x === 1 && y === 2;
-                        candidate[top+y][left+x] = Object.assign(Game.Tile.grass(), {
-                            kind:door ? 'cottageDoor' : 'cottageWall', walkable:door,
-                            opaque:!door, sprite:'starterCottage', cell:y*3+x
-                        });
-                    }
-                }
+                const candidate = withExterior(grid,left,top);
                 const routes = siteRoutes(candidate,doorstep);
                 const bank = fishingBank(candidate,routes);
                 if (!bank) continue;
@@ -247,10 +253,15 @@ Game.Cottage = (() => {
                 const bankWalk = routes.distance[bank.y][bank.x];
                 const score = arrival.score + Math.min(margin,3) - Math.abs(bankWalk-4);
                 if (!best || score > best.score) {
-                    best = {grid:candidate,spawn:{x:arrival.x,y:arrival.y},entrance,section,bank,score};
+                    best = {grid:candidate,spawn:{x:arrival.x,y:arrival.y},entrance,section,bank,score,left,top};
                 }
             }
         }
+        return best;
+    }
+
+    function findSite(grid, entrance, bridges, section) {
+        const best = previewSite(grid,entrance,bridges,section);
         if (best) {
             climate();
             Object.assign(homeRecord(), {bank:best.bank,section});
@@ -341,5 +352,5 @@ Game.Cottage = (() => {
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
+    return {key,trainer,placeTrainer,besideTrainer,findSite,previewSite,withExterior,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

@@ -8,12 +8,20 @@
 <body>
   <header><div class="wrap mast"><span class="brand"><i aria-hidden="true">▦</i> Dungeon Crawler</span><span class="division">/</span> Experiment dashboard</div></header>
   <main class="wrap">
-    <div class="intro"><div><h1>Overworld training</h1><p>Pick your favorite of the four. It earns an Elo win against each other map. Clear all drops any returning maps on the board from training.</p></div>
-      <div class="actions"><label class="god-mode" title="Full health and peaceful monsters while playing"><input type="checkbox" id="godMode" role="switch"> God mode</label><a class="play-model" href="/play" target="_blank" rel="noopener">Play current model</a><button id="boardPause" disabled>Pause training</button><button id="boardClear" disabled>Clear all</button></div>
+    <div class="intro"><div><h1>Overworld training</h1><p>Pick your favorite of the four. Each map has the same landmark types, with its own layout. It earns an Elo win against each other map. Clear all drops any returning maps on the board from training.</p></div>
+      <div class="actions"><label class="god-mode" title="Full health and peaceful monsters while playing"><input type="checkbox" id="godMode" role="switch"> God mode</label><a class="play-model" href="/play" target="_blank" rel="noopener">Play current model</a><button id="boardPause" disabled>Pause training</button><button id="boardDeal" disabled title="Draw a new comparison and keep all saved picks">Deal new four</button><button id="boardClear" disabled>Clear all</button></div>
     </div>
     <section aria-label="Continuous training board">
+      <div class="style-focus">
+        <label for="terrainStyle">Training style</label>
+        <select id="terrainStyle" disabled>
+          <option value="plains">Grass plains</option><option value="pond">Ponds</option>
+          <option value="coast">Coastlines</option><option value="any" selected>All terrain</option>
+        </select>
+        <span id="styleRule"></span>
+      </div>
       <div class="board-stats"><strong id="boardMode">Starting trainer…</strong>
-        <span id="boardStep"></span><span id="boardLoss"></span><span id="boardMix"></span></div>
+        <span id="boardStep"></span><span id="boardLoss" title="Latest training batch. Layout-aware updates score tile prediction, isolated water and shoreline shape."></span><span id="boardMix"></span></div>
       <div class="board-stats pick-totals" aria-label="Blind picks this run">
         <strong id="boardCount">Picks this run</strong><span id="pickSplit"></span><span id="pickLead"></span><span id="binSize"></span></div>
       <div id="freshNN" class="board-stats" title="Counts votes since picks-only training began, on boards that offered a fresh NN map."></div>
@@ -22,6 +30,13 @@
     </section>
     <iframe hidden id="boardRenderer" src="/board-renderer" title="Game terrain renderer"></iframe>
     <dialog id="mapZoom"><div><strong id="zoomCaption"></strong><button id="zoomClose">Close</button></div><canvas></canvas></dialog>
+    <details class="experiments" id="duel"><summary>Blind head-to-head · NN vs. map generator</summary>
+      <p>Pick your favorite. Each pair has one fresh map from each source with matching landmark types. The model stays fixed for this test while training continues. Votes count only toward this test.</p>
+      <div class="card-head"><strong id="duelScore"></strong><button id="duelLatest" disabled>Test latest model</button></div>
+      <small id="duelPrevious" hidden></small>
+      <p id="duelStatus" role="status"></p><button id="duelRetry" hidden>Retry</button>
+      <div class="board-cards" id="duelCards"></div>
+    </details>
     <details class="experiments" id="rankedBin"><summary>Training bin · Highest rated first</summary>
       <nav class="card-head" aria-label="Training bin pages">
         <span id="binRange" aria-live="polite"></span>

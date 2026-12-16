@@ -32,6 +32,31 @@ function terrainLogits(input, layers, width, height) {
     return input;
 }
 
+// The browser counterpart of spatial_sample in continuous.py. Draw terrain classes
+// from the CNN with nearby cells sharing some of the same random variation.
+function spatialSample(logits, w, h, random) {
+    const size = w * h, stride = w + 2;
+    const white = new Float32Array(stride * (h + 2));
+    const best = new Float32Array(size).fill(-Infinity), tiles = new Uint8Array(size);
+    for (let channel = 0; channel < logits.length / size; channel++) {
+        for (let i = 0; i < white.length; i += 2) {
+            const radius = Math.sqrt(-2 * Math.log(1 - random())), angle = 2 * Math.PI * random();
+            white[i] = radius * Math.cos(angle);
+            if (i + 1 < white.length) white[i + 1] = radius * Math.sin(angle);
+        }
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const p = y * stride + x, q = p + stride, r = q + stride, i = y * w + x;
+            const z = (white[p] + 2 * white[p+1] + white[p+2] +
+                2 * (white[q] + 2 * white[q+1] + white[q+2]) +
+                white[r] + 2 * white[r+1] + white[r+2]) / 6;
+            const noise = -Math.log(Math.log1p(Math.exp(-(1.5976 * z + .07056 * z**3))));
+            const score = logits[channel * size + i] + noise;
+            if (score > best[i]) { best[i] = score; tiles[i] = channel; }
+        }
+    }
+    return tiles;
+}
+
 function modelTerrain(snapshot) {
     const rules = terrainRules(Game);
     if (snapshot.kinds.join() !== rules.kinds.join()) throw Error('Model terrain classes differ from the game.');
@@ -46,6 +71,7 @@ function modelTerrain(snapshot) {
             for (let x = 0; x < w; x++) {
                 const id = ids[y][x], i = y * w + x;
                 if (!x || !y || x === w - 1 || y === h - 1 || id >= bridge ||
+                    (snapshot.layoutContext && [ids[y-1][x], ids[y+1][x], ids[y][x-1], ids[y][x+1]].includes(bridge)) ||
                     (x % spacing === offset && y % spacing === offset) ||
                     (entrance && Math.abs(x - entrance.x) <= 1 && Math.abs(y - entrance.y) <= 1)) {
                     input[id * size + i] = 1;
@@ -53,24 +79,49 @@ function modelTerrain(snapshot) {
                 } else hidden.push({x, y, i});
             }
         }
-        const logits = terrainLogits(input, layers, w, h);
-        for (const cell of hidden) {
+        function distribution(logits, cell) {
             const scores = Array.from({length: bridge}, (_, k) => logits[k * size + cell.i]);
             const peak = Math.max(...scores);
             let sum = 0;
-            cell.cumulative = scores.map(score => (sum += Math.exp(score - peak)));
+            return scores.map(score => (sum += Math.exp(score - peak)));
+        }
+        const logits = terrainLogits(input, layers, w, h);
+        for (const cell of hidden) {
+            if (!snapshot.layoutContext) cell.cumulative = distribution(logits, cell);
             cell.nearBridge = grid.slice(cell.y - 1, cell.y + 2).some(row =>
                 row.slice(cell.x - 1, cell.x + 2).some(tile => tile.kind === 'bridge'));
         }
         let seed = Game.world.overworldSeed ^ Math.imul(section.x, 73856093) ^ Math.imul(section.y, 19349663);
+        function random() {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 2 ** 32;
+        }
+        function draw(cumulative) {
+            const roll = random() * cumulative[bridge - 1];
+            return cumulative.findIndex(limit => roll < limit);
+        }
         for (let attempt = 0; attempt < 24; attempt++) {
             const predicted = ids.map(row => row.slice());
-            for (const {x, y, cumulative, nearBridge} of hidden) {
+            let rest = hidden, second;
+            if (snapshot.layoutContext) {
+                const partial = input.slice();
+                const phaseX = Math.floor(random() * 2), phaseY = Math.floor(random() * 2);
+                const first = spatialSample(logits, w, h, random);
+                rest = [];
+                for (const cell of hidden) {
+                    const {x, y, i} = cell;
+                    const keepBank = attempt >= 12 && cell.nearBridge;
+                    if (keepBank || (x % 2 === phaseX && y % 2 === phaseY)) {
+                        if (!keepBank) predicted[y][x] = first[i];
+                        partial[predicted[y][x] * size + i] = 1;
+                    } else rest.push(cell);
+                }
+                second = spatialSample(terrainLogits(partial, layers, w, h), w, h, random);
+            }
+            for (const cell of rest) {
                 // Fixed coordinates cannot be redrawn. On later tries retain the two bridge banks.
-                if (attempt >= 12 && nearBridge) continue;
-                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-                const roll = seed / 2 ** 32 * cumulative[bridge - 1];
-                predicted[y][x] = cumulative.findIndex(limit => roll < limit);
+                if (attempt >= 12 && cell.nearBridge) continue;
+                predicted[cell.y][cell.x] = second ? second[cell.i] : draw(cell.cumulative);
             }
             let candidate = rules.decode(predicted, grid);
             Game.OverworldGen.cleanupTinyWater(candidate);

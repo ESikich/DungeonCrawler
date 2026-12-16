@@ -20,6 +20,13 @@
         else renderer.addEventListener('load', resolve, {once: true});
     });
     let board, busy = false, revision = 0;
+    const styleRules = {
+        any: 'All saved terrain styles can train the model.',
+        plains: 'At least 60% grass, one broad connected meadow, and very little water.',
+        pond: 'One enclosed freshwater pond holds most of the water. No ocean.',
+        coast: 'An ocean shoreline at the map edge with substantial land and open water.'
+    };
+    const styleNames = {plains: 'Grass plains', pond: 'Pond', coast: 'Coastline', other: 'Other terrain'};
 
     async function fetchBoard(command) {
         const response = await fetch('/board', command ? {method: 'POST',
@@ -60,7 +67,7 @@
             preview.append(canvas);
             preview.onclick = () => zoomMap(canvas, map.seed);
             weight.textContent = Math.round(map.elo) + ' Elo · ' + map.weight + (map.weight === 1 ? ' pick' : ' picks');
-            seed.textContent = 'Seed ' + map.seed;
+            seed.textContent = 'Seed ' + map.seed + ' · ' + styleNames[map.style];
             label.append(weight, seed);
             remove.textContent = 'Remove';
             remove.disabled = busy;
@@ -98,6 +105,7 @@
     }
 
     async function sampleGallery() {
+        const style = board?.style;
         const button = el('newGallery');
         if (button.disabled) return;
         button.disabled = true;
@@ -113,26 +121,31 @@
                 open.onclick = () => zoomMap(canvas, card.seed);
                 return open;
             }));
+            if (board?.style !== style) return;
             el('galleryMaps').replaceChildren(...samples);
             el('galleryStatus').textContent = 'Generated at live update ' + step;
         } catch (err) { el('galleryStatus').textContent = 'Could not generate samples. ' + err.message; }
-        finally { button.disabled = false; }
+        finally {
+            button.disabled = false;
+            if (style !== board?.style && el('liveGallery').open) sampleGallery();
+        }
     }
 
     function buttons() {
-        el('boardPause').disabled = el('boardClear').disabled = busy || !board;
+        el('terrainStyle').disabled = busy || !board;
+        el('boardPause').disabled = el('boardClear').disabled = el('boardDeal').disabled = busy || !board;
         const picks = Array.from(el('boardCards').querySelectorAll('button[data-pick]'));
         const allReady = picks.length === 4 && picks.every(button => button.dataset.ready);
         for (const button of picks) button.disabled = busy || !allReady;
         for (const button of el('binMaps').querySelectorAll('footer button')) button.disabled = busy;
     }
 
-    async function drawCard(card, slot) {
+    function mapCard(card, label, onPick) {
         const item = document.createElement('article');
         item.className = 'board-card card';
         const pick = document.createElement('button'), canvas = document.createElement('canvas');
         pick.dataset.pick = card.id;
-        pick.setAttribute('aria-label', 'Add map ' + card.seed + ' to training');
+        pick.setAttribute('aria-label', label);
         pick.disabled = true;
         pick.append(canvas);
         const footer = document.createElement('div');
@@ -143,24 +156,87 @@
         zoom.disabled = true;
         footer.append(seed, zoom);
         item.append(pick, footer);
+        pick.onclick = onPick;
+        zoom.onclick = () => zoomMap(canvas, card.seed);
+        const painted = ready.then(() => renderer.contentWindow.paintBoardMap(card, canvas)).then(() => {
+            pick.dataset.ready = 'true'; zoom.disabled = false;
+        });
+        return {item, painted, pick};
+    }
+
+    async function drawCard(card, slot) {
+        const {item, painted} = mapCard(card, 'Add map ' + card.seed + ' to training',
+            () => request({action: 'pick', id: card.id,
+                ids: Array.from(el('boardCards').querySelectorAll('[data-pick]'), button => button.dataset.pick)}));
         const previous = el('boardCards').children[slot];
         if (previous) previous.replaceWith(item);
         else el('boardCards').append(item);
         buttons();
-        pick.onclick = () => request({action: 'pick', id: card.id,
-            ids: Array.from(el('boardCards').querySelectorAll('[data-pick]'), button => button.dataset.pick)});
-        zoom.onclick = () => zoomMap(canvas, card.seed);
-        await ready;
-        await renderer.contentWindow.paintBoardMap(card, canvas);
-        pick.dataset.ready = 'true'; zoom.disabled = false;
+        await painted;
         buttons();
+    }
+
+    let duel, dealing = false;
+    function latestButton() {
+        el('duelLatest').disabled = dealing || !duel || !board || duel.step === board.step;
+    }
+
+    async function loadDuel(command = {}) {
+        if (dealing) return;
+        const style = board?.style;
+        dealing = true;
+        latestButton();
+        const cards = el('duelCards'), status = el('duelStatus');
+        for (const pick of cards.querySelectorAll('[data-pick]')) pick.disabled = true;
+        el('duelRetry').hidden = true;
+        status.textContent = 'Loading pair…';
+        try {
+            duel = await fetchBoard({action: 'duel', ...command});
+            if (board?.style !== style) return;
+            const {wins, votes, step} = duel;
+            el('duelScore').textContent = 'Model update ' + step + ' · NN ' + wins + ' / ' + votes +
+                (votes ? ' (' + (100 * wins / votes).toFixed(1) + '%) · Map generator ' + (votes - wins) : ' votes');
+            const previous = duel.previous;
+            el('duelPrevious').hidden = !previous;
+            if (previous) el('duelPrevious').textContent = 'Previous test at update ' + previous.step +
+                ' · NN won ' + previous.wins + ' of ' + previous.votes;
+            const maps = duel.cards.map((card, i) => mapCard(card, 'Vote for map ' + (i + 1),
+                () => loadDuel({choice: card.id})));
+            cards.replaceChildren(...maps.map(m => m.item));
+            await Promise.all(maps.map(m => m.painted));
+            for (const m of maps) m.pick.disabled = false;
+            status.textContent = command.choice
+                ? (duel.recorded ? 'Vote recorded. Pick your next favorite.' : 'The pair changed. Pick from the current two.')
+                : 'Pick your favorite of the two.';
+        } catch (err) {
+            status.textContent = 'Could not load the comparison. ' + err.message;
+            el('duelRetry').hidden = false;
+        } finally {
+            dealing = false;
+            latestButton();
+            if (style !== board?.style && el('duel').open) loadDuel();
+        }
     }
 
     async function display(next) {
         board = next;
+        latestButton();
         refreshBin();
-        el('boardMode').textContent = next.paused ? 'Training paused' :
-            next.binSize ? 'Training on your picks' : 'Waiting for your first active pick';
+        const changedStyle = el('terrainStyle').dataset.current !== next.style;
+        el('terrainStyle').dataset.current = next.style;
+        el('terrainStyle').value = next.style;
+        el('styleRule').textContent = styleRules[next.style];
+        el('boardMode').textContent = next.paused ? 'Training paused' : next.styleSize
+            ? 'Training on ' + next.styleSize + ' matching ' + (next.styleSize === 1 ? 'map' : 'maps')
+            : 'Waiting for your first pick in this style';
+        if (changedStyle) {
+            el('duelCards').replaceChildren();
+            el('duelScore').textContent = '';
+            el('duelPrevious').hidden = true;
+            el('galleryMaps').replaceChildren();
+            if (el('duel').open) loadDuel();
+            if (el('liveGallery').open) sampleGallery();
+        }
         if (next.freshNN) {
             const {wins, rounds} = next.freshNN;
             el('freshNN').textContent = 'Fresh NN wins · ' + wins + ' / ' + rounds + ' eligible votes' +
@@ -198,24 +274,35 @@
             if (command?.action === 'pick') el('boardMessage').textContent = next.pickRecorded
                 ? 'Pick recorded.' : 'The board changed. Pick your favorite from the current four.';
             else if (command?.action === 'remove') el('binMessage').textContent = 'Map removed from training.';
-            else if (command?.action === 'clear') el('boardMessage').textContent =
+            else if (command?.action === 'style') el('boardMessage').textContent = next.style === command.style
+                ? 'Style selected.' : 'The board changed. Select your style again.';
+            else if (command?.action === 'clear' || command?.action === 'deal') el('boardMessage').textContent =
                 next.cards.every(card => !command.ids.includes(card.id)) ? 'Four maps dealt.' : 'Showing the latest board.';
             else if (el('boardMessage').dataset.failed) el('boardMessage').textContent = '';
             delete el('boardMessage').dataset.failed;
         } catch (err) {
             if (tick !== revision) return;
+            if (command?.action === 'style' && board) el('terrainStyle').value = board.style;
             if (command?.action === 'remove') el('binMessage').textContent = 'Could not remove the map. ' + err.message;
             el('boardMessage').textContent = 'Could not update the board. ' + err.message;
             el('boardMessage').dataset.failed = 'true';
         } finally { if (command) { busy = false; buttons(); } }
     }
     el('zoomClose').onclick = () => el('mapZoom').close();
+    el('duel').ontoggle = () => { if (el('duel').open) loadDuel(); };
+    el('duelRetry').onclick = () => loadDuel();
+    el('duelLatest').onclick = () => loadDuel({latest: duel.run});
     el('rankedBin').ontoggle = refreshBin;
     el('binPrev').onclick = () => { binPage--; renderBinPage(); };
     el('binNext').onclick = () => { binPage++; renderBinPage(); };
     el('liveGallery').ontoggle = () => { if (el('liveGallery').open) sampleGallery(); };
     el('newGallery').onclick = sampleGallery;
     el('boardClear').onclick = () => request({action: 'clear', ids: board.cards.map(card => card.id)});
+    el('terrainStyle').onchange = () => {
+        el('boardMessage').textContent = 'Finding matching maps…';
+        request({action: 'style', style: el('terrainStyle').value, ids: board.cards.map(card => card.id)});
+    };
+    el('boardDeal').onclick = () => request({action: 'deal', ids: board.cards.map(card => card.id)});
     el('boardPause').onclick = () => request({action: board.paused ? 'resume' : 'pause'});
     (async function poll() { await request(); setTimeout(poll, 1700); })();
 })();

@@ -5,6 +5,9 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px "DM Sans","Sego
 .board-stats{display:flex;gap:9px 22px;flex-wrap:wrap;align-items:center;font-size:14px}
 .board-stats span{color:var(--muted);font-variant-numeric:tabular-nums}
 .pick-totals{margin-top:6px;font-variant-numeric:tabular-nums}
+.style-focus{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 12px}
+.style-focus label{font-weight:650}.style-focus select{padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:white}
+.style-focus span{color:var(--muted);font-size:13px}
 #boardMessage{font-size:13px;color:var(--muted);margin:6px 0;min-height:16px}
 .board-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(min-width:701px){main>.intro{padding:18px 0 12px}.board-cards{width:clamp(620px,calc((100svh - 310px) * 1.47),100%);margin-inline:auto}}

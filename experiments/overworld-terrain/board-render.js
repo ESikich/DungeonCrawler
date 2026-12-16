@@ -5,7 +5,7 @@ Game.stats = Game.freshStats();
 Game.state.timeMinutes = 12 * 60;
 Game.Renderer.init('surface');
 const boardArtReady = Promise.all(['tree', 'rock', 'sand', 'bridge', 'bridgeVertical', 'overworld-cave',
-    'tall-grass', 'woodland-fern'].map(name => {
+    'tall-grass', 'woodland-fern', 'starter-cottage'].map(name => {
     const image = new Image();
     image.src = '/assets/sprites/terrain/' + name + '.png';
     return image.decode();
@@ -57,14 +57,16 @@ function copyScreen(target) {
 }
 
 const originals = new Map();
-function orientGrid(grid, entrance, flipX, flipY) {
-    if (!flipX && !flipY) return grid;
+function orientGrid(grid, entrance, cottage, section, flipX, flipY) {
+    if (!flipX && !flipY) return cottage ? Game.Cottage.withExterior(grid, cottage.left, cottage.top) : grid;
     const rows = flipY ? grid.slice().reverse() : grid;
     const oriented = rows.map(row => flipX ? row.slice().reverse() : row.slice());
     oriented.place = grid.place;
+    let door = entrance;
     if (entrance) {
         const x = flipX ? grid[0].length - 1 - entrance.x : entrance.x;
         const y = flipY ? grid.length - 1 - entrance.y : entrance.y;
+        door = {x, y};
         // Move the cave's 3x3 footprint as one sprite, with its opening facing down.
         for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
@@ -72,8 +74,17 @@ function orientGrid(grid, entrance, flipX, flipY) {
             }
         }
         if (flipY && !rules.assess(oriented, {x, y}).pass) {
-            return orientGrid(grid, entrance, flipX, false);
+            return orientGrid(grid, entrance, cottage, section, flipX, false);
         }
+    }
+    if (cottage) {
+        const left = flipX ? grid[0].length - 3 - cottage.left : cottage.left;
+        const top = flipY ? grid.length - 3 - cottage.top : cottage.top;
+        // The front door stays on the south side. A reflected doorstep can face water.
+        if (flipY && !rules.cottageSite(oriented, door, section, {left, top})) {
+            return orientGrid(grid, entrance, cottage, section, flipX, false);
+        }
+        return Game.Cottage.withExterior(oriented, left, top);
     }
     return oriented;
 }
@@ -96,7 +107,7 @@ function checkedGrid(card) {
     if (!check.pass || !check.hasLand) return null;
     // The deal UUID keeps the tile orientation stable across redraws and reloads.
     const bits = typeof card.id === 'string' ? parseInt(card.id.slice(-1), 16) : 0;
-    return orientGrid(grid, original.entrance, bits & 1, bits & 2);
+    return orientGrid(grid, original.entrance, card.cottage, card.section, bits & 1, bits & 2);
 }
 
 window.drawCheckedMap = (card, target) => {

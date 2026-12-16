@@ -50,7 +50,15 @@ function terrainRules(Game) {
         }
         return grid;
     }
-    return {kinds, assess, encode, decode};
+    function cottageSite(grid, entrance, section, position) {
+        if (!entrance) return null;
+        const bridges = [];
+        grid.forEach((row, y) => row.forEach((tile, x) => {
+            if (tile.kind === 'bridge') bridges.push({x, y});
+        }));
+        return bridges.length ? Game.Cottage.previewSite(grid, entrance, bridges, section, position) : null;
+    }
+    return {kinds, assess, encode, decode, cottageSite};
 }
 
 if (typeof module !== "undefined") module.exports = terrainRules;

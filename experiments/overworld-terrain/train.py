@@ -38,9 +38,15 @@ class TerrainNet(nn.Sequential):
         super().__init__(*layers)
 
 
-def sketches(rows, kinds, spacing):
+def sketches(rows, kinds, spacing, bridge_banks=False):
     terrain = torch.tensor([row["terrain"] for row in rows])
     known = terrain >= kinds.index("bridge")
+    if bridge_banks:
+        deck = terrain == kinds.index("bridge")
+        known[:, 1:] |= deck[:, :-1]
+        known[:, :-1] |= deck[:, 1:]
+        known[:, :, 1:] |= deck[:, :, :-1]
+        known[:, :, :-1] |= deck[:, :, 1:]
     known[:, [0, -1], :] = True
     known[:, :, [0, -1]] = True
     known[:, spacing//2::spacing, spacing//2::spacing] = True

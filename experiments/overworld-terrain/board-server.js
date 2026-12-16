@@ -84,7 +84,7 @@ module.exports = function boardRoutes(port, getCheckpoint, directory) {
                 if (body.length > 1024) return send(413, 'text/plain', 'Board command is too large.');
             }
             try { command = JSON.parse(body); } catch { return send(400, 'text/plain', 'Invalid board command.'); }
-            if (!['pick', 'clear', 'pause', 'resume', 'samples', 'bin', 'remove', 'play-model'].includes(command?.action))
+            if (!['pick', 'clear', 'deal', 'style', 'pause', 'resume', 'samples', 'bin', 'remove', 'play-model', 'duel'].includes(command?.action))
                 return send(400, 'text/plain', 'Unknown board command.');
         } else if (req.method !== 'GET') return send(405, 'text/plain', 'Unsupported method');
         try {
