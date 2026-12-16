@@ -3,8 +3,8 @@
 **Status as of 2026-12-15.** After long audio files were split and silent
 ambience released, the last recorded untraced Pixel 6 overworld walk held
 60 fps with no frame over 20 ms. Limiting the cottage climate calculation
-to one day fixed the long slide stall. Two of four startup runs still showed
-a 50 ms frame shortly after the loading screen closed.
+to one day fixed the long slide stall, and starting a run happens behind a
+loading screen that stays up until the GPU has caught up.
 
 ## Measurements before the audio changes
 
@@ -88,12 +88,18 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
   run and drawing its first frame took 200–300 ms. Confirming on the start
   screen now shows "Loading..." for two frames, then builds the run (New
   game: 60–110 ms on the phone; Continue loads), then a `loading` screen
-  over the game draws it once unseen and warms the next screens (up to
-  400 ms), with the clock held. Phone, 4 runs: the 220–280 ms frame is now
-  always under "Loading...", and the game first shows on a 17–33 ms frame.
-  Half the runs still have one 50 ms frame about 0.1 s later, with no script
-  in it (Long Animation Frames). The bench's `setupScene` doesn't go
-  through the start screen, so the bench still includes the build.
+  over the game draws it unseen and warms the next screens (up to 400 ms),
+  with the clock held. That left a 50–150 ms frame about 0.1 s after the
+  game showed, in about half the runs: no script ran in it (Long Animation
+  Frames). A trace showed the renderer's main thread idle, waiting on a
+  GPU busy with first-time work (new canvas buffers, slower submits). So
+  the loading screen now draws the game unseen every frame and closes only
+  once two frames in a row come within 25 ms (at most 1.5 s). Phone, 3 New
+  game and 3 Continue runs: the stall now lands under "Loading..." (66–83 ms
+  on Continue), and no frame after the game shows is over 34 ms (Continue:
+  none over 17 ms). "Loading..." is up about 0.3–0.5 s in all. The bench's
+  `setupScene` doesn't go through the start screen, so the bench still
+  includes the build.
 - **CRT upload: not it.** Tried 2026-12-15: `texSubImage2D` into texture
   storage kept at the canvas size, against `texImage2D` every frame (A/B
   switched per run with `phone-play.js --eval`). No gain, so it was not kept:
@@ -179,14 +185,11 @@ battles there were.
 
 ## Steps (what's left)
 
-1. **Trace startup from the title screen.** Capture the first second after
-   the loading screen closes and inspect the occasional 50 ms frame in
-   Perfetto. The seeded walking benchmark bypasses the title screen.
-2. **Show it.** Alternate before and after runs (A B B A A B, one run each
+1. **Show it.** Alternate before and after runs (A B B A A B, one run each
    with `--runs 1`), since the phone heats up over a session. Compare the
    overworld and slide rows, mainly frames over 20 ms and 34 ms: walking is
    already capped at 60 fps, so fps won't show a gain.
-3. Keep the look: a fix that changes what's on screen needs the user's OK.
+2. Keep the look: a fix that changes what's on screen needs the user's OK.
    Run `npm test` and `npm run check` as well. An occasional world-gen
    assertion failure in `npm test` is normal: rerun it.
 

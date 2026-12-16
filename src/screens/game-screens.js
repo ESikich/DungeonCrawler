@@ -139,25 +139,34 @@
     // first frame fills the drawing caches (the ground, shadows, sprites:
     // about 300 ms on a phone), and the screens beside the player are
     // prepared in idle time over the first seconds. So this draws the game
-    // once underneath, unseen, prepares those screens (up to PREPARE_MS),
-    // and shows the game a frame later, ready.
-    const PREPARE_MS = 400;
+    // underneath, unseen, and prepares those screens (up to PREPARE_MS) in
+    // its first frame. The GPU then still has a first time to go through
+    // (new canvas buffers, the first frames' drawing: a frame of 50-150 ms
+    // on a phone), so it goes on drawing the game unseen until frames come
+    // at their usual pace again (SETTLED_MS twice running), or MAX_WAIT_MS.
+    const PREPARE_MS = 400, SETTLED_MS = 25, MAX_WAIT_MS = 1500;
     Screens.define('loading', {
         opaque: true,
         create({start}) {
             this.start = start;
             this.drawn = 0;
+            this.lastDrawn = null;
+            this.settled = 0;       // frames in a row that came on time
+            this.since = Date.now();
         },
         control() { return true; },
         update() {
-            if (this.drawn < 2) return;
+            if (this.drawn < 3 || (this.settled < 2 && Date.now() - this.since < MAX_WAIT_MS)) return;
             this.start.stopSplash();
             Screens.close(this);
         },
         render(context) {
+            const now = performance.now();
+            if (this.lastDrawn !== null) this.settled = now - this.lastDrawn < SETTLED_MS ? this.settled + 1 : 0;
+            this.lastDrawn = now;
+            const game = Screens.base();
+            if (game && game.name === 'game') game.render(context, false);
             if (this.drawn++ === 0) {
-                const game = Screens.base();
-                if (game && game.name === 'game') game.render(context, false);
                 const until = Date.now() + PREPARE_MS;
                 while (Date.now() < until && Game.Areas.prepareNextScreen()) { /* a piece at a time */ }
             }

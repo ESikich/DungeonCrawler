@@ -352,17 +352,21 @@ function testLoadingScreen() {
         const loading = Screens.top();
         Screens.update(1, Date.now());
         const stillLoading = Screens.list().join('>');
-        loading.drawn = 2;    // (headless, nothing draws: as if it had, twice)
+        loading.drawn = 3;    // (headless, nothing draws: as if it had, slowly)
+        Screens.update(1, Date.now());
+        const unsettled = Screens.list().join('>');
+        loading.settled = 2;  // then twice on time
         Screens.update(1, Date.now());
         const shown = Screens.list().join('>');
         requestAnimationFrame = savedRaf;
-        return {pressed, afterOne, built, stillLoading, shown, clockHeld: Game.Clock.totalMinutes() === minutes};
+        return {pressed, afterOne, built, stillLoading, unsettled, shown, clockHeld: Game.Clock.totalMinutes() === minutes};
     })()`);
     const show = JSON.stringify(result);
     assert(result.pressed.screens === 'start' && result.pressed.loading, 'pressing start should show Loading... first: ' + show);
     assert(result.afterOne === 'start', 'the world should wait until Loading... has been drawn: ' + show);
     assert(result.built.screens === 'game>loading' && result.built.player, 'then the run is built under the loading screen: ' + show);
     assert(result.stillLoading === 'game>loading' && result.clockHeld, 'the loading screen should stay (the clock held) until it has drawn the game: ' + show);
+    assert(result.unsettled === 'game>loading', 'the loading screen should wait while frames are slow: ' + show);
     assert(result.shown === 'game', 'then the game shows: ' + show);
 }
 
