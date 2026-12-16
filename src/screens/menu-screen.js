@@ -19,7 +19,7 @@
  *                      (the rig on the line, the bait and lures), the
  *                      stringer, what's been kept today, and the catch log;
  *                      gathering bait is available from the start
- *    SETTINGS          the volumes and the controls' layout (Game.Settings)
+ *    SETTINGS          music, ambient and sound-effect volumes (Game.Settings)
  *    TALENTS           learn a combat move with a point earned at each level
  *
  *  On the items page the cursor moves over the gear slots and the pack.

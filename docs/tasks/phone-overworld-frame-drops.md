@@ -1,13 +1,12 @@
 # Task: frame drops on the phone while walking the overworld
 
-**Status (2026-12-15): mostly fixed.** On 2026-12-12 the Pixel 6 walked the
-overworld at about 46–52 fps, with a frame over 34 ms every second or so. After
-the fixes listed below, walking measures 59.4–59.8 fps. What's left is an
-occasional hitch: one or two frames of about 50 ms every 6–30 s of walking, and
-a single long stall in some slide runs. Chase those next (see
-[Open leads](#open-leads)); there is no broad frame-rate problem left to find.
+**Status as of 2026-12-15.** After long audio files were split and silent
+ambience released, the last recorded untraced Pixel 6 overworld walk held
+60 fps with no frame over 20 ms. Limiting the cottage climate calculation
+to one day fixed the long slide stall. Two of four startup runs still showed
+a 50 ms frame shortly after the loading screen closed.
 
-## Where it stands
+## Measurements before the audio changes
 
 `scripts/phone-play.js`, 6 untraced runs alternating `ac9dab6^` (old) and
 `ac9dab6` (new) on 2026-12-15, skin 29.5–34.7 °C, layout held in every run.
@@ -51,7 +50,7 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
   post-processing pass (about 2.8 ms, 2.2 ms of it the CRT upload), sway and
   shadows (about 1.3 ms each). They are drawing costs, not data layout.
 
-### Open leads
+### Follow-up measurements
 
 - **Found (2026-12-15): the hitches were audio loading.** In traces of the
   walk, 24 of 25 frames over 34 ms came while sounds were decoding. The first
@@ -125,8 +124,9 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
    holds it sideways. The game must be in the handheld layout, with the
    stick and buttons showing. If it isn't, one tap on the phone's screen
    brings it back.
-4. The user has other tabs open in Chrome on the phone. Only attach to the
-   game tab; the script picks the tab on port 8080.
+4. Use a site address or browser profile with no saved run you want to keep.
+   The runner starts new games with autosave available. It attaches to the
+   first page whose URL contains `:8080/`, so keep just one matching tab open.
 
 ### Running
 
@@ -137,8 +137,8 @@ node scripts/phone-play.js --runs 1 --trace   # also a Chrome trace of the walk
 ```
 
 Each playthrough reloads the page (bypassing the cache, so it gets the
-working tree as it is now) and starts a seeded new game: summer noon, clear,
-nothing saved. The real-time clock is stopped, but each step still moves it
+working tree as it is now) and starts a seeded new game at summer noon in
+clear weather. The real-time clock is stopped, but each step still moves it
 5 minutes, so the script sets it back to noon before every leg (before
 2026-12-15 it didn't, and a walk ran on to past midnight). It walks a fixed route with the on-screen
 stick, takes the stairs into the first dungeon and walks there, then reloads
@@ -179,18 +179,16 @@ battles there were.
 
 ## Steps (what's left)
 
-1. **Trace the hitches.** `node scripts/phone-play.js --runs 1 --trace`, then
-   in Perfetto go to each frame over 34 ms on the overworld and in slides.
-   Is the renderer's main thread busy (JS, a screen being built, GC), or
-   `CrGpuMain`? Fix what they share. Use the slide stall's camera-sweep
-   scene if `phone-play` doesn't reproduce it.
+1. **Trace startup from the title screen.** Capture the first second after
+   the loading screen closes and inspect the occasional 50 ms frame in
+   Perfetto. The seeded walking benchmark bypasses the title screen.
 2. **Show it.** Alternate before and after runs (A B B A A B, one run each
    with `--runs 1`), since the phone heats up over a session. Compare the
    overworld and slide rows, mainly frames over 20 ms and 34 ms: walking is
    already capped at 60 fps, so fps won't show a gain.
 3. Keep the look: a fix that changes what's on screen needs the user's OK.
-   Run `npm test` and `npm run check` as well. An occasional world-gen
-   assertion failure in `npm test` is normal: rerun it.
+   Run `npm test` and `npm run check` as well. If a world-generation assertion
+   fails, record the failing check and investigate whether it reproduces.
 
 ## Files
 

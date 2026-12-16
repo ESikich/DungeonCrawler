@@ -4,7 +4,9 @@ Run these commands from the repository root.
 
 ## Source layout
 
-The game loads plain browser scripts that share the `Game` namespace. When adding a script, put it after its dependencies in both [index.html](../index.html) and the [script manifest](../scripts/manifest.js). Tests and simulations use the manifest to load the game in Node.
+The game loads plain browser scripts that share the `Game` namespace. When adding a script, put it after its dependencies in both [index.html](../index.html) and the [script manifest](../scripts/manifest.js). The smoke suite checks that these orders match. The manifest’s `browserOnly` set excludes drawing and DOM-specific scripts from the Node harness.
+
+The [cottage preview](../examples/house-interiors.html) uses the cottage generator and renderer. Open it through the local server to compare three interiors by seed and rug palette.
 
 | Directory | Contents |
 | --- | --- |
@@ -24,7 +26,7 @@ npm test
 npm run check
 ```
 
-`npm test` runs the smoke harness for dungeon generation, event emissions, turn processing, camping, fishing, hunger and cooking, and the rest of the game rules. `npm run check` syntax-checks all JavaScript files.
+`npm test` runs the smoke harness for dungeon generation, event emissions, turn processing, camping, fishing, hunger and cooking, and the rest of the game rules. `tests/smoke.js` calls the tests in sequence against one headless game. Register a new check there in the order its setup requires. `npm run check` parses the repository’s `.js` files, skipping dependencies and profiling output. For changes to drawing, touch input or audio, exercise the affected screen in a browser as well.
 
 ## Sound mixer
 
@@ -33,6 +35,12 @@ Run `npm start` and open [the game with the live mixer](http://localhost:8080/?m
 For isolated previews, open [the development mixer](http://localhost:8080/mixer.html). Play several recordings together, then adjust the master, channel, or recording gain. At 100% the game uses its original balance. Previews play the dry recordings. In the game these trims also scale the existing scene levels, fades, and player volumes.
 
 Choose **Save mix** and select the existing project file `src/audio/sound-mix.js`. Browsers without a file picker download a replacement file. Review and commit `src/audio/sound-mix.js` with Git.
+
+## Fishing playtests
+
+Run `npm run fishing-sim` for a seeded report on catch rates, species, sizes, rigs and trips. Use `npm run fishing-sim -- --quick` for a smaller sample, or pass `--seed 42` to compare changes on the same alternate set of worlds.
+
+With the server running, open the [three-minute bobber playtest](http://localhost:8080/?playtest=bobber). It disables saving in that tab and opens the aiming screen with a pole, tackle box and worms. The first cast starts the timer.
 
 ## Combat simulations
 
@@ -70,7 +78,9 @@ Running the script without flags samples individual fights. Use `--floors` for 1
 
 ## Save compatibility
 
-One save is kept, in `src/core/save.js`: each place is its own record, and a save writes only the places touched since the last one. Bump `Game.Save.VERSION` when a change means older saves can't load; the start screen then offers no Continue.
+The controller checks for a living player and a quiet screen before saving. IndexedDB holds one run per origin in database `dungeonDurgon`, object store `save`. Each write updates `meta`, `core`, the current place and any other touched places in a single transaction. The first write of a new run replaces the previous records.
+
+For a new top-level state, world or stats field, supply a default in its fresh-state factory. A load merges the saved fields over those defaults. For incompatible changes, bump the local `VERSION` constant in [save.js](../src/core/save.js). Continue is available only for matching versions. Exercise round trips and older data with the [save tests](../tests/save.test.js).
 
 ## Weather
 
@@ -78,7 +88,8 @@ The overworld's weather is simulated for Minneapolis–St. Paul (`src/world/clim
 
 ```powershell
 node scripts/calibrate-weather.js           # compare simulated months with the normals
+node scripts/calibrate-weather.js --fit     # preview fitted tables in the console
 node scripts/calibrate-weather.js --write   # refit the calibration tables in src/world/climate.js
 ```
 
-Press `` ` `` in game for the dev panel: set the date and time, fast-forward, lock any weather value (precipitation, snow, clouds, fog, thunder, temperature, wind) or apply a preset, and see the simulated conditions. From the browser console, `Game.Weather.force = 0.6` forces precipitation (add `Game.Weather.forceSnow = 1` for snow, `forceFog = 1` for fog, `forceCover` for cloud cover); `Game.Weather.force = null` returns to the simulated weather.
+Press `` ` `` in game for the dev panel: set the date and time, fast-forward, lock any weather value (precipitation, snow, clouds, fog, thunder, temperature, wind) or apply a preset, and see the simulated conditions. From the browser console, `Game.Weather.force = 0.6` forces precipitation (add `Game.Weather.forceSnow = 1` for snow, `Game.Weather.forceFog = 1` for fog, `Game.Weather.forceCover` for cloud cover); `Game.Weather.force = null` returns to the simulated weather.

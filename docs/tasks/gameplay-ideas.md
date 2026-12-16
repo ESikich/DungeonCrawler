@@ -1,11 +1,11 @@
 # Gameplay ideas
 
-## Special items
+These are brainstorming notes. See the [player guide](../player-guide.md) for current rules.
 
-- map
+## Item ideas
+
 - raft
 - axe
-- fishing pole
 - pickaxe
 - bow
 - sword
@@ -13,11 +13,14 @@
 - jump
 - wings
 
-## Todo
+## Other ideas
 
 - special items
-- NPCs
+- additional NPCs
 - cave tunnels
 - princess
 - biomes
-- stats when leveling
+
+## Already in the game
+
+The overworld map opens with `M`. The first dungeon dragon drops the fishing pole. Mara, Nils and Luna offer training or trade, and level-ups increase maximum health and combat stats.

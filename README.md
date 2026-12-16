@@ -4,13 +4,13 @@ A vanilla JavaScript roguelike dungeon crawler rendered on an HTML canvas with C
 
 ## Run
 
-Requires Node.js.
+From the repository root, use Node.js and npm to start the included server. The game assets are checked in and the server uses only built-in Node modules.
 
 ```powershell
 npm start
 ```
 
-Then open `http://localhost:8080`. Running through localhost lets image tiles and the WebGL CRT curve work together.
+Open [Dungeon Durgon](http://localhost:8080) and press Enter or handheld Start. To use a different port in PowerShell, set `$env:PORT = 8081` before starting the server. Return to the same address and port to continue a saved run.
 
 ## Documentation
 

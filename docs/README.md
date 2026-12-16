@@ -2,7 +2,8 @@
 
 ## Playing
 
-- [Player guide](player-guide.md) covers controls, saving, the menu, combat, camping and fishing.
+- [Player guide](player-guide.md) covers controls, saving, cottage training, survival, dungeon rewards and forest travel.
+- [Fishing guide](fishing.md) follows a trip from choosing bait to landing, storing and cleaning a catch, including tip-ups on the ice.
 
 ## Development
 

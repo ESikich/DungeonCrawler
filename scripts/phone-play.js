@@ -31,10 +31,11 @@
  * Results: a table per run, and perf-results/<label>-<time>.json.
  *
  * Every playthrough is the same: a seeded new game (summer noon, clear, the
- * clock set back to noon before each leg; nothing is saved), a walk around the overworld across screen
+ * clock set back to noon before each leg), a walk around the overworld across screen
  * edges, the stairs into the first dungeon, and a walk there (its monsters
  * cleared first). No fights anywhere: setupScene stops battles from starting,
- * and monsters and animals are cleared before each leg.
+ * and monsters and animals are cleared before each leg. Use a test profile or
+ * origin: seeded runs use normal autosave and can replace the previous run.
  *
  * The overworld walk is in legs, each across a screen edge on open ground.
  * Before a leg, with the recorder paused, the player is put at the start of a
