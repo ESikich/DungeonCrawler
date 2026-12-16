@@ -527,6 +527,7 @@
         ctx.strokeStyle = 'rgba(136,136,255,0.25)';
         ctx.lineWidth = 1;
         ctx.strokeRect(7.5, 7.5, PAGE_W - 15, PAGE_H - 15);
+        if (page.id === 'time') return;
         text(page.title, 28, 20, '#ff6', 26);
         divider(60);
     }
@@ -911,10 +912,9 @@
         const day = C.phase() === 'day';
 
         // The time, big, and beside it the date and where you are.
-        text(C.text(), x, 72, day ? 'rgb(255,218,128)' : 'rgb(142,170,255)', 40);
-        ctx.font = font(40);
-        const dx = x + ctx.measureText(C.text()).width + 24;
-        text(C.dateText(), dx, 76, '#ccd', 17);
+        text(C.text(), x, 18, day ? 'rgb(255,218,128)' : 'rgb(142,170,255)', 54, 'left', 196);
+        const dx = x + 217;
+        text(C.dateText(), dx, 22, '#e0e2ed', 24, 'left', right - dx - 82);
         const area = {
             overworld: 'The overworld',
             forest: 'The forest, level ' + Game.Areas.depth(),
@@ -922,19 +922,15 @@
             cottage: 'The cottage',
             dungeon: 'Dungeon floor ' + Game.state.floor
         }[Game.Areas.where()] || '';
-        text(area, dx, 98, '#99a', 15);
+        text(area, dx, 54, '#b3b8cb', 19, 'left', right - dx - 82);
 
-        // The moon, at the top right, with its phase.
-        const mx = right - 26, my = 96;
-        Game.HUD.drawMoon(ctx, mx, my, 24, C.moonPhase(), 1);
-        text(C.moonPhaseName(), mx - 36, 78, '#ccd', 16, 'right');
-        text(Math.round(C.moonIllumination() * 100) + '% lit', mx - 36, 100, '#889', 15, 'right');
+        Game.HUD.drawMoon(ctx, right - 30, 48, 29, C.moonPhase(), 1);
 
-        renderDayBar(x, 130, right - x);
-        divider(194);
-        renderWeather(x, 206, right - x);
-        divider(298);
-        renderForecast(x, 308, right - x);
+        renderDayBar(x, 87, right - x);
+        divider(162);
+        renderWeather(x, 173, right - x);
+        divider(275);
+        renderForecast(x, 285, right - x);
     }
 
     // The day from midnight to midnight: night blue, day gold, twilight
@@ -942,7 +938,7 @@
     function renderDayBar(x, y, w) {
         const C = Game.Clock;
         const {sunrise, sunset} = C.solarDay();
-        const bh = 16;
+        const bh = 18, barY = y + 26;
         const at = m => x + w * m / 1440;
         const g = ctx.createLinearGradient(x, 0, x + w, 0);
         const night = '#1a2250', dayCol = '#d9b65a', dusk = '#b0605a';
@@ -962,56 +958,62 @@
             g.addColorStop(1, night);
         }
         ctx.fillStyle = g;
-        ctx.fillRect(x, y + 18, w, bh);
+        ctx.fillRect(x, barY, w, bh);
         ctx.strokeStyle = '#556';
         ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 18.5, w - 1, bh - 1);
+        ctx.strokeRect(x + 0.5, barY + 0.5, w - 1, bh - 1);
         // The hours, every six.
         for (let hr = 0; hr <= 24; hr += 6) {
             const hx = Math.round(at(hr * 60));
             ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.fillRect(Math.min(hx, x + w - 1), y + 18 + bh, 1, 4);
-            text(String(hr).padStart(2, '0'), Math.min(Math.max(hx, x + 8), x + w - 8), y + 18 + bh + 5, '#667', 11, 'center');
+            ctx.fillRect(Math.min(hx, x + w - 1), barY + bh, 1, 4);
+            text(String(hr).padStart(2, '0'), Math.min(Math.max(hx, x + 10), x + w - 10), barY + bh + 5, '#a4abc0', 16, 'center');
         }
-        text('Sunrise ' + hhmm(sunrise), x, y, '#db8', 15);
-        text('Sunset ' + hhmm(sunset), x + w, y, '#d98', 15, 'right');
+        text('Sunrise ' + hhmm(sunrise), x, y, '#db8', 19);
+        text('Sunset ' + hhmm(sunset), x + w, y, '#d98', 19, 'right');
         // Now: a bright tick through the bar.
         const nx = Math.round(at(C.minutes()));
         ctx.fillStyle = '#fff';
-        ctx.fillRect(nx - 1, y + 13, 3, bh + 10);
+        ctx.fillRect(nx - 1, barY - 3, 3, bh + 7);
         ctx.beginPath();
-        ctx.moveTo(nx - 6, y + 9);
-        ctx.lineTo(nx + 7, y + 9);
-        ctx.lineTo(nx + 0.5, y + 16);
+        ctx.moveTo(nx - 6, barY - 5);
+        ctx.lineTo(nx + 7, barY - 5);
+        ctx.lineTo(nx + 0.5, barY + 2);
         ctx.fill();
     }
 
-    // The weather now: in a word, the temperature, the details, the wind.
+    const skyIcons = {Clear: 'clear', 'Partly cloudy': 'partly', 'Mostly cloudy': 'mostly', Overcast: 'overcast'};
+    const skyKinds = new Set(Object.values(skyIcons));
+
     function renderWeather(x, y, w) {
         const W = Game.Weather;
         const c = W.conditions();
-        text(W.label(), x, y, '#fff', 20);
-        text(Math.round(c.temp) + '°F', x, y + 28, '#ffd9a0', 30);
+        const condition = W.label(), sky = skyIcons[condition];
+        if (sky) {
+            ctx.save();
+            ctx.translate(x + 24, y + 31);
+            ctx.scale(1.8, 1.8);
+            weatherIcon(sky, 0, 0, Game.Clock.isNight(), false, Game.Clock.moonPhase());
+            ctx.restore();
+        } else {
+            text(condition, x, y, '#fff', 19, 'left', 212);
+        }
+        text(Math.round(c.temp) + '°F', sky ? x + 55 : x, y + (sky ? 7 : 23), '#ffd9a0', 40, 'left', 155);
         const feels = Math.round(Game.BodyHeat.feelsLike());
-        if (Math.abs(feels - c.temp) >= 3) text('feels like ' + feels + '°', x, y + 66, feels < c.temp ? '#9cf' : '#fb8', 14);
+        if (Math.abs(feels - c.temp) >= 3) text('feels like ' + feels + '°', x, y + 70, feels < c.temp ? '#9cf' : '#fb8', 18, 'left', 212);
 
-        // The details in two columns.
         const rows = [
-            ['Clouds', Math.round((c.cover || 0) * 100) + '%'],
             ['Humidity', Math.round(c.humidity || 0) + '%'],
             ['Dew point', Math.round(c.dew) + '°F'],
-            ['Pressure', c.pressure ? c.pressure.toFixed(0) + ' mb' : '-'],
-            ['Wind', Math.round(c.wind) + ' mph'],
-            ['Gusts', Math.round(Math.max(c.gust || 0, c.wind)) + ' mph']
+            ['Pressure', c.pressure ? c.pressure.toFixed(0) + ' mb' : '-']
         ];
-        const colX = x + 188, colW = 156;
         rows.forEach(([label, value], i) => {
-            const rx = colX + Math.floor(i / 3) * (colW + 12), ry = y + 2 + (i % 3) * 23;
-            text(label, rx, ry, '#889', 14);
-            text(value, rx + colW, ry, '#dde', 14, 'right');
+            const ry = y + 4 + i * 29;
+            text(label, x + 226, ry, '#afb5ca', 19, 'left', 120);
+            text(value, x + w - 126, ry, '#e6e8f2', 20, 'right', 119);
         });
 
-        renderCompass(x + w - 34, y + 32, 30, c.windDir, c.wind);
+        renderCompass(x + w - 41, y + 35, 33, c.windDir, c.wind);
     }
 
     // A compass rose with an arrow blowing the way the wind goes (from the
@@ -1026,7 +1028,7 @@
         ctx.textBaseline = 'middle';
         [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([l, deg]) => {
             const a = deg * Math.PI / 180;
-            text(l, cx + Math.sin(a) * (r - 9), cy - Math.cos(a) * (r - 9), l === 'N' ? '#f88' : '#667', 11, 'center');
+            text(l, cx + Math.sin(a) * (r - 9), cy - Math.cos(a) * (r - 9), l === 'N' ? '#f88' : '#a4abc0', 14, 'center');
         });
         if (speed >= 0.5) {
             const a = from * Math.PI / 180;
@@ -1051,22 +1053,20 @@
             text('calm', cx, cy, '#889', 12, 'center');
         }
         ctx.restore();
-        text('from ' + Game.WeatherSim.compass(from), cx, cy + r + 6, '#aab', 13, 'center');
+        text('from ' + Game.WeatherSim.compass(from), cx, cy + r + 6, '#bbc0d2', 16, 'center');
     }
 
-    // Five days, a column each, in four parts (morning, afternoon, evening,
-    // night): a picture of the weather and the average temperature, and
-    // under them the weather in a word. What's
-    // already over today is faded.
+    // Each day has four periods. Fog and precipitation get a caption below
+    // the icon and temperature. Past periods are faded.
     function renderForecast(x, y, w) {
-        heading('5-DAY FORECAST', x, y);
+        text('5-DAY FORECAST', x, y, '#abb2ff', 20);
         const days = Game.Weather.forecast(5);
-        const labelW = 72, colW = (w - labelW) / days.length;
-        const headY = y + 22, rowY = y + 40, rowH = 45;
+        const labelW = 102, colW = (w - labelW) / days.length;
+        const headY = y + 29, rowY = y + 54, rowH = 46;
         const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         Game.Weather.FORECAST_PERIODS.forEach((p, r) => {
-            text(p.name, x, rowY + r * rowH + 15, '#aab', 12);
+            text(p.name, x, rowY + r * rowH + 12, '#c1c6d7', 17, 'left', labelW - 6);
         });
         days.forEach((d, i) => {
             const cx = x + labelW + i * colW;
@@ -1075,14 +1075,16 @@
                 ctx.fillRect(cx, headY - 3, colW, rowY - headY + 3 + rowH * d.periods.length);
             }
             const date = Game.Astro.date(d.day);
-            text(i === 0 ? 'Today' : WEEKDAYS[date.weekday] + ' ' + MONTHS[date.month - 1] + ' ' + date.day, cx + colW / 2, headY, i === 0 ? '#ffe066' : '#aab', 12, 'center', colW - 2);
+            text(i === 0 ? 'Today' : WEEKDAYS[date.weekday] + ' ' + MONTHS[date.month - 1] + ' ' + date.day, cx + colW / 2, headY, i === 0 ? '#ffe066' : '#c1c6d7', 17, 'center', colW - 8);
             d.periods.forEach((p, r) => {
                 const cy = rowY + r * rowH;
                 ctx.save();
                 if (p.past) ctx.globalAlpha = 0.3;
-                weatherIcon(p.kind, cx + 26, cy + 13, p.id === 'evening' || p.id === 'night', p.heavy);
-                text(p.temp + '°', cx + colW - 14, cy + 4, tempColor(p.temp), 16, 'right');
-                text(p.word, cx + colW / 2, cy + 27, '#dde', 13, 'center', colW - 4);
+                const caption = !skyKinds.has(p.kind);
+                const middle = cy + (caption ? 12 : rowH / 2);
+                weatherIcon(p.kind, cx + 20, middle, p.id === 'evening' || p.id === 'night', p.heavy);
+                text(p.temp + '°', cx + colW - 8, middle - 12, tempColor(p.temp), 23, 'right', colW - 43);
+                if (caption) text(p.word, cx + colW / 2, cy + 26, '#dde', 16, 'center', colW - 6);
                 ctx.restore();
             });
         });
@@ -1095,9 +1097,9 @@
 
     // A little picture of weather `kind` (see Game.Weather.FORECAST_WORDS),
     // about 24 pixels across, centred at (cx, cy); the moon for the sun by night.
-    function weatherIcon(kind, cx, cy, night, heavy) {
+    function weatherIcon(kind, cx, cy, night, heavy, phase = 0.18) {
         const sky = (dx, dy, r) => {
-            if (night) Game.HUD.drawMoon(ctx, cx + dx, cy + dy, r, 0.18, 1);
+            if (night) Game.HUD.drawMoon(ctx, cx + dx, cy + dy, r, phase, 1);
             else sun(cx + dx, cy + dy, r);
         };
         const dark = '#7c8496', light = '#d4d8e2', grey = '#a4aab8';
