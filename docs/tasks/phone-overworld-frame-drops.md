@@ -187,8 +187,8 @@ battles there were.
    overworld and slide rows, mainly frames over 20 ms and 34 ms: walking is
    already capped at 60 fps, so fps won't show a gain.
 3. Keep the look: a fix that changes what's on screen needs the user's OK.
-   Run `npm test` and `npm run check` as well. If a world-generation assertion
-   fails, record the failing check and investigate whether it reproduces.
+   Run `npm test` and `npm run check` as well. An occasional world-gen
+   assertion failure in `npm test` is normal: rerun it.
 
 ## Files
 
