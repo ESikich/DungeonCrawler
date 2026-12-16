@@ -101,6 +101,52 @@
         return Game.ECS.getComponent(Game.world.playerEid, 'inventory');
     }
 
+    function canvasPoint(e) {
+        const canvas = document.getElementById('gameCanvas');
+        const rect = canvas.getBoundingClientRect();
+        return {x: (e.clientX - rect.left) * canvas.width / rect.width,
+            y: (e.clientY - rect.top) * canvas.height / rect.height};
+    }
+
+    Screens.define('confirmTalent', {
+        showsBelow: true,
+        create({talent}) {
+            this.talent = talent;
+        },
+        spend() {
+            if (Game.Combat.learnableRank(this.talent.id) === this.talent && Game.Combat.learnTalent(this.talent.id)) {
+                Game.Controller.saveNow();
+            }
+            Screens.close(this);
+        },
+        input(key, e) {
+            e.preventDefault();
+            if (key === 'Escape') Screens.close(this);
+            else if (!e.repeat && Keys.isConfirm(key, e)) this.spend();
+        },
+        click(e) {
+            const {x, y} = canvasPoint(e);
+            if (y < 360 || y > 400) return;
+            if (x >= 222 && x <= 390) Screens.close(this);
+            if (x >= 410 && x <= 578) this.spend();
+        },
+        render(context) {
+            ctx = context;
+            ctx.save();
+            Game.Draw.dim(ctx, 0.7);
+            Game.Draw.panel(ctx, 150, 275, 500, 150, '#181b26', '#ffe193');
+            ctx.textBaseline = 'top';
+            text('Spend 1 talent point on ' + this.talent.name + '?', CX, 306, '#fff0c3', 22, 'center', 460);
+            ctx.fillStyle = '#303442';
+            ctx.fillRect(222, 360, 168, 40);
+            ctx.fillStyle = '#584622';
+            ctx.fillRect(410, 360, 168, 40);
+            text(Game.controlHint('Esc · Cancel', 'B · Cancel'), 306, 371, '#fff', 17, 'center');
+            text(Game.controlHint('Enter · Spend', 'A · Spend'), 494, 371, '#ffe698', 17, 'center');
+            ctx.restore();
+        }
+    });
+
     Screens.define('menu', {
         // turn: the page facing you, counted on round the room (not wrapped,
         // so a turn always goes the short way); yaw: where the room is turned
@@ -244,15 +290,15 @@
         },
 
         learnSelected() {
-            if (Game.Combat.learnTalent(this.talent.id)) Game.Controller.saveNow();
+            const talent = Game.Combat.learnableRank(this.talent.id);
+            if (talent) Screens.open('confirmTalent', {talent});
         },
 
         click(e) {
             if (this.page() !== 'talents' || Math.abs(this.yaw - this.turn * this.angle) > 1) return;
-            const canvas = document.getElementById('gameCanvas');
-            const rect = canvas.getBoundingClientRect();
-            const x = (e.clientX - rect.left) * canvas.width / rect.width - CX + PAGE_W / 2;
-            const y = (e.clientY - rect.top) * canvas.height / rect.height - CY + PAGE_H / 2;
+            const point = canvasPoint(e);
+            const x = point.x - CX + PAGE_W / 2;
+            const y = point.y - CY + PAGE_H / 2;
             const node = talentNodes.find(n => Math.abs(n.x - x) <= n.width / 2 && y >= n.y - 16 && y <= n.y + 31);
             if (node) this.talent = node.talent;
             else if (x >= 478 && x <= 628 && y >= 489 && y <= 527) this.learnSelected();

@@ -22,6 +22,7 @@ const {
     testOverworldSeedChangesBetweenGames,
     testStarterCottage,
     testCottageTrainer,
+    testMaraFire,
     testStartIsNeverStranded,
     testStairsReachable,
     testDragonAtFarthestPoint,
@@ -166,6 +167,7 @@ testDungeonConnectivity();
 testOverworldSeedChangesBetweenGames();
 testStarterCottage();
 testCottageTrainer();
+testMaraFire();
 testStartIsNeverStranded();
 testStairsReachable();
 testDragonAtFarthestPoint();

@@ -54,7 +54,7 @@ Game.Controller = (function() {
     // The screens a save may be made under: nothing under way that the
     // save would miss (a battle, a sleep, a cast or a catch), only the game
     // and what just looks at it.
-    const QUIET_SCREENS = new Set(['game', 'menu', 'map', 'notice', 'settings', 'log']);
+    const QUIET_SCREENS = new Set(['game', 'menu', 'confirmTalent', 'trainer', 'map', 'notice', 'settings', 'log']);
 
     /** Whether the run can be saved now: in a game, nothing under way, the player alive. */
     function quiet() {

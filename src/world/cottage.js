@@ -155,10 +155,33 @@ Game.Cottage = (() => {
             Game.MessageSystem.add('The hearth is already burning.');
             return false;
         }
-        room.lit = true;
-        room.burnUntil = room.at + burnMinutes;
+        startHearthFire(room);
         Game.MessageSystem.add('You strike the tinderbox and light the hearth.');
         return true;
+    }
+
+    function startHearthFire(room) {
+        room.lit = true;
+        room.burnUntil = room.at + burnMinutes;
+    }
+
+    function askMaraForFire(meal) {
+        const room = climate(), home = homeRecord();
+        if (!home.hearth) return "There's no fireplace here.";
+        if (room.at < home.maraWoodReadyAt) return "I can't spare any more wood yet. Give me a full day from the last fire.";
+        if (room.lit) return "The fire's still burning. Keep your food.";
+        const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+        if (meal) {
+            const index = inv.items.indexOf(meal);
+            if (index < 0 || meal.effect !== 'food') return "Have you got a meal to spare?";
+            Game.Items.takeOne(inv, index);
+        } else if (!Game.Fishing.giveFilletServing(inv)) {
+            return "Bring me a meal or 4 oz of fish fillets and I'll light the fireplace.";
+        }
+        startHearthFire(room);
+        home.maraWoodReadyAt = room.at + Game.Clock.MINUTES_PER_DAY;
+        Game.Controller.saveNow();
+        return "Thank you for the food. There, that'll warm you up.";
     }
 
     const directions = [[-1,0],[1,0],[0,-1],[0,1]];
@@ -341,5 +364,5 @@ Game.Cottage = (() => {
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
+    return {key,trainer,placeTrainer,besideTrainer,askMaraForFire,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();

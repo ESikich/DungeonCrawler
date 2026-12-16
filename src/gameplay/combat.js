@@ -165,12 +165,16 @@ Game.Combat = (function() {
             if (t.alternate && spentInTree(rootOf(t)) < 5) return false;
             return !t.parent || Game.state.talents.includes(t.parent) || Game.state.talents.includes(t.alternate);
         },
-        learnTalent(id) {
+        learnableRank(id) {
             const group = ranks.get(id);
-            if (!group || talentPoints() <= 0) return false;
+            if (!group || talentPoints() <= 0) return null;
             const talent = group.find(t => !Game.state.talents.includes(t.id));
-            if (!talent || (id !== group[0].id && id !== talent.id)) return false;
-            if (!this.unlocked(talent)) return false;
+            if (!talent || (id !== group[0].id && id !== talent.id)) return null;
+            return this.unlocked(talent) ? talent : null;
+        },
+        learnTalent(id) {
+            const talent = this.learnableRank(id);
+            if (!talent) return false;
             Game.state.talents.push(talent.id);
             return true;
         },
