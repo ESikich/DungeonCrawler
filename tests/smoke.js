@@ -9,6 +9,7 @@ const {
     testStateResetsToFresh,
     testSkyUpdatesWithoutRenderer,
     testScreenStack,
+    testLoadingScreen,
     testModulesKeepTheirNames,
     testHelpersComeFromTheirModules,
     testRulesDontOpenScreens,
@@ -103,7 +104,7 @@ const {
     testOpeningDungeonGold,
     testBodyHeat,
     testHearthWarmth,
-    testCottageClimateKeepsUp,
+    testCottageClimate,
     testWaders,
     testSoundSettings,
     testRainSoundscape,
@@ -150,6 +151,7 @@ testEveryEventIsHeard();
 testStateResetsToFresh();
 testSkyUpdatesWithoutRenderer();
 testScreenStack();
+testLoadingScreen();
 testModulesKeepTheirNames();
 testHelpersComeFromTheirModules();
 testRulesDontOpenScreens();
@@ -242,7 +244,7 @@ testDragonRewards();
 testOpeningDungeonGold();
 testBodyHeat();
 testHearthWarmth();
-testCottageClimateKeepsUp();
+testCottageClimate();
 testWaders();
 testMonsterCreation();
 testGlowSurvivesLeavingAPlace();

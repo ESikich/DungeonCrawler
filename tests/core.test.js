@@ -329,7 +329,45 @@ function testWalkGlides() {
     assert(!result.newGrid.walking && result.newGrid.y === 8, `another grid snaps: ${show}`);
 }
 
+// Starting from the start screen goes through "Loading...": the world is
+// built once that has been on screen for two frames, then the loading screen
+// stays over the game (its clock held) until it has drawn it unseen.
+function testLoadingScreen() {
+    const result = run(`(function() {
+        const Screens = Game.Screens;
+        const queued = [];
+        const savedRaf = requestAnimationFrame;
+        requestAnimationFrame = fn => { queued.push(fn); return queued.length; };
+        const frame = () => queued.splice(0).forEach(fn => fn());
+        Game.resetAll('start');
+        const start = Screens.top();
+        start.saved = null;
+        Screens.input('Enter', {key: 'Enter', preventDefault() {}});
+        const pressed = {screens: Screens.list().join('>'), loading: start.loading};
+        frame();
+        const afterOne = Screens.list().join('>');
+        frame();
+        const minutes = Game.Clock.totalMinutes();
+        const built = {screens: Screens.list().join('>'), player: !!Game.world.playerEid};
+        const loading = Screens.top();
+        Screens.update(1, Date.now());
+        const stillLoading = Screens.list().join('>');
+        loading.drawn = 2;    // (headless, nothing draws: as if it had, twice)
+        Screens.update(1, Date.now());
+        const shown = Screens.list().join('>');
+        requestAnimationFrame = savedRaf;
+        return {pressed, afterOne, built, stillLoading, shown, clockHeld: Game.Clock.totalMinutes() === minutes};
+    })()`);
+    const show = JSON.stringify(result);
+    assert(result.pressed.screens === 'start' && result.pressed.loading, 'pressing start should show Loading... first: ' + show);
+    assert(result.afterOne === 'start', 'the world should wait until Loading... has been drawn: ' + show);
+    assert(result.built.screens === 'game>loading' && result.built.player, 'then the run is built under the loading screen: ' + show);
+    assert(result.stillLoading === 'game>loading' && result.clockHeld, 'the loading screen should stay (the clock held) until it has drawn the game: ' + show);
+    assert(result.shown === 'game', 'then the game shows: ' + show);
+}
+
 module.exports = {
+    testLoadingScreen,
     testEventBus,
     testEveryEventIsHeard,
     testStateResetsToFresh,

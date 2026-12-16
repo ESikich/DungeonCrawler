@@ -386,43 +386,54 @@ function testHearthWarmth() {
         'a lit hearth should dry you faster up close; across the room, or cold, just the room: ' + show);
 }
 
-// Away from the cottage for days, its climate is brought up a little every
-// frame (Game.Cottage.keepUp), not all at once on coming back, and the room
-// comes out exactly as working it out in one go would.
-function testCottageClimateKeepsUp() {
+// The cottage's climate is worked out from where it was last asked, but
+// never from more than a day back: after longer, it starts at the outdoor
+// temperature a day before, which leaves the same room as the whole history
+// (the room forgets within a day). Asked in parts or at once, the same room.
+// A day takes about one weather lookup per game hour.
+function testCottageClimate() {
     const result = run(`(function() {
         Game.Controller.initGame();
         const home = Game.world.places[Game.Cottage.key];
         Game.Cottage.climate();
         const saved = structuredClone(home.climate);
-        const away = Game.Clock.totalMinutes() + 3 * 1440 + 17;
+        const start = Game.Clock.totalMinutes();
         const setNow = t => { Game.state.day = Math.floor(t / 1440); Game.state.timeMinutes = t % 1440; };
+        const restore = () => { home.climate = structuredClone(saved); home.previousClimate = null; };
+        // Most of a day away: at once, and asked along the way.
+        const away = start + 20 * 60 + 17;
         setNow(away);
+        const lookups = Game.Weather.conditions, counted = {n: 0};
+        Game.Weather.conditions = function(t) { counted.n++; return lookups.call(this, t); };
         const once = structuredClone(Game.Cottage.climate());
-        // The same days again, a frame's worth at a time.
-        home.climate = structuredClone(saved);
+        Game.Weather.conditions = lookups;
+        restore();
+        for (let t = start + 7; t < away; t += 133) { setNow(t); Game.Cottage.climate(); }
+        setNow(away);
+        const inParts = structuredClone(Game.Cottage.climate());
+        // Three days away: from a day before, against the whole history (asked twice a day).
+        const long = start + 3 * 1440 + 17;
+        restore();
+        setNow(long);
+        const capped = structuredClone(Game.Cottage.climate());
+        const from = long - 1440, outside = Game.Weather.conditions(from).temp;
+        const lit = !!home.hearth && Math.round(outside) < 60;
+        home.climate = {at: from, temp: outside, lit, burnUntil: lit ? from + 60 : 0};
         home.previousClimate = null;
-        let frames = 0, biggest = 0;
-        for (let last = home.climate.at; frames < 1000; frames++) {
-            Game.Cottage.keepUp();
-            biggest = Math.max(biggest, home.climate.at - last);
-            if (home.climate.at === last) break;
-            last = home.climate.at;
-        }
-        const behind = away - home.climate.at;
-        const stepped = structuredClone(Game.Cottage.climate());
-        // Caught up, keepUp leaves the place alone (and doesn't mark it changed).
-        Game.Places.takeTouched();
-        Game.Cottage.keepUp();
-        const touched = Game.Places.takeTouched();
+        const fromDayBefore = structuredClone(Game.Cottage.climate());
+        restore();
+        let full;
+        for (let t = start + 720; ; t = Math.min(long, t + 720)) { setNow(t); full = Game.Cottage.climate(); if (t === long) break; }
+        full = structuredClone(full);
         Game.Controller.initGame();
-        return {once, stepped, frames, biggest, behind, touched};
+        return {once, inParts, lookups: counted.n, capped, fromDayBefore, full};
     })()`);
     const show = JSON.stringify(result);
-    assert(result.frames > 60 && result.biggest <= 60, 'keepUp should catch up in parts of an hour at most: ' + show);
-    assert(result.behind <= 60, 'keepUp should leave the room within an hour of now: ' + show);
-    assert(JSON.stringify(result.stepped) === JSON.stringify(result.once), 'caught up in parts, the room should be the same as at once: ' + show);
-    assert(!result.touched.includes('house:start'), 'keepUp with nothing to do should not mark the cottage changed: ' + show);
+    assert(JSON.stringify(result.inParts) === JSON.stringify(result.once), 'asked in parts, the room should be the same as at once: ' + show);
+    assert(result.lookups <= 23, 'working out 20 hours should take about one weather lookup an hour: ' + show);
+    assert(JSON.stringify(result.capped) === JSON.stringify(result.fromDayBefore), 'after days away, the room should be worked out from the outdoor temperature a day before: ' + show);
+    assert(Math.abs(result.capped.temp - result.full.temp) < 0.01 && result.capped.lit === result.full.lit,
+        'worked out from a day before, the room should match the whole history: ' + show);
 }
 
-module.exports = {testBodyHeat, testWaders, testHearthWarmth, testCottageClimateKeepsUp};
+module.exports = {testBodyHeat, testWaders, testHearthWarmth, testCottageClimate};

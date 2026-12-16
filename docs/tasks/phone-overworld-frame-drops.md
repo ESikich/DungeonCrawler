@@ -75,10 +75,26 @@ tiles of a seeded screen, `perf-results/pixel-blended-shadows.json` and
     silent, starting again somewhere new when it's turned up. With that, a
     traced walk had no frames over 34 ms at all, and untraced the overworld
     held 60 fps with no frame over 20 ms.
-- **Slide stall.** In the camera-sweep slide scene (7.5 s of slides), 3 of 6
-  runs averaged 19.1 ms a frame with p99 still 16.8 ms, so about one second
-  was lost to a single stall. Probably the same audio loading; check it
-  with a trace after the ambience change.
+- **Slide stall: the cottage's climate, fixed (2026-12-15).** The second lost
+  in the slide scene was the cottage's climate. A new game sets it at the
+  start date, the bench then moves the clock to July 1, and the first draw
+  of the cottage worked out the room a minute at a time over those 182 days,
+  with a weather lookup every 5 minutes (about 1 s on the phone).
+  `Game.Cottage.climate` now never works back more than a day (the room
+  forgets within one: it starts at the outdoor temperature a day before),
+  and looks the weather up once an hour, easing between. A day is 24 lookups,
+  so the per-frame catch-up (`keepUp`) is gone. What remains at the start of
+  the scene (200–570 ms) is the new game and its first frame.
+- **Starting a run: behind a loading screen (2026-12-15).** Building the
+  run and drawing its first frame took 200–300 ms. Confirming on the start
+  screen now shows "Loading..." for two frames, then builds the run (New
+  game: 60–110 ms on the phone; Continue loads), then a `loading` screen
+  over the game draws it once unseen and warms the next screens (up to
+  400 ms), with the clock held. Phone, 4 runs: the 220–280 ms frame is now
+  always under "Loading...", and the game first shows on a 17–33 ms frame.
+  Half the runs still have one 50 ms frame about 0.1 s later, with no script
+  in it (Long Animation Frames). The bench's `setupScene` doesn't go
+  through the start screen, so the bench still includes the build.
 - **CRT upload: not it.** Tried 2026-12-15: `texSubImage2D` into texture
   storage kept at the canvas size, against `texImage2D` every frame (A/B
   switched per run with `phone-play.js --eval`). No gain, so it was not kept:

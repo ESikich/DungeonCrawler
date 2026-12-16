@@ -97,6 +97,11 @@ Game.Screens = (function() {
         },
 
         /** Open `name` on top. Returns the screen, or null if it refused. */
+        /** The base scene: the bottom of the stack (or null). */
+        base() {
+            return stack[0] || null;
+        },
+
         open(name, args) {
             const screen = make(name, args);
             if (screen) stack.push(screen);

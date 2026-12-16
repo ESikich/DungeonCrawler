@@ -88,17 +88,11 @@
             }
             if (Keys.isConfirm(key, e) && !e.repeat) {
                 if (!this.saved || (this.choice === 1 && this.confirmNew)) {
-                    this.stopSplash();
-                    Game.Controller.initGame();
+                    this.begin(() => { Game.Controller.initGame(); return true; });
                 } else if (this.choice === 1) {
                     this.confirmNew = true;
                 } else {
-                    this.loading = true;
-                    Game.Controller.continueGame().then(loaded => {
-                        this.loading = false;
-                        if (loaded) this.stopSplash();
-                        else { this.saved = null; this.failed = true; }
-                    });
+                    this.begin(() => Game.Controller.continueGame());
                 }
                 return;
             }
@@ -108,9 +102,67 @@
         click() {
             playSplash();
         },
+        /**
+         * Start the run behind "Loading...": once that's on screen, `job`
+         * builds the world (it resolves to whether there is a run), then the
+         * loading screen draws the game once unseen before showing it.
+         */
+        begin(job) {
+            this.loading = true;
+            const failed = error => {
+                if (error) console.error('Starting the game failed:', error);
+                this.loading = false;
+                this.saved = null;
+                this.failed = true;
+            };
+            const done = started => started ? Screens.open('loading', {start: this}) : failed();
+            afterFrames(2, () => {
+                let started;
+                try { started = job(); } catch (error) { failed(error); return; }
+                // A new run is built there and then; a saved one loads first
+                if (started && started.then) started.then(done, failed);
+                else done(started);
+            });
+        },
         render(context) {
             bind(context);
             renderStartScreen(this);
+        }
+    });
+
+    // Call fn after `n` more frames have been drawn.
+    function afterFrames(n, fn) {
+        requestAnimationFrame(() => n > 1 ? afterFrames(n - 1, fn) : fn());
+    }
+
+    // The start screen's "Loading..." over a run just begun. A new world's
+    // first frame fills the drawing caches (the ground, shadows, sprites:
+    // about 300 ms on a phone), and the screens beside the player are
+    // prepared in idle time over the first seconds. So this draws the game
+    // once underneath, unseen, prepares those screens (up to PREPARE_MS),
+    // and shows the game a frame later, ready.
+    const PREPARE_MS = 400;
+    Screens.define('loading', {
+        opaque: true,
+        create({start}) {
+            this.start = start;
+            this.drawn = 0;
+        },
+        control() { return true; },
+        update() {
+            if (this.drawn < 2) return;
+            this.start.stopSplash();
+            Screens.close(this);
+        },
+        render(context) {
+            if (this.drawn++ === 0) {
+                const game = Screens.base();
+                if (game && game.name === 'game') game.render(context, false);
+                const until = Date.now() + PREPARE_MS;
+                while (Date.now() < until && Game.Areas.prepareNextScreen()) { /* a piece at a time */ }
+            }
+            bind(context);
+            renderStartScreen(this.start);
         }
     });
 

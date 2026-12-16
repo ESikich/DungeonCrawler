@@ -6,6 +6,11 @@ Game.Cottage = (() => {
     const burnMinutes = 60;
 
     const maxSolarGain = 8; // Fahrenheit degrees added to the equilibrium temperature under a high, clear sun.
+    // The room forgets where it started within a day (12 half-lives: 1/4096 of
+    // the difference is left), so it's never worked out from further back:
+    // past that, it starts at the outdoor temperature a day before. A day is
+    // 24 weather lookups (see climate), cheap enough for one frame.
+    const memoryMinutes = 24 * 60;
 
     function sunlitTarget(minute) {
         const day = Math.floor(minute / Game.Clock.MINUTES_PER_DAY);
@@ -49,11 +54,21 @@ Game.Cottage = (() => {
                 return initialClimate(minute,home.hearth);
             }
         }
+        if (minute - start.at > memoryMinutes) start = initialClimate(minute - memoryMinutes,home.hearth);
         let {temp,lit} = start;
         let burnUntil = start.burnUntil ?? (lit ? start.at+burnMinutes : 0);
-        let target;
+        // The outdoor pull is looked up on the hour and eased between hours
+        // (a weather lookup is the costly part); the room and its hearth still
+        // go a minute at a time, so the fire lights and dies on the minute.
+        let hour = null, from = 0, to = 0;
         for (let m = start.at; m < minute; m++) {
-            if (m === start.at || m % 5 === 0) target = sunlitTarget(m - m % 5);
+            const h = m - m % 60;
+            if (h !== hour) {
+                from = h === hour + 60 ? to : sunlitTarget(h);
+                to = sunlitTarget(h + 60);
+                hour = h;
+            }
+            const target = from + (to - from)*(m - h)/60;
             temp = target + (temp - target)*retention + (lit ? hearthRise : 0);
             // The thermostat uses the same whole degrees as the indoor thermometer.
             const displayed = Math.round(temp);
@@ -68,21 +83,6 @@ Game.Cottage = (() => {
             home.climate = result;
         }
         return result;
-    }
-
-    // The room's climate is worked out a game minute at a time from where it
-    // was last asked for. Away from the cottage nothing asks, so coming back
-    // after days would work them all out in one frame (a visible stall). So
-    // every frame it's brought up a little, until it's within CATCH_UP_LAG
-    // minutes of now; stepping it in parts gives the same room as all at once.
-    const CATCH_UP_LAG = 60;
-    const CATCH_UP_STEP = 60;   // game minutes per frame: well ahead of the clock, even asleep
-
-    function keepUp() {
-        const home = Game.world.places[key];   // (not Places.get: that notes it as changed)
-        if (!home || !home.climate) return;
-        const now = Game.Clock.totalMinutes();
-        if (now - home.climate.at > CATCH_UP_LAG) climate(home.climate.at + CATCH_UP_STEP);
     }
 
     const hearthShare = 0.5; // A hearth warms half as much as a campfire the same number of steps away.
@@ -341,5 +341,5 @@ Game.Cottage = (() => {
         Game.Places.showOverworld(home.section || {x:0,y:0});
         arrive(outside,'You step outside.');
     }
-    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,keepUp,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
+    return {key,trainer,placeTrainer,besideTrainer,findSite,enter,leave,climate,hearthWarmth,litHearth,besideBed,besideSeat,besideHearth,besideLitHearth,lightHearth};
 })();
