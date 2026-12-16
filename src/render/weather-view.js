@@ -350,33 +350,49 @@ Game.WeatherView = (function() {
     }
 
     // Rain and snow: streaks, flakes and their landings (Game.Rain), aimed
-    // at the rain cells, rippling on water.
+    // at the rain cells, rippling on water. Every frame of rain or snow:
+    // what it needs is kept from frame to frame (the band lists, the one
+    // position object, the two lookups below and what they read), so
+    // drawing it makes no new objects.
+    const rainFrame = {seconds: 0, grid: null, origin: null, sliding: false};
+    const rainOptions = {snow: 0, windX: 1};
+    const rainBands = [[], [], []];
+    const rainFlakes = [];
+    const rainAt = {x: 0, y: 0, tailX: 0, tailY: 0};
+    const STREAK_STYLES = [0, 1, 2].map(b => `rgba(196, 214, 236, ${0.22 + 0.16 * b})`);
+    function rainGustAt(px, py) {
+        const T = Game.config.TILE_SIZE;
+        return Game.Wind.gust(px / T, py / T, rainFrame.seconds);
+    }
+    function rainOnWater(px, py) {
+        const {grid, origin, sliding} = rainFrame;
+        if (!grid || sliding) return false;
+        const T = Game.config.TILE_SIZE;
+        const row = grid[Math.floor((py - origin.y) / T)];
+        const tile = row && row[Math.floor((px - origin.x) / T)];
+        return Tile.isWater(tile);
+    }
+
     function renderRain(ctx, world) {
         const seconds = animationSeconds();
-        const T = Game.config.TILE_SIZE;
         const W = Game.config.SCREEN_PIXEL_WIDTH;
         const H = Game.config.SCREEN_PIXEL_HEIGHT;
         const grid = world?.grid;
-        const origin = grid && gridOrigin(grid);
-        const sliding = Game.Slide.active();
+        rainFrame.seconds = seconds;
+        rainFrame.grid = grid;
+        rainFrame.origin = grid && gridOrigin(grid);
+        rainFrame.sliding = Game.Slide.active();
         const sky = Game.Weather.sky();
-        Game.Rain.update(seconds, sky.rain, W, H,
-            (px, py) => Game.Wind.gust(px / T, py / T, seconds),
-            (px, py) => {
-                if (!grid || sliding) return false;
-                const row = grid[Math.floor((py - origin.y) / T)];
-                const tile = row && row[Math.floor((px - origin.x) / T)];
-                return Tile.isWater(tile);
-            },
-            rainCellAt,
-            {snow: sky.snow, windX: sky.windX});
+        rainOptions.snow = sky.snow;
+        rainOptions.windX = sky.windX;
+        Game.Rain.update(seconds, sky.rain, W, H, rainGustAt, rainOnWater, rainCellAt, rainOptions);
         if (!Game.Rain.drops.length && !Game.Rain.splashes.length) return;
 
         ctx.save();
         ctx.lineCap = 'butt';
         // Streaks, batched into three depth bands (far drops are fainter).
-        const bands = [[], [], []];
-        const flakes = [];
+        const bands = rainBands, flakes = rainFlakes, p = rainAt;
+        bands[0].length = bands[1].length = bands[2].length = flakes.length = 0;
         for (const d of Game.Rain.drops) {
             if (d.age < 0) continue;
             if (d.flake) { flakes.push(d); continue; }
@@ -384,11 +400,11 @@ Game.WeatherView = (function() {
         }
         for (let b = 0; b < 3; b++) {
             if (!bands[b].length) continue;
-            ctx.strokeStyle = `rgba(196, 214, 236, ${0.22 + 0.16 * b})`;
+            ctx.strokeStyle = STREAK_STYLES[b];
             ctx.lineWidth = b === 2 ? 1.4 : 1;
             ctx.beginPath();
             for (const d of bands[b]) {
-                const p = Game.Rain.position(d);
+                Game.Rain.positionInto(d, p);
                 ctx.moveTo(p.x + p.tailX, p.y + p.tailY);
                 ctx.lineTo(p.x, p.y);
             }
@@ -399,7 +415,7 @@ Game.WeatherView = (function() {
         // string per flake (hundreds a frame) costs a colour parse each.
         ctx.fillStyle = 'rgb(245, 248, 255)';
         for (const d of flakes) {
-            const p = Game.Rain.position(d);
+            Game.Rain.positionInto(d, p);
             ctx.globalAlpha = (0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d);
             ctx.fillRect(Math.round(p.x), Math.round(p.y), d.size, d.size);
         }

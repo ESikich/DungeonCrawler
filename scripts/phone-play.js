@@ -16,6 +16,13 @@
  *   --no-reload      play in the page as it is (no cache-bypassing reload)
  *   --trace          also record a Chrome trace of each run's walk, written to
  *                    perf-results/ (open it at https://ui.perfetto.dev)
+ *   --busy           how busy the phone is, which is what heats it: from a light
+ *                    trace of the walk and of the dungeon, the ms per second each
+ *                    thread spends in tasks (renderer main, its compositor, GPU
+ *                    main, viz compositor), wall and CPU. The fps cap hides work
+ *                    that this shows.
+ *   --url U          play the game at U (the tab is sent there first), e.g. a
+ *                    second server with the code to compare against
  *   --label NAME     name for the results file (default phone)
  *   --off a,b        turn Game.Perf features off for the run (Game.Perf.FEATURES)
  *   --eval JS        run this in the page after the seeded game starts (an A/B switch)
@@ -74,6 +81,8 @@ const port = Number(opt('port', 9223));
 const serial = opt('serial', null);
 const reload = !opt('no-reload', false);
 const trace = !!opt('trace', false);
+const busy = !!opt('busy', false);
+const gameUrl = typeof opt('url', '') === 'string' ? opt('url', '') : '';
 const label = opt('label', 'phone');
 const setup = typeof opt('eval', '') === 'string' ? opt('eval', '') : '';
 const off = typeof opt('off', '') === 'string' ? opt('off', '').split(',').filter(Boolean) : [];
@@ -131,8 +140,12 @@ async function coolDown(cdp) {
 // --- DevTools ---
 async function findGameTab() {
     const res = await fetch(`http://127.0.0.1:${port}/json/list`);
-    const tabs = (await res.json()).filter(t => t.type === 'page' && /:8080\//.test(t.url));
-    if (!tabs.length) throw new Error('No game tab (a page on port 8080) open in Chrome on the phone.');
+    // With --url, any page on that host is the game (on another port, from
+    // an earlier comparison run); the user's own tabs are elsewhere.
+    const host = gameUrl ? new URL(gameUrl).hostname : null;
+    const onHost = url => { try { return new URL(url).hostname === host; } catch (e) { return false; } };
+    const tabs = (await res.json()).filter(t => t.type === 'page' && (/:8080\//.test(t.url) || (host && onHost(t.url))));
+    if (!tabs.length) throw new Error('No game tab (a page on port 8080' + (host ? ' or on ' + host : '') + ') open in Chrome on the phone.');
     if (tabs.length > 1) console.warn('Several game tabs; using the first:', tabs[0].url);
     return tabs[0];
 }
@@ -324,24 +337,88 @@ async function walkLeg(cdp, geo, dir, leg, stats) {
 }
 
 // --- Tracing ---
-async function startTrace(cdp) {
+// Enough for frames, main-thread tasks and the GPU thread; 'blink' and
+// 'v8.execute' as well made a 20 s trace about 250 MB.
+const FULL_TRACE = ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+    'cc', 'gpu', 'viz', 'toplevel', 'disabled-by-default-gpu.service'];
+// Just the top-level tasks of every thread, for --busy: light, so the
+// tracing itself adds little to what it measures.
+const BUSY_TRACE = ['toplevel'];
+
+async function startTrace(cdp, categories = FULL_TRACE) {
     const events = [];
-    let done = null;
+    let done = null, active = true;
     cdp.on(m => {
+        if (!active) return;
         if (m.method === 'Tracing.dataCollected') events.push(...m.params.value);
-        if (m.method === 'Tracing.tracingComplete' && done) done();
+        if (m.method === 'Tracing.tracingComplete' && done) { active = false; done(); }
     });
-    await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: [
-        // Enough for frames, main-thread tasks and the GPU thread; 'blink' and
-        // 'v8.execute' as well made a 20 s trace about 250 MB.
-        'devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
-        'cc', 'gpu', 'viz', 'toplevel', 'disabled-by-default-gpu.service']}});
+    await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: categories}});
+    /** Stop; write the trace to `file` if given; the events. */
     return async file => {
         const finished = new Promise(r => { done = r; });
         await cdp.send('Tracing.end');
         await finished;
-        fs.writeFileSync(file, JSON.stringify({traceEvents: events}));
+        if (file) fs.writeFileSync(file, JSON.stringify({traceEvents: events}));
+        return events;
     };
+}
+
+// Threads that do the game's work, by their trace names. The renderer ones
+// are the busiest renderer's (the game tab's; others are idle tabs).
+const BUSY_THREADS = {
+    CrRendererMain: 'renderer main (JS, canvas)',
+    Compositor: 'renderer compositor',
+    CrGpuMain: 'GPU main (draws the canvas)',
+    VizCompositorThread: 'viz compositor'
+};
+
+/**
+ * Busy ms per second of each of BUSY_THREADS over a trace: the time inside
+ * top-level tasks (nested ones counted once), on the wall clock and in CPU
+ * time (where the trace has thread times). The span is the trace's.
+ */
+function busyFromTrace(events) {
+    const names = new Map();
+    for (const e of events) if (e.ph === 'M' && e.name === 'thread_name') names.set(e.pid + ':' + e.tid, e.args.name);
+    const tasks = new Map();
+    let first = Infinity, last = -Infinity;
+    for (const e of events) {
+        if (e.ph !== 'X' || !e.dur || !(e.cat || '').includes('toplevel')) continue;
+        const key = e.pid + ':' + e.tid;
+        if (!BUSY_THREADS[names.get(key)]) continue;
+        if (!tasks.has(key)) tasks.set(key, []);
+        tasks.get(key).push(e);
+        first = Math.min(first, e.ts);
+        last = Math.max(last, e.ts + e.dur);
+    }
+    const seconds = (last - first) / 1e6;
+    const byName = {};
+    for (const [key, list] of tasks) {
+        list.sort((a, b) => a.ts - b.ts);
+        let wall = 0, cpu = 0, timed = 0, end = -Infinity;
+        for (const e of list) {
+            if (e.ts >= end) {
+                // Outermost task.
+                wall += e.dur;
+                if (e.tdur !== undefined) { cpu += e.tdur; timed++; }
+                end = e.ts + e.dur;
+            } else if (e.ts + e.dur > end) {
+                wall += e.ts + e.dur - end;
+                end = e.ts + e.dur;
+            }
+        }
+        const name = names.get(key);
+        const row = {wall: wall / 1000 / seconds, cpu: timed ? cpu / 1000 / seconds : null};
+        // Several renderers: keep the busiest (the game's).
+        if (!byName[name] || byName[name].wall < row.wall) byName[name] = row;
+    }
+    const out = {seconds: Math.round(seconds * 10) / 10};
+    for (const name in BUSY_THREADS) {
+        const row = byName[name];
+        out[BUSY_THREADS[name]] = row ? {wallMsPerS: Math.round(row.wall * 10) / 10, cpuMsPerS: row.cpu === null ? null : Math.round(row.cpu * 10) / 10} : null;
+    }
+    return out;
 }
 
 // --- One playthrough ---
@@ -368,7 +445,7 @@ async function play(cdp, run, stamp) {
     await sleep(1500);
     const stats = {notices: 0, legs: []};
 
-    const stopTrace = trace ? await startTrace(cdp) : null;
+    const stopTrace = trace || busy ? await startTrace(cdp, trace ? FULL_TRACE : BUSY_TRACE) : null;
     let turn = 0;
     for (let n = 0; n < OVERWORLD_LEGS; n++) {
         let dir = null, leg = null;
@@ -386,9 +463,10 @@ async function play(cdp, run, stamp) {
         await cdp.eval('window.__phonePlay.on = false');
     }
     if (stopTrace) {
-        const file = path.join(outDir, `${label}-${stamp}-run${run}-walk.trace.json`);
-        await stopTrace(file);
-        stats.trace = file;
+        const file = trace ? path.join(outDir, `${label}-${stamp}-run${run}-walk.trace.json`) : null;
+        const events = await stopTrace(file);
+        if (file) stats.trace = file;
+        if (busy) stats.busy = {overworld: busyFromTrace(events)};
     }
     // Into the dungeon by its own stairs (the fade), wherever the walk ended.
     await cdp.eval('window.__phonePlay.on = true');
@@ -396,7 +474,9 @@ async function play(cdp, run, stamp) {
     await sleep(2500);
     // No battles in the numbers: the floor's monsters go before the walk.
     await cdp.eval(CLEAR_FOES);
+    const stopBusy = busy ? await startTrace(cdp, BUSY_TRACE) : null;
     for (const [dir, ms] of DUNGEON_ROUTE) await hold(cdp, geo, dir, ms, stats);
+    if (stopBusy) stats.busy.dungeon = busyFromTrace(await stopBusy());
     await cdp.eval('window.__phonePlay.on = false');
 
     const after = await cdp.eval(LAYOUT);
@@ -411,6 +491,11 @@ async function play(cdp, run, stamp) {
     const cdp = await connect(tab);
     await cdp.send('Page.bringToFront');
     await sleep(1000);
+    if (gameUrl && !tab.url.startsWith(gameUrl)) {
+        await cdp.send('Page.navigate', {url: gameUrl});
+        await sleep(9000);
+        tab.url = gameUrl;
+    }
     fs.mkdirSync(outDir, {recursive: true});
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const env = await cdp.eval(`({userAgent: navigator.userAgent, dpr: devicePixelRatio, viewport: innerWidth + 'x' + innerHeight})`);
@@ -462,6 +547,11 @@ async function play(cdp, run, stamp) {
             `\n  legs (direction, steps; ! = cut short): ${r.legs.join(' ')}` + (off.length ? `\n  off: ${off.join(', ')}` : '') +
             (r.trace ? `\n  trace: ${r.trace}` : ''));
         console.table(r.byScreen);
+        if (r.busy) for (const area in r.busy) {
+            const {seconds, ...threads} = r.busy[area];
+            console.log(`  busy, ${area} (${seconds} s), ms per second:`);
+            console.table(Object.fromEntries(Object.entries(threads).map(([k, v]) => [k, v || {wallMsPerS: '-', cpuMsPerS: '-'}])));
+        }
     }
     const file = path.join(outDir, `${label}-${stamp}.json`);
     fs.writeFileSync(file, JSON.stringify({env, url: tab.url, off, eval: setup, results}, null, 1));

@@ -9,7 +9,19 @@ Game.ECS = (function() {
     // Private data (only accessible within this module)
     let nextEntityId = 1;
     let entities = new Set();
+    // type -> Map(eid -> data). A Map per type stays compact as entities come
+    // and go; an object keyed by id falls into slow dictionary mode on delete.
     let components = {};
+    // Query results by their types, built once and reused until an entity
+    // gains or loses a component. Frozen: callers share them, so they must
+    // not change one, and an entity destroyed mid-loop leaves the array they
+    // hold alone (the next query builds a new one).
+    const queries = new Map();
+    const NONE = Object.freeze([]);
+
+    function queryKey(types) {
+        return types.length === 1 ? types[0] : types.join('\u0001');
+    }
     
     // Public API
     return {
@@ -22,22 +34,22 @@ Game.ECS = (function() {
         
         destroyEntity(eid) {
             entities.delete(eid);
-            for (const componentType in components) {
-                if (components[componentType] && 
-                    components[componentType][eid] !== undefined) {
-                    delete components[componentType][eid];
-                }
-            }
+            for (const type in components) components[type].delete(eid);
+            queries.clear();
         },
         
         // Component management
         addComponent(eid, type, data) {
-            this.createComponentType(type);
-            components[type][eid] = data;
+            const store = this.createComponentType(type);
+            // Queries go by whether a component is there (truthy), so only a
+            // change in that makes them stale.
+            if (!store.get(eid) !== !data) queries.clear();
+            store.set(eid, data);
         },
         
         getComponent(eid, type) {
-            return (components[type] && components[type][eid]) || null;
+            const store = components[type];
+            return (store && store.get(eid)) || null;
         },
         
         hasComponent(eid, type) {
@@ -45,28 +57,45 @@ Game.ECS = (function() {
         },
         
         createComponentType(type) {
-            if (!components[type]) {
-                components[type] = {};
-            }
+            return components[type] || (components[type] = new Map());
         },
         
-        // Query system
+        /**
+         * Every entity with all of `types`, in the order they were made.
+         * Shared and frozen: copy it to change it.
+         */
         getEntitiesWith(types) {
-            const out = [];
-            entities.forEach(eid => {
-                if (types.every(type => this.hasComponent(eid, type))) {
-                    out.push(eid);
-                }
-            });
+            const key = queryKey(types);
+            let out = queries.get(key);
+            if (out) return out;
+            const stores = [];
+            for (let t = 0; t < types.length; t++) {
+                const store = components[types[t]];
+                if (!store) { queries.set(key, NONE); return NONE; }
+                stores.push(store);
+            }
+            out = [];
+            for (const eid of entities) {
+                let all = true;
+                for (let t = 0; t < stores.length && all; t++) all = !!stores[t].get(eid);
+                if (all) out.push(eid);
+            }
+            out = out.length ? Object.freeze(out) : NONE;
+            queries.set(key, out);
             return out;
         },
         
+        /** The entities standing on (x, y), in the order they were made. */
         getEntitiesAt(x, y) {
-            const out = [];
             const list = this.getEntitiesWith(['position']);
+            const positions = components.position;
+            let out = NONE;
             for (let i = 0; i < list.length; i++) {
-                const p = this.getComponent(list[i], 'position');
-                if (p && p.x === x && p.y === y) out.push(list[i]);
+                const p = positions.get(list[i]);
+                if (p.x === x && p.y === y) {
+                    if (out === NONE) out = [];
+                    out.push(list[i]);
+                }
             }
             return out;
         },
@@ -76,6 +105,7 @@ Game.ECS = (function() {
             nextEntityId = 1;
             entities.clear();
             components = {};
+            queries.clear();
         },
 
         /**
@@ -87,7 +117,9 @@ Game.ECS = (function() {
             entities.forEach(eid => {
                 const parts = {};
                 for (const type in components) {
-                    if (components[type][eid] !== undefined) parts[type] = components[type][eid];
+                    const store = components[type];
+                    const data = store.get(eid);
+                    if (data !== undefined) parts[type] = data;
                 }
                 list.push([eid, parts]);
             });

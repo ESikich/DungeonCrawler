@@ -830,7 +830,9 @@ function testFallingLeaves() {
             for (let i = 0; i < 30; i++) { s += 1 / 60; L.update(grid, s); }
             const driftedEast = leaf && leaf.x > startX;
             for (let i = 0; i < 60 * 5; i++) { s += 1 / 60; L.update(grid, s); }
-            const leafGone = !L.list.includes(leaf);
+            // Spent leaves are pooled: if the object is back in the list it
+            // must be a new leaf, younger than the 5 s just run.
+            const leafGone = !L.list.includes(leaf) || leaf.age < 5;
 
             // Changing area clears leaves.
             const otherGrid = grid.map(row => row.slice());

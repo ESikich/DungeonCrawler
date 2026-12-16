@@ -94,11 +94,17 @@ Game.Controller = (function() {
         // Game loop
         startGameLoop() {
             const loop = () => {
-                let t = Game.Perf.begin();
-                this.update();
-                t = Game.Perf.lap('update', t);
-                this.render();
-                Game.Perf.end('render', t);
+                // One moment for the whole frame (see Game.Util.holdAnimationClock).
+                Game.Util.holdAnimationClock();
+                try {
+                    let t = Game.Perf.begin();
+                    this.update();
+                    t = Game.Perf.lap('update', t);
+                    this.render();
+                    Game.Perf.end('render', t);
+                } finally {
+                    Game.Util.releaseAnimationClock();
+                }
                 gameLoop = requestAnimationFrame(loop);
             };
             loop();

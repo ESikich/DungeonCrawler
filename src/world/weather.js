@@ -440,6 +440,12 @@
         lastSeconds: null,
         random: Math.random,
 
+        // Landed drops, settled flakes and faded splashes, kept to be used
+        // again: steady rain makes no new objects (see spawn, splash).
+        dropPool: [],
+        flakePool: [],
+        splashPool: [],
+
         reset() {
             this.drops = [];
             this.splashes = [];
@@ -477,8 +483,8 @@
                 // First frame (or back outdoors): it's already raining this hard.
                 this.lastSeconds = seconds;
                 this.intensity = rain;
-                this.drops = [];
-                this.splashes = [];
+                this.drops.length = 0;
+                this.splashes.length = 0;
                 const drops = this.targetCount(rain, this.snow), flakes = this.flakeCount(rain, this.snow);
                 for (let i = 0; i < drops + flakes; i++) {
                     const d = this.spawn(width, height, gustAt, i >= drops);
@@ -492,40 +498,68 @@
 
             this.intensity = rain;
 
-            for (let i = this.splashes.length - 1; i >= 0; i--) {
-                const s = this.splashes[i];
+            // Faded splashes go back to their pool; the rest keep their order.
+            const splashes = this.splashes;
+            let kept = 0;
+            for (let i = 0; i < splashes.length; i++) {
+                const s = splashes[i];
                 s.age += dt;
-                if (s.age >= s.life) this.splashes.splice(i, 1);
+                if (s.age >= s.life) this.splashPool.push(s);
+                else splashes[kept++] = s;
             }
+            splashes.length = kept;
 
-            for (let i = this.drops.length - 1; i >= 0; i--) {
-                const d = this.drops[i];
+            // Landings, last drop first (the order splashes were always made in),
+            // then the landed taken out with the rest kept in order.
+            const all = this.drops;
+            for (let i = all.length - 1; i >= 0; i--) {
+                const d = all[i];
                 d.age += dt;
-                if (d.age >= d.flight) {
-                    if (d.flake) { this.drops.splice(i, 1); continue; }  // flakes just settle
+                if (d.age >= d.flight && !d.flake) {   // (flakes just settle)
                     const water = isWater ? isWater(d.landX, d.landY) : false;
-                    this.splashes.push({
-                        x: d.landX, y: d.landY, water, depth: d.depth, age: 0,
-                        life: water ? this.RIPPLE_LIFE : this.SPLASH_LIFE * (0.8 + 0.4 * this.random())
-                    });
-                    this.drops.splice(i, 1);
+                    this.splash(d.landX, d.landY, water, d.depth,
+                        water ? this.RIPPLE_LIFE : this.SPLASH_LIFE * (0.8 + 0.4 * this.random()));
                 }
             }
+            kept = 0;
+            for (let i = 0; i < all.length; i++) {
+                const d = all[i];
+                if (d.age >= d.flight) (d.flake ? this.flakePool : this.dropPool).push(d);
+                else all[kept++] = d;
+            }
+            all.length = kept;
 
             // Replace landed drops and flakes, staggered so they don't arrive in waves.
             let drops = 0, flakes = 0;
-            for (const d of this.drops) d.flake ? flakes++ : drops++;
+            for (const d of all) d.flake ? flakes++ : drops++;
             const wantDrops = this.targetCount(this.intensity, this.snow);
             const wantFlakes = this.flakeCount(this.intensity, this.snow);
             for (let n = wantDrops - drops; n > 0; n--) this.spawn(width, height, gustAt, false).age = -this.random() * dt * 2;
             for (let n = wantFlakes - flakes; n > 0; n--) this.spawn(width, height, gustAt, true).age = -this.random() * dt * 2;
-            // Too many (it's easing off): drop the extras of each kind.
+            // Too many (it's easing off): drop the extras of each kind, from the end.
             let extraDrops = drops - wantDrops, extraFlakes = flakes - wantFlakes;
-            for (let i = this.drops.length - 1; i >= 0 && (extraDrops > 0 || extraFlakes > 0); i--) {
-                const d = this.drops[i];
-                if (d.flake && extraFlakes > 0) { this.drops.splice(i, 1); extraFlakes--; }
-                else if (!d.flake && extraDrops > 0) { this.drops.splice(i, 1); extraDrops--; }
+            if (extraDrops > 0 || extraFlakes > 0) {
+                for (let i = all.length - 1; i >= 0 && (extraDrops > 0 || extraFlakes > 0); i--) {
+                    const d = all[i];
+                    if (d.flake && extraFlakes > 0) { d.age = Infinity; extraFlakes--; }
+                    else if (!d.flake && extraDrops > 0) { d.age = Infinity; extraDrops--; }
+                }
+                kept = 0;
+                for (let i = 0; i < all.length; i++) {
+                    const d = all[i];
+                    if (d.age === Infinity) (d.flake ? this.flakePool : this.dropPool).push(d);
+                    else all[kept++] = d;
+                }
+                all.length = kept;
             }
+        },
+
+        /** A splash (or ripple) where a drop landed: from the pool if there's one. */
+        splash(x, y, water, depth, life) {
+            const s = this.splashPool.pop() || {x: 0, y: 0, water: false, depth: 0, age: 0, life: 0};
+            s.x = x; s.y = y; s.water = water; s.depth = depth; s.age = 0; s.life = life;
+            this.splashes.push(s);
+            return s;
         },
 
         spawn(width, height, gustAt, flake = false) {
@@ -544,21 +578,25 @@
                 }
             }
             const gust = gustAt ? gustAt(landX, landY) : 0;
-            const d = flake ? {
-                landX, landY, depth, flake: true,
-                speed: this.FLAKE_SPEED * (0.5 + 0.5 * depth),
-                slant: this.FLAKE_SLANT * this.windX * (1 + gust),
-                flight: this.FLAKE_FLIGHT_MIN + this.random() * (this.FLAKE_FLIGHT_MAX - this.FLAKE_FLIGHT_MIN),
-                phase: this.random() * Math.PI * 2,
-                size: depth < 0.55 ? 1 : (depth > 0.9 && this.random() < 0.4 ? 3 : 2),  // far flakes are specks
-                age: 0
-            } : {
-                landX, landY, depth,
-                speed: this.SPEED * (0.55 + 0.45 * depth),
-                slant: (this.SLANT + this.GUST_SLANT * gust) * this.windX,
-                flight: this.FLIGHT_MIN + this.random() * (this.FLIGHT_MAX - this.FLIGHT_MIN),
-                age: 0
-            };
+            // (From the pools, each kind keeping one shape; the random numbers
+            // drawn in the same order as ever.)
+            let d;
+            if (flake) {
+                d = this.flakePool.pop() || {landX: 0, landY: 0, depth: 0, flake: true, speed: 0, slant: 0, flight: 0, phase: 0, size: 1, age: 0};
+                d.landX = landX; d.landY = landY; d.depth = depth;
+                d.speed = this.FLAKE_SPEED * (0.5 + 0.5 * depth);
+                d.slant = this.FLAKE_SLANT * this.windX * (1 + gust);
+                d.flight = this.FLAKE_FLIGHT_MIN + this.random() * (this.FLAKE_FLIGHT_MAX - this.FLAKE_FLIGHT_MIN);
+                d.phase = this.random() * Math.PI * 2;
+                d.size = depth < 0.55 ? 1 : (depth > 0.9 && this.random() < 0.4 ? 3 : 2);  // far flakes are specks
+            } else {
+                d = this.dropPool.pop() || {landX: 0, landY: 0, depth: 0, speed: 0, slant: 0, flight: 0, age: 0};
+                d.landX = landX; d.landY = landY; d.depth = depth;
+                d.speed = this.SPEED * (0.55 + 0.45 * depth);
+                d.slant = (this.SLANT + this.GUST_SLANT * gust) * this.windX;
+                d.flight = this.FLIGHT_MIN + this.random() * (this.FLIGHT_MAX - this.FLIGHT_MIN);
+            }
+            d.age = 0;
             this.drops.push(d);
             return d;
         },
@@ -571,18 +609,26 @@
 
         /** Where a drop is now: its head (x, y) and the streak's offset back along its path. */
         position(d) {
+            return this.positionInto(d, {x: 0, y: 0, tailX: 0, tailY: 0});
+        },
+
+        /** position(d), written into `out` (the renderer's one object, so drawing makes none). */
+        positionInto(d, out) {
             const fallLeft = (d.flight - Math.max(0, d.age)) * d.speed;
             if (d.flake) {
                 const sway = Math.sin(Math.max(0, d.age) * 2.2 + d.phase) * this.FLAKE_SWAY * d.depth;
-                return {x: d.landX - fallLeft * d.slant + sway, y: d.landY - fallLeft, tailX: 0, tailY: 0};
+                out.x = d.landX - fallLeft * d.slant + sway;
+                out.y = d.landY - fallLeft;
+                out.tailX = 0;
+                out.tailY = 0;
+                return out;
             }
             const length = 6 + 10 * d.depth;
-            return {
-                x: d.landX - fallLeft * d.slant,
-                y: d.landY - fallLeft,
-                tailX: -length * d.slant,
-                tailY: -length
-            };
+            out.x = d.landX - fallLeft * d.slant;
+            out.y = d.landY - fallLeft;
+            out.tailX = -length * d.slant;
+            out.tailY = -length;
+            return out;
         }
     };
 

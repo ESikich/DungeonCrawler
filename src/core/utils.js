@@ -23,8 +23,21 @@ Game.Util = (function() {
      * Seconds on the animation clock (real time, kept small so sin() stays
      * precise). Wind, sway, rain and cloud motion all run on it.
      */
+    // Held for the length of a frame (holdAnimationClock), so every part of
+    // the frame moves to the same moment and what's worked out for that
+    // moment (the wind's lean, say) is worked out once.
+    let heldSeconds = null;
     function animationSeconds() {
-        return (Date.now() % 10000000) / 1000;
+        return heldSeconds ?? (Date.now() % 10000000) / 1000;
+    }
+
+    /** Hold the animation clock at now until releaseAnimationClock(): one frame. */
+    function holdAnimationClock() {
+        heldSeconds = (Date.now() % 10000000) / 1000;
+    }
+
+    function releaseAnimationClock() {
+        heldSeconds = null;
     }
 
     /**
@@ -108,5 +121,5 @@ Game.Util = (function() {
         return Math.max(min, Math.min(max, value));
     }
 
-    return {randInt, randomSeed, animationSeconds, inBounds, gridWidth, gridHeight, findTile, gridOrigin, parseColor, clamp};
+    return {randInt, randomSeed, animationSeconds, holdAnimationClock, releaseAnimationClock, inBounds, gridWidth, gridHeight, findTile, gridOrigin, parseColor, clamp};
 })();

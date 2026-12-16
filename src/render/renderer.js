@@ -335,6 +335,7 @@ Game.Renderer = (function() {
         ctx.save();
         for (const leaf of Game.Leaves.list) {
             const alpha = Game.Leaves.opacity(leaf);
+            const paint = leaf.paint ?? Game.Leaves.paint(leaf.color[0], leaf.color[1], leaf.color[2]);
             if (alpha <= 0) continue;
             // Tumbling: the leaf flips between edge-on and face-on.
             const tumble = Math.abs(Math.sin(seconds * 7 + leaf.phase));
@@ -348,12 +349,12 @@ Game.Renderer = (function() {
             ctx.fillStyle = 'rgb(0, 24, 8)';
             ctx.fillRect(px + 3, py + 6, w, 2);
             ctx.globalAlpha = alpha;
-            ctx.fillStyle = `rgb(${leaf.color.join(',')})`;
+            ctx.fillStyle = paint.base;
             ctx.fillRect(px, py, w, h);
             // Highlight and darker edge give the fleck some shape.
-            ctx.fillStyle = `rgb(${leaf.color.map(c => Math.min(255, Math.floor(c * 1.15 + 20))).join(',')})`;
+            ctx.fillStyle = paint.light;
             ctx.fillRect(px, py, Math.max(1, w - 2), 1);
-            ctx.fillStyle = `rgb(${leaf.color.map(c => Math.floor(c * 0.6)).join(',')})`;
+            ctx.fillStyle = paint.dark;
             ctx.fillRect(px + w - 1, py + h - 1, 1, 1);
         }
         ctx.restore();
@@ -827,16 +828,44 @@ Game.Renderer = (function() {
         }
     }
     const caveGround = Tile.darkGrass();
+    // Fill styles by colour, built once: tiles are drawn every frame and the
+    // palette is small. A colour packs into one number (24 bits), so the
+    // lookup makes no string; anything that won't pack is built as needed.
+    function packRgb(c) {
+        const r = c[0], g = c[1], b = c[2];
+        if ((r & 255) !== r || (g & 255) !== g || (b & 255) !== b) return -1;
+        return (r << 16) | (g << 8) | b;
+    }
+    const rgbFills = new Map();
+    function rgbFill(c) {
+        const key = packRgb(c);
+        if (key < 0) return `rgb(${c.join(',')})`;
+        let fill = rgbFills.get(key);
+        if (!fill) rgbFills.set(key, fill = `rgb(${c.join(',')})`);
+        return fill;
+    }
+    // A remembered tile: its colour at a quarter.
+    const dimFills = new Map();
+    function dimFill(c) {
+        const key = packRgb(c);
+        let fill = key < 0 ? undefined : dimFills.get(key);
+        if (!fill) {
+            fill = `rgb(${c.map(v => Math.floor(v / 4)).join(',')})`;
+            if (key >= 0) dimFills.set(key, fill);
+        }
+        return fill;
+    }
     function tintedFill(tile) {
         if (tile.caveCell !== undefined && tile.kind === 'rock') tile = caveGround;
-        if (Tile.isIce(tile)) return `rgb(${iceColor(tile).join(',')})`;
+        if (Tile.isIce(tile)) return rgbFill(iceColor(tile));
         const fade = seasonTint.fade;
         const water = Tile.isWater(tile);
         const color = hasShoreGradient(tile) ? shoreWaterColor(tile) : tile.color;
         // Grass, and the ground under trees (a tree tile's own colour is dark grass).
         const grass = Tile.isGrass(tile) || tile.kind === 'tree';
-        if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return `rgb(${color.join(',')})`;
-        const key = (water ? 'w' : 'g') + color.join(',');
+        if (fade <= 0 || !(water || grass) || !Game.Areas.outdoors()) return rgbFill(color);
+        const packed = packRgb(color);
+        const key = packed < 0 ? (water ? 'w' : 'g') + color.join(',') : (water ? 0x1000000 : 0) + packed;
         let fill = seasonTint.colors.get(key);
         if (!fill) {
             const c = water ? Game.Foliage.waterColor(color, fade) : Game.Foliage.grassColor(color, fade);
@@ -1605,11 +1634,13 @@ Game.Renderer = (function() {
                 const cy = Math.round(origin.y + f.y);
 
                 // A faint glow a few pixels across...
-                ctx.fillStyle = `rgba(170, 240, 80, ${0.35 * glow})`;
+                ctx.globalAlpha = 0.35 * glow;
+                ctx.fillStyle = 'rgb(170, 240, 80)';
                 ctx.fillRect(cx - 1, cy - 2, 3, 5);
                 ctx.fillRect(cx - 2, cy - 1, 5, 3);
                 // ...around a tiny bright core.
-                ctx.fillStyle = `rgba(250, 255, 190, ${glow})`;
+                ctx.globalAlpha = glow;
+                ctx.fillStyle = 'rgb(250, 255, 190)';
                 ctx.fillRect(cx, cy, glow > 0.6 ? 2 : 1, glow > 0.6 ? 2 : 1);
             }
             ctx.restore();
@@ -1650,8 +1681,7 @@ Game.Renderer = (function() {
                 paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage, x, y);
             } else if (isSeen) {
                 // Memory (dimmed)
-                const dimColor = tile.color.map(c => Math.floor(c / 4));
-                ctx.fillStyle = `rgb(${dimColor.join(',')})`;
+                ctx.fillStyle = dimFill(tile.color);
                 ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
             } else {
                 // Unseen

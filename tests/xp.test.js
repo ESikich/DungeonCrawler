@@ -119,7 +119,7 @@ function testDungeonKillXPByEnemyLevel() {
             if (before !== Game.stats.totalXpGained) return 'entry paid twice';
             for (let floor = 1; floor <= entryLevel; floor++) {
                 const expected = new Map(monsters.map(m => [m.sprite, Game.Monsters.scaleForFloor(m, -floor).xpValue.xp]));
-                const foes = ecs.getEntitiesWith(['ai']);
+                const foes = [...ecs.getEntitiesWith(['ai'])];
                 if (entryLevel === 5) foes.reverse(); // Dragon first on the final floor.
                 for (const eid of foes) {
                     const xp = expected.get(ecs.getComponent(eid, 'descriptor').sprite);

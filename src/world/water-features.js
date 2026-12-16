@@ -267,7 +267,7 @@ Game.WaterFeatures = (function() {
     const SIZE = 32;
     const VARIANTS = 6;
     const BENDS = [-2, -1, 0, 1, 2];   // sway frames, in pixels at the tip
-    const sprites = {};                // 'kind:ocean:variant:bend' -> canvas
+    const sprites = [];                // by spriteIndex -> canvas
 
     // A tiny seeded generator, so each variant always looks the same.
     function seeded(seed) {
@@ -470,24 +470,42 @@ Game.WaterFeatures = (function() {
     }
 
     // `where`: 'lake', 'ocean' or 'land' (dry rocks, reeds on the bank); `thin`: a weed bed's edge.
+    // Each sprite has a number (spriteIndex): its slot in `sprites`, and with
+    // a depth step its underwater copy's slot in `underwaterSprites`. Drawn
+    // every frame for every feature, so no key strings are built for them.
+    const KIND_INDEX = {rock: 0, weeds: 1, lilyPad: 2, reeds: 3};   // (as LAYERS)
+    const WHERE_INDEX = {lake: 0, ocean: 1, land: 2};
+    const DEPTH_STEPS = 11;   // depthOf's 0.0 to 1.0, in tenths
+
+    function spriteIndex(kind, where, variant, bend, thin) {
+        return ((((KIND_INDEX[kind] * 3 + WHERE_INDEX[where]) * VARIANTS + variant) * BENDS.length
+            + bend - BENDS[0]) * 2) + (thin ? 1 : 0);
+    }
+
     function sprite(kind, where, variant, bend, thin) {
-        const key = kind + ':' + where + ':' + variant + ':' + bend + (thin ? ':thin' : '');
-        const ocean = where === 'ocean';
-        if (!sprites[key]) {
-            if (kind === 'reeds') sprites[key] = drawReeds(variant, bend, where === 'land');
-            else if (kind === 'weeds') sprites[key] = drawWeeds(variant, bend, ocean, thin);
-            else if (kind === 'lilyPad') sprites[key] = drawLilyPad(variant);
-            else sprites[key] = drawRock(variant, ocean, where === 'land');
+        const index = spriteIndex(kind, where, variant, bend, thin);
+        let art = sprites[index];
+        if (!art) {
+            const ocean = where === 'ocean';
+            if (kind === 'reeds') art = drawReeds(variant, bend, where === 'land');
+            else if (kind === 'weeds') art = drawWeeds(variant, bend, ocean, thin);
+            else if (kind === 'lilyPad') art = drawLilyPad(variant);
+            else art = drawRock(variant, ocean, where === 'land');
+            sprites[index] = art;
         }
-        return sprites[key];
+        return art;
     }
 
     /** How deep a water tile looks, 0 (shallows) to 1 (deepest), from its tone, in steps of 0.1. */
+    const depthByBlue = new Float32Array(256).fill(-1);
     function depthOf(tile) {
-        return Math.round(clamp((230 - tile.color[2]) / 130, 0.1, 0.95) * 10) / 10;
+        const blue = tile.color[2];
+        let depth = depthByBlue[blue];
+        if (depth < 0) depth = depthByBlue[blue] = Math.round(clamp((230 - blue) / 130, 0.1, 0.95) * 10) / 10;
+        return depth;
     }
 
-    const underwaterSprites = {};
+    const underwaterSprites = [];      // by spriteIndex and depth step -> canvas
 
     /**
      * `base` as seen under water at `depth` (0-1): greyer the deeper it lies,
@@ -496,8 +514,9 @@ Game.WaterFeatures = (function() {
      * comes from drawing it partly see-through over the water tile, so one
      * copy serves every tile at that depth whatever its exact tone.
      */
-    function underwater(key, base, depth) {
-        const k = key + '|' + depth;
+    // The sprite numbered `index` (spriteIndex), `base`, seen under water `depth` deep.
+    function underwater(index, base, depth) {
+        const k = index * DEPTH_STEPS + Math.round(depth * 10);
         if (underwaterSprites[k]) return underwaterSprites[k];
         const src = base.pixels || base.getContext('2d').getImageData(0, 0, SIZE, SIZE).data;
         const canvas = document.createElement('canvas');
@@ -548,7 +567,7 @@ Game.WaterFeatures = (function() {
         // Then the rocks as seen under water at each depth (weeds sway, so they're made as needed).
         for (let v = 0; v < VARIANTS; v++) {
             for (const where of ['lake', 'ocean']) {
-                for (let d = 1; d <= 10; d++) jobs.push(() => underwater('rock:' + where + ':' + v + ':0', sprite('rock', where, v, 0), d / 10));
+                for (let d = 1; d <= 10; d++) jobs.push(() => underwater(spriteIndex('rock', where, v, 0), sprite('rock', where, v, 0), d / 10));
             }
         }
         const idle = window.requestIdleCallback
@@ -569,8 +588,16 @@ Game.WaterFeatures = (function() {
         idle(step);
     }
 
+    // Which variant a layer shows at (x, y), and where its weeds are in
+    // their sway: fixed by position, so worked out once a position (as rippleAt).
+    const variantRows = [], weedPhaseRows = [];
     function variantAt(x, y) {
-        return Math.floor(random(17, x, y, 5) * VARIANTS);
+        const row = variantRows[y] ??= [];
+        return row[x] ??= Math.floor(random(17, x, y, 5) * VARIANTS);
+    }
+    function weedPhaseAt(x, y) {
+        const row = weedPhaseRows[y] ??= [];
+        return row[x] ??= random(23, x, y, 9) * Math.PI * 2;
     }
 
     /**
@@ -625,15 +652,22 @@ Game.WaterFeatures = (function() {
         const phase = (seconds / ripple.period + ripple.phase) % 1;
         const glint = Math.max(0, 1 - Math.abs(phase - 0.5) * 3);
         const light = Math.min(1, glint * 0.85 + gust * 0.55);
+        // Each frame for every water tile: fixed colours faded with
+        // globalAlpha (the same pixels as an rgba() fill), so no colour
+        // strings are made.
+        const alpha = ctx.globalAlpha;
         if (light > 0.08) {
             const rx = px + 5 + Math.floor(ripple.phase + (phase - 0.5) * 7 * wind.dirX);
             const ry = py + 6 + Math.floor(ripple.heightOffset + (phase - 0.5) * 5 * wind.dirY);
             const crest = 4 + Math.round(light * 5);
-            ctx.fillStyle = `rgba(5,46,109,${light * 0.75})`;
+            ctx.globalAlpha = alpha * light * 0.75;
+            ctx.fillStyle = 'rgb(5,46,109)';
             ctx.fillRect(rx + 1, ry + 2, crest, 2);
-            ctx.fillStyle = `rgba(110,210,252,${light})`;
+            ctx.globalAlpha = alpha * light;
+            ctx.fillStyle = 'rgb(110,210,252)';
             ctx.fillRect(rx, ry, crest, 2);
             ctx.fillRect(rx + crest, ry - 1, 3, 1);
+            ctx.globalAlpha = alpha;
         }
         if ((tile.depth ?? tile.shoreDistance) !== 1) return;
         const wave = (1 + Math.sin(seconds * 1.8 - (x + y) * 0.8)) / 2;
@@ -641,11 +675,13 @@ Game.WaterFeatures = (function() {
         const inset = 1 + Math.round((1 - wave) * 3);
         const start = ripple.bankStart;
         const length = 4 + Math.round(wave * 8);
-        ctx.fillStyle = `rgba(100,208,250,${wave * (tile.kind === 'ocean' ? 0.85 : 0.65)})`;
+        ctx.globalAlpha = alpha * wave * (tile.kind === 'ocean' ? 0.85 : 0.65);
+        ctx.fillStyle = 'rgb(100,208,250)';
         if (isBank(grid[y][x - 1])) ctx.fillRect(px + inset, py + start, 1, length);
         if (isBank(grid[y][x + 1])) ctx.fillRect(px + SIZE - 1 - inset, py + start, 1, length);
         if (isBank(grid[y - 1]?.[x])) ctx.fillRect(px + start, py + inset, length, 1);
         if (isBank(grid[y + 1]?.[x])) ctx.fillRect(px + start, py + SIZE - 1 - inset, length, 1);
+        ctx.globalAlpha = alpha;
     }
 
     function isBank(tile) {
@@ -658,15 +694,15 @@ Game.WaterFeatures = (function() {
         if (kind === 'reeds') {
             bend = Math.round(Game.Wind.lean(x, y, seconds) * 2);
         } else if (kind === 'weeds') {
-            bend = Math.round(Math.sin(seconds * 0.7 + random(23, x, y, 9) * Math.PI * 2) * 1.6);
+            bend = Math.round(Math.sin(seconds * 0.7 + weedPhaseAt(x, y)) * 1.6);
         }
         bend = clamp(bend, BENDS[0], BENDS[BENDS.length - 1]);
         // Each layer picks its own variant, so stacked layers don't line up the same way.
-        const variant = variantAt(x + LAYERS.indexOf(kind) * 31, y);
-        const thin = kind === 'weeds' && tile.weedsThin;
+        const variant = variantAt(x + KIND_INDEX[kind] * 31, y);
+        const thin = kind === 'weeds' && !!tile.weedsThin;
         let art = sprite(kind, where, variant, bend, thin);
         if ((kind === 'rock' || kind === 'weeds') && where !== 'land') {
-            art = underwater(kind + ':' + where + ':' + variant + ':' + bend + (thin ? ':thin' : ''), art, depthOf(tile));
+            art = underwater(spriteIndex(kind, where, variant, bend, thin), art, depthOf(tile));
         }
         ctx.drawImage(art, px, py, SIZE, SIZE);
     }

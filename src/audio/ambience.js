@@ -103,15 +103,72 @@
             return 0.65 + 0.35 * r;
         },
 
+        /**
+         * How far the tree (or reed, or grass) at (x, y) leans at `seconds`,
+         * -1 to 1. Trees, their shadows, reeds and plants all ask for the
+         * same tiles each frame: what's fixed for a spot (its phase and its
+         * timing) is worked out once, its response to a gust once a gust, and
+         * the lean once a frame (see spot).
+         */
         lean(x, y, seconds) {
-            const p = this.phase(x, y);
-            const idle = Math.sin(seconds * 0.9 + p);
-            const delay = (this.hash(x, y, 53) - 0.5) * 2 * this.TIMING_JITTER;
-            const t = seconds - delay;
-            const g = this.gust(x, y, t) * this.response(x, y, this.gustIndex(x, y, t));
+            const s = this.spot(x, y);
+            const version = this.stateVersion();
+            if (s.seconds === seconds && s.version === version) return s.lean;
+            const idle = Math.sin(seconds * 0.9 + s.phase);
+            const t = seconds - s.delay;
+            const index = this.gustIndex(x, y, t);
+            if (index !== s.gustIndex) { s.gustIndex = index; s.response = this.response(x, y, index); }
+            const g = this.gust(x, y, t) * s.response;
             // Calm air barely stirs the trees; strong gusts bend them hard.
             const idleScale = Math.min(1.6, 0.35 + 0.65 * this.strength);
-            return clamp((idle * this.IDLE_STRENGTH * idleScale + g * this.GUST_STRENGTH * this.gusts) * this.direction, -1, 1);
+            s.lean = clamp((idle * this.IDLE_STRENGTH * idleScale + g * this.GUST_STRENGTH * this.gusts) * this.direction, -1, 1);
+            s.seconds = seconds;
+            s.version = version;
+            return s.lean;
+        },
+
+        // What's kept for each spot asked about, by x then y: {phase, delay,
+        // gustIndex, response, and the last lean with its seconds and state
+        // version}. Emptied when it grows past SPOTS_MAX (the player has
+        // walked on), and when TIMING_JITTER changes.
+        SPOTS_MAX: 8192,
+        _spots: new Map(),
+        _spotCount: 0,
+        _jitter: null,
+        spot(x, y) {
+            if (this._jitter !== this.TIMING_JITTER || this._spotCount > this.SPOTS_MAX) {
+                this._spots.clear();
+                this._spotCount = 0;
+                this._jitter = this.TIMING_JITTER;
+            }
+            let column = this._spots.get(x);
+            if (!column) { column = new Map(); this._spots.set(x, column); }
+            let s = column.get(y);
+            if (!s) {
+                s = {phase: this.phase(x, y), delay: (this.hash(x, y, 53) - 0.5) * 2 * this.TIMING_JITTER,
+                    gustIndex: NaN, response: 0, seconds: NaN, version: -1, lean: 0};
+                column.set(y, s);
+                this._spotCount++;
+            }
+            return s;
+        },
+
+        // A number that changes whenever anything the lean depends on (besides
+        // the spot and the time) does: set through drive(), or straight on.
+        _state: [],
+        _version: 0,
+        stateVersion() {
+            const st = this._state;
+            if (st[0] !== this.strength || st[1] !== this.gusts || st[2] !== this.direction || st[3] !== this.dirX ||
+                st[4] !== this.dirY || st[5] !== this.travel || st[6] !== this.travelSeconds || st[7] !== this.travelSpeed ||
+                st[8] !== this.IDLE_STRENGTH || st[9] !== this.GUST_STRENGTH || st[10] !== this.GUST_INTERVAL ||
+                st[11] !== this.GUST_SPEED || st[12] !== this.GUST_WIDTH) {
+                this._state = [this.strength, this.gusts, this.direction, this.dirX, this.dirY, this.travel,
+                    this.travelSeconds, this.travelSpeed, this.IDLE_STRENGTH, this.GUST_STRENGTH,
+                    this.GUST_INTERVAL, this.GUST_SPEED, this.GUST_WIDTH];
+                this._version++;
+            }
+            return this._version;
         }
     };
 
@@ -279,6 +336,8 @@
         ],
 
         list: [],
+        pool: [],             // spent leaves, reused so falling leaves allocate nothing
+        paints: new Map(),    // packed rgb -> {color, base, light, dark}: a leaf's colour and its fill styles, shared
         grid: null,
         lastSeconds: null,
         random: Math.random,
@@ -290,9 +349,33 @@
         SPRITE_SIZE: 32,
 
         reset() {
-            this.list = [];
+            this.recycle();
             this.grid = null;
             this.lastSeconds = null;
+        },
+
+        /** Every leaf back to the pool. */
+        recycle() {
+            for (const leaf of this.list) this.pool.push(leaf);
+            this.list.length = 0;
+        },
+
+        /** The shared paint for colour (r, g, b): the colour and its body, highlight and edge fill styles. */
+        paint(r, g, b) {
+            const key = (r << 16) | (g << 8) | b;
+            let paint = this.paints.get(key);
+            if (!paint) {
+                const rgb = c => `rgb(${c.join(',')})`;
+                const color = Object.freeze([r, g, b]);
+                paint = {
+                    color,
+                    base: rgb(color),
+                    light: rgb(color.map(c => Math.min(255, Math.floor(c * 1.15 + 20)))),
+                    dark: rgb(color.map(c => Math.floor(c * 0.6)))
+                };
+                this.paints.set(key, paint);
+            }
+            return paint;
         },
 
         /**
@@ -304,7 +387,7 @@
             const area = yard ? yard.yardTrees : grid;
             // New area (or first frame): start fresh.
             if (area !== this.grid || this.lastSeconds === null) {
-                this.list = [];
+                this.recycle();
                 this.grid = area;
                 this.lastSeconds = seconds;
                 return;
@@ -319,8 +402,11 @@
 
             const wind = Game.Wind;
             const heavy = 1 - this.RAIN_DRIFT * rain;
-            for (let i = this.list.length - 1; i >= 0; i--) {
-                const leaf = this.list[i];
+            // Move, and keep the ones still airborne in order, in place.
+            const list = this.list;
+            let kept = 0;
+            for (let i = 0; i < list.length; i++) {
+                const leaf = list[i];
                 leaf.age += dt;
                 // Blown downwind: a steady drift plus a push from each passing gust.
                 const gust = wind.gust(leaf.x / T + (yard?.yardOffset.x ?? 0), leaf.y / T + (yard?.yardOffset.y ?? 0), seconds);
@@ -331,39 +417,44 @@
                 leaf.x += (leaf.vx + Math.sin(seconds * 5 + leaf.phase) * 9) * dt;
                 leaf.y += (leaf.vy + leaf.fall * (1 + this.RAIN_FALL * rain) + Math.cos(seconds * 3.7 + leaf.phase) * 5) * dt;
                 if (leaf.age >= leaf.life || leaf.x > cols * T + 8 || leaf.x < -8 || leaf.y > rows * T + 8 || leaf.y < -8) {
-                    this.list.splice(i, 1);
+                    this.pool.push(leaf);
+                } else {
+                    list[kept++] = leaf;
                 }
             }
+            list.length = kept;
 
             const shed = (px, py, span, x, y, source) => {
                 if (source && (source.rate <= 0 || (source.leaves && !source.leaves.length))) return;
                 const rate = (this.SPAWN_IDLE + this.SPAWN_GUST * wind.gust(x, y, seconds) * wind.gusts + this.SPAWN_RAIN * rain) *
                     (source ? source.rate : 1);
                 if (this.random() >= rate * dt) return;
-                let lx, ly, color;
+                let lx, ly, paint;
                 if (source && source.leaves) {
                     // From a real leaf of the sprite, in its colour.
                     const leaf = source.leaves[Math.floor(this.random() * source.leaves.length)];
                     lx = px + (leaf[0] + this.random()) * span / this.SPRITE_SIZE;
                     ly = py + (leaf[1] + this.random()) * span / this.SPRITE_SIZE;
-                    color = [leaf[2], leaf[3], leaf[4]];
+                    paint = this.paint(leaf[2], leaf[3], leaf[4]);
                 } else {
                     lx = px + (0.2 + this.random() * 0.6) * span;
                     ly = py + (0.1 + this.random() * 0.4) * span;
-                    color = this.COLORS[Math.floor(this.random() * this.COLORS.length)];
+                    const [r, g, b] = this.COLORS[Math.floor(this.random() * this.COLORS.length)];
+                    paint = this.paint(r, g, b);
                 }
-                this.list.push({
-                    x: lx,
-                    y: ly,
-                    vx: this.BASE_DRIFT * wind.strength * wind.dirX * heavy,
-                    vy: this.BASE_DRIFT * wind.strength * wind.dirY * heavy,
-                    fall: 6 + this.random() * 8,
-                    age: 0,
-                    // Rain brings them down sooner.
-                    life: (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain),
-                    phase: this.random() * Math.PI * 2,
-                    color: color
-                });
+                const leaf = this.pool.pop() ?? {};
+                leaf.x = lx;
+                leaf.y = ly;
+                leaf.vx = this.BASE_DRIFT * wind.strength * wind.dirX * heavy;
+                leaf.vy = this.BASE_DRIFT * wind.strength * wind.dirY * heavy;
+                leaf.fall = 6 + this.random() * 8;
+                leaf.age = 0;
+                // Rain brings them down sooner.
+                leaf.life = (this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)) * (1 - 0.35 * rain);
+                leaf.phase = this.random() * Math.PI * 2;
+                leaf.color = paint.color;
+                leaf.paint = paint;
+                this.list.push(leaf);
             };
             if (yard) {
                 for (const tree of yard.yardTrees) {
@@ -421,15 +512,22 @@
         PERIOD_MAX: 3.4,
 
         list: [],
+        pool: [],             // faded fireflies, reused so the swarm allocates nothing
         grid: null,
         lastSeconds: null,
         random: Math.random,
 
         reset() {
-            this.list = [];
+            this.recycle();
             this.grid = null;
             this.lastSeconds = null;
             this._treeCache = null;
+        },
+
+        /** Every firefly back to the pool. */
+        recycle() {
+            for (const f of this.list) this.pool.push(f);
+            this.list.length = 0;
         },
 
         /** Share of the full swarm (0-1) out at a given time, from SCHEDULE. */
@@ -517,7 +615,7 @@
                 // New screen: it's already been dark here, so the fireflies are
                 // already out. Fill to the full population at once, at staggered
                 // points in their lives so they don't all fade in together.
-                this.list = [];
+                this.recycle();
                 this.grid = grid;
                 this.lastSeconds = seconds;
                 const trees = this.treesIn(grid);
@@ -537,9 +635,11 @@
             const cols = gridWidth(grid);
             const rows = gridHeight(grid);
 
-            // Move and age.
-            for (let i = this.list.length - 1; i >= 0; i--) {
-                const f = this.list[i];
+            // Move and age, keeping the ones still out in order, in place.
+            const list = this.list;
+            let kept = 0;
+            for (let i = 0; i < list.length; i++) {
+                const f = list[i];
                 f.age += dt;
                 // Wander: heading drifts smoothly; steer home if straying too far.
                 f.heading += Math.sin(seconds * 0.8 + f.phase) * 1.4 * dt;
@@ -553,8 +653,10 @@
                 }
                 f.x = clamp(f.x + Math.cos(f.heading) * f.speed * dt, 2, cols * T - 2);
                 f.y = clamp(f.y + Math.sin(f.heading) * f.speed * dt, 2, rows * T - 2);
-                if (f.age >= f.life) this.list.splice(i, 1);
+                if (f.age >= f.life) this.pool.push(f);
+                else list[kept++] = f;
             }
+            list.length = kept;
 
             // Keep the population in step with the darkness and the trees nearby.
             const trees = this.treesIn(grid);
@@ -585,19 +687,18 @@
             const homeY = (home.y + this.CANOPY_Y) * T;
             const angle = this.random() * Math.PI * 2;
             const dist = this.random() * this.HOME_RANGE * 0.8 * T;
-            const firefly = {
-                homeX, homeY,
-                x: clamp(homeX + Math.cos(angle) * dist, 2, cols * T - 2),
-                y: clamp(homeY + Math.sin(angle) * dist, 2, rows * T - 2),
-                heading: this.random() * Math.PI * 2,
-                speed: this.SPEED_MIN + this.random() * (this.SPEED_MAX - this.SPEED_MIN),
-                phase: this.random() * Math.PI * 2,
-                period: this.PERIOD_MIN + this.random() * (this.PERIOD_MAX - this.PERIOD_MIN),
-                blinkOffset: this.random() * 10,
-                tree: home.x + ',' + home.y,
-                age: 0,
-                life: this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN)
-            };
+            const firefly = this.pool.pop() ?? {};
+            firefly.homeX = homeX;
+            firefly.homeY = homeY;
+            firefly.x = clamp(homeX + Math.cos(angle) * dist, 2, cols * T - 2);
+            firefly.y = clamp(homeY + Math.sin(angle) * dist, 2, rows * T - 2);
+            firefly.heading = this.random() * Math.PI * 2;
+            firefly.speed = this.SPEED_MIN + this.random() * (this.SPEED_MAX - this.SPEED_MIN);
+            firefly.phase = this.random() * Math.PI * 2;
+            firefly.period = this.PERIOD_MIN + this.random() * (this.PERIOD_MAX - this.PERIOD_MIN);
+            firefly.blinkOffset = this.random() * 10;
+            firefly.age = 0;
+            firefly.life = this.LIFE_MIN + this.random() * (this.LIFE_MAX - this.LIFE_MIN);
             this.list.push(firefly);
             return firefly;
         },
