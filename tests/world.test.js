@@ -1392,7 +1392,7 @@ function testCottageTrainer() {
         key('f');
         for (const page of s.top().pages) key('Enter');
         const unlocked = s.is('menu') && s.top().page() === 'talents' && c.talentPoints() === 1;
-        key('Enter'); key('Escape');
+        key('Enter'); key('Enter'); key('Escape');
         key('f'); key('Enter');
         const once = s.is('game') && c.talentPoints() === 0 && Game.state.talents.join() === 'bash';
         const requestReset = () => { key('f'); key('ArrowDown'); key('Enter'); };
@@ -1417,6 +1417,55 @@ function testCottageTrainer() {
             tooPoor,refunded,empty,secondReset};
     })()`);
     assert(Object.values(result).every(Boolean), 'cottage training and talent unlock: ' + JSON.stringify(result));
+}
+
+function testMaraFire() {
+    const result = run(`(() => {
+        Game.Controller.initGame();
+        const store = Game.Save.memoryStore();
+        const oldStore = Game.Save.useStore(store);
+        try {
+            const door = cottageDoor();
+            Game.Cottage.enter(door.x, door.y);
+            Game.state.trainedByMara = true;
+            const inv = () => Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            const room = () => Game.Cottage.climate();
+            const F = Game.Fishing, S = Game.Screens;
+            const key = key => S.input(key, {key, preventDefault() {}});
+            const ask = (row = 2) => {
+                const screen = S.open('trainer');
+                for (let i = 0; i < row; i++) key('ArrowDown');
+                key('Enter');
+                key('Escape');
+                return screen.say;
+            };
+            inv().items = [];
+            F.addFillets(inv(), {species:'perch', lb:0.125, heal:2, cookedHeal:4, value:2});
+            room().lit = false;
+            const short = ask().includes('4 oz') && !room().lit && inv().items[0].lb === 0.125;
+            F.addFillets(inv(), {species:'walleye', lb:0.25, heal:4, cookedHeal:8, value:4});
+            F.cookFillets(inv().items[1], inv());
+            room().lit = true;
+            const burning = ask().includes('still burning') && inv().items.length === 2;
+            room().lit = false;
+            ask();
+            const paid = room().lit && room().burnUntil > room().at && inv().items.length === 1 &&
+                inv().items[0].lb === 0.125 && inv().items[0].heal === 4 && inv().items[0].value === 2;
+            Game.Save.apply(structuredClone(Object.fromEntries(store.records)));
+            const saved = room().lit && inv().items[0].lb === 0.125;
+            inv().items.push({...Game.Items.dataFor('gameMeat'), count:2});
+            Game.Clock.advance(1439);
+            room().lit = false;
+            const limited = ask(3).includes("can't spare") && !room().lit && inv().items[1].count === 2;
+            Game.Clock.advance(1);
+            room().lit = false;
+            ask(3);
+            return {short, burning, paid, saved, limited, ready: room().lit && inv().items[1].count === 1};
+        } finally {
+            Game.Save.useStore(oldStore);
+        }
+    })()`);
+    assert(Object.values(result).every(Boolean), 'Mara fireplace trade: ' + JSON.stringify(result));
 }
 
 function testStarterCottage() {
@@ -1527,6 +1576,7 @@ module.exports = {
     testDragonAtFarthestPoint,
     testStarterCottage,
     testCottageTrainer,
+    testMaraFire,
     testScreenSlideHoldsMoves,
     testStairsFade,
     testHeldKeyStepsOncePerGlide,

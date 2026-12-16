@@ -160,21 +160,37 @@ Object.assign(Game.Fishing, (function() {
         return {minutes, merged: false, item};
     }
 
-    /**
-     * Eat a serving (SERVING_LB, or what's left) of the fillets `item`.
-     * Returns {lb, heal, left} (lb left; at 0 the item is used up).
-     */
-    function eatFillets(item) {
-        const lb = Math.min(SERVING_LB, item.lb);
+    function removeFillets(item, lb, heal) {
         const share = lb / item.lb;
-        const heal = item.heal;
         item.hp = Math.max(0, item.hp - heal);
         item.cookedHp *= 1 - share;
         item.value = Math.round(item.value * (1 - share));
         item.lb = Math.max(0, item.lb - lb);
+        if (item.lb > 0) refreshFillets(item);
+    }
+
+    /** Eat a serving (or what's left). At zero pounds left the item is used up. */
+    function eatFillets(item) {
+        const lb = Math.min(SERVING_LB, item.lb);
+        const heal = item.heal;
+        removeFillets(item, lb, heal);
         if (item.lb < 0.01) item.lb = 0;
-        else refreshFillets(item);
         return {lb, heal, left: item.lb};
+    }
+
+    /** Give away one full serving, combining raw or cooked stacks in pack order. */
+    function giveFilletServing(inv) {
+        const stacks = inv.items.filter(item => item.id === 'fillets' && item.lb > 0);
+        if (stacks.reduce((sum, item) => sum + item.lb, 0) < SERVING_LB) return false;
+        let left = SERVING_LB;
+        for (const item of stacks) {
+            const lb = Math.min(item.lb, left);
+            removeFillets(item, lb, item.hp * (lb / item.lb));
+            if (!item.lb) inv.items.splice(inv.items.indexOf(item), 1);
+            left -= lb;
+            if (left <= 0) break;
+        }
+        return true;
     }
 
     function logCatch(sp, size) {
@@ -783,7 +799,7 @@ Object.assign(Game.Fishing, (function() {
     return {
         landMinutes, LOST_MINUTES, SERVING_LB, CLEAN_MINUTES_PER_SECOND, WAIT_MINUTES_PER_SECOND, HOOKSET,
         RAW_SICK_CHANCE, RAW_SICK_HP,
-        weightText, cleanMinutes, fishItem, addFillets, cookFillets, eatFillets, inRange, startTarget,
+        weightText, cleanMinutes, fishItem, addFillets, cookFillets, eatFillets, giveFilletServing, inRange, startTarget,
         cast, hooksetFor, startCast, updateFishing, setHook, reelIn, decide, catchCard,
         hasStringer, stowLegacyCatches, stringerFish, markStringer, stringerCard, startCleaning, cleaningNow, updateCleaning,
         pole, usePole

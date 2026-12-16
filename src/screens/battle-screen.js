@@ -107,7 +107,7 @@
                 if (t >= INTRO_FLASH + INTRO_BLINDS) this.opaque = true;
                 if (t >= INTRO) this.nextBeat(now);
             } else if (this.mode === 'story') {
-                if (this.beat && now >= this.beatEnds(now)) this.nextBeat(now);
+                if (this.beat && !this.beforeChoice() && now >= this.beatEnds()) this.nextBeat(now);
             } else if (this.mode === 'outro') {
                 const lost = this.battle.over === 'lost';
                 if (!lost && now - this.outroAt >= OUTRO_DARK) this.opaque = false;
@@ -211,8 +211,12 @@
             return !b || b.rushed || (now - this.beatAt) / 1000 * CPS >= b.text.length;
         },
 
-        /** When the line under way moves on by itself: once typed, its animation done, and a while to read it. */
-        beatEnds(now) {
+        beforeChoice() {
+            return !this.queue.length && !this.battle.over && !Game.Battle.asleep();
+        },
+
+        /** When a timed line moves on: once typed, its animation done, and a while to read it. */
+        beatEnds() {
             const b = this.beat;
             const typing = b.rushed ? 0 : b.text.length / CPS * 1000;
             const anim = {die: 900, flee: 700, fall: 1000, strike: 650, miss: 600, item: 600, heal: 600}[b.kind] || 0;
@@ -1076,7 +1080,11 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#fff';
         Game.Draw.wrapLines(ctx, shown, w - 64).slice(0, 4).forEach((line, i) => ctx.fillText(line, x + 28, y + 50 + i * 36));
-        if (s.typed(now) && blink && s.mode === 'story') {
+        const paused = s.beforeChoice();
+        const action = s.typed(now) ? (paused ? 'continue' : 'skip') : 'show line';
+        const pace = paused ? 'Your turn next' : 'Auto-advance';
+        hint(pace + '   Enter to ' + action, pace + '   A to ' + action);
+        if (paused && s.typed(now) && blink && s.mode === 'story') {
             ctx.fillStyle = '#fff';
             ctx.beginPath();
             ctx.moveTo(x + w - 40, y + h - 32);

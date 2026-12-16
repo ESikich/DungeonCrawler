@@ -150,6 +150,21 @@ function testMonstersStartBattlesAndStrikeFirst() {
             // Every beat says something, and carries everyone's health.
             out.complete = opening.every(b => typeof b.text === 'string' && b.text && b.hp && b.hp.foes.length === 1);
 
+            const screen = S.top();
+            let now = screen.start + 5000;
+            S.update(0.1, now);
+            const first = screen.beat;
+            const remaining = screen.queue.length;
+            for (let i = 0; i < remaining; i++) S.update(0.1, now += 10000);
+            const last = screen.beat;
+            S.update(0.1, now + 60000);
+            out.paused = first !== last && screen.mode === 'story' && screen.beat === last;
+            screen.beatAt = Date.now();
+            key('Enter');
+            out.revealed = screen.mode === 'story' && screen.beat.rushed;
+            key('Enter');
+            out.ready = screen.mode === 'command' && screen.battle.round === 0;
+
             // A second goblin beside the player, awake, joins (a third asleep doesn't).
             B.end(); S.close('battle');
             const two = Game.Monsters.createFromData(Game.Monsters.dataFor('goblin'), ppos.x - 1, ppos.y);
@@ -171,6 +186,7 @@ function testMonstersStartBattlesAndStrikeFirst() {
     assert(/attacks!$/.test(result.first) && ['strike', 'miss'].indexOf(result.kinds[1]) !== -1,
         'a monster that starts a battle should strike first: ' + show);
     assert(result.complete, 'every beat should have its text and health: ' + show);
+    assert(result.paused && result.revealed && result.ready, 'the last line before commands must wait for a fresh input: ' + show);
     assert(result.joined === 2, 'other awake monsters beside the player should join: ' + show);
     assert(result.hushed === 'game', 'hushed monsters should not start a battle: ' + show);
 }
@@ -262,6 +278,11 @@ function testStarterTalents() {
         out.prerequisite = S.top().talent.id === 'precision' && combat.talentPoints() === 1;
         key('ArrowUp');
         key('Enter');
+        out.prompt = S.is('confirmTalent') && S.top().talent.id === 'cheapShot' && combat.talentPoints() === 1;
+        S.input('Enter', {key:'Enter', repeat:true, preventDefault() {}});
+        key('Escape');
+        out.cancel = S.is('menu') && combat.talentPoints() === 1;
+        key('Enter'); key('Enter');
         out.first = Game.state.talents.join() === 'cheapShot' && combat.talentPoints() === 0;
         out.locked = !combat.learnTalent('bash');
         key('Escape');
@@ -298,12 +319,12 @@ function testStarterTalents() {
             S.top().showPage('talents');
             key('ArrowDown');
             for (let i = 0; i < 6; i++) {
-                key('Enter');
+                key('Enter'); key('Enter');
                 key('ArrowRight');
             }
             // Sidestep is now an opening branch. Learn Flashpoint beyond Sear as well.
             prog.level++;
-            key('ArrowDown'); key('ArrowRight'); key('Enter');
+            key('ArrowDown'); key('ArrowRight'); key('Enter'); key('Enter');
             out.branches = Game.state.talents.length === 10 && combat.talentPoints() === 0;
             key('Escape');
             B.begin(spider, 'player');

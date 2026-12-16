@@ -534,6 +534,16 @@
     Game.Events.on('npc.talked', e => { if (e.npc === 'mara') Screens.open('trainer'); });
 
     Screens.define('trainer', {
+        tradeRows() {
+            const price = Game.Combat.talentResetCost();
+            const inv = Game.ECS.getComponent(Game.world.playerEid, 'inventory');
+            const meals = inv.items.filter(item => item.effect === 'food');
+            return [{name: 'Leave'}, {name: 'Reset all talents', price,
+                ok: Game.state.talents.length > 0 && Game.state.playerGold >= price},
+                {name: 'Light the fireplace for 4 oz of fish fillets'},
+                ...meals.filter((meal, i) => meals.findIndex(item => item.name === meal.name) === i)
+                    .map(meal => ({name: 'Light the fireplace for 1 ' + meal.name, meal}))];
+        },
         create() {
             this.pages = Game.state.trainedByMara
                 ? ["Want to try different talents? I can return every point you've spent so you can choose again."]
@@ -552,6 +562,7 @@
             this.page = 0;
             this.say = this.pages[0];
             this.sel = 0;
+            if (Game.state.trainedByMara) this.rows = this.tradeRows();
         },
         input(key, e) {
             e.preventDefault();
@@ -559,9 +570,15 @@
             if (key === 'Escape') { Screens.close(this); return; }
             if (Game.state.trainedByMara) {
                 const step = Keys.direction(key);
-                if (step && step[1]) this.sel = Game.Util.clamp(this.sel + step[1], 0, 1);
+                if (step && step[1]) this.sel = Game.Util.clamp(this.sel + step[1], 0, this.rows.length - 1);
                 if (!Keys.isConfirm(key, e)) return;
                 if (!this.sel) { Screens.close(this); return; }
+                if (this.sel >= 2) {
+                    this.say = Game.Cottage.askMaraForFire(this.rows[this.sel].meal);
+                    this.rows = this.tradeRows();
+                    this.sel = 0;
+                    return;
+                }
                 if (!Game.Combat.resetTalents()) {
                     this.say = Game.state.talents.length
                         ? "Come back when you've got the gold."
@@ -587,10 +604,8 @@
         render(context) {
             bind(context);
             if (Game.state.trainedByMara) {
-                const price = Game.Combat.talentResetCost();
                 this.hint = Game.controlHint('Up/down: choose   Enter: confirm   Esc: leave', 'Stick: choose   A: confirm   B: leave');
-                renderTraderOverlay(this, [{name: 'Leave'}, {name: 'Reset all talents', price,
-                    ok: Game.state.talents.length > 0 && Game.state.playerGold >= price}], Game.Cottage.trainer, 'Cottage trainer');
+                renderTraderOverlay(this, this.rows, Game.Cottage.trainer, 'Cottage trainer');
                 return;
             }
             const last = this.page === this.pages.length - 1;
