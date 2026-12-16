@@ -30,9 +30,13 @@
                     if (Math.max(Math.abs(x),Math.abs(y)) !== radius) continue;
                     const section = {x,y};
                     if (!gen.sectionHasDungeon(section)) continue;
-                    const {grid,entrance} = gen.generateOverworldSection(section);
+                    let {grid,entrance} = gen.generateOverworldSection(section);
                     if (!entrance || !grid.some(row => row.some(tile => tile.kind === 'bridge'))) continue;
                     gen.matchOverworldSeams(grid,section);
+                    if (gen.completeTerrain) {
+                        grid = gen.completeTerrain(grid, entrance, section);
+                        if (!grid) continue;
+                    }
                     const bridges = [];
                     grid.forEach((row,by) => row.forEach((tile,bx) => {
                         if (tile.kind === 'bridge' && gen.validBridge(grid,bx,by)) bridges.push({x:bx,y:by});

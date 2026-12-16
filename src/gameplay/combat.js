@@ -192,6 +192,10 @@ Game.Combat = (function() {
             if (!Game.ECS.getComponent(attackerId, 'stats') || !th || !tpos) return result;
             const playerEid = Game.world.playerEid;
 
+            if (Game.Creative.enabled && targetId === playerEid) {
+                result.warded = true;
+                return result;
+            }
             if (attackerId === playerEid && fixedDamage === undefined) Game.stats.timesAttacked++;
             if (dodge || (!sureHit && Math.random() >= hitChance(attackerId, targetId))) {
                 result.missed = true;

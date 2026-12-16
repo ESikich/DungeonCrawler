@@ -620,6 +620,7 @@ Game.Monsters = (function() {
     // One monster turn. (A speed boost is the turn processor's: the player
     // gets two actions for each of these; see Game.Turn.)
     function processMonsterAI() {
+        if (Game.Creative.enabled) return;
         const aiList = Game.ECS.getEntitiesWith(['ai', 'position', 'health']);
         const ppos = Game.ECS.getComponent(Game.world.playerEid, 'position');
 

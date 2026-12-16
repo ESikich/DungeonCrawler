@@ -31,6 +31,35 @@ const ARENA = `
     var hp = Game.ECS.getComponent(player, 'health');
 `;
 
+function testGodMode() {
+    const result = run(`(() => {
+        ${ARENA}
+        B.begin(goblin, 'player');
+        hp.hp = 1;
+        Game.Hunger.setLevel(100, true);
+        Game.Tiredness.setLevel(99, true);
+        Game.BodyHeat.setLevel(-100, true);
+        Game.BodyHeat.setWet(100, true);
+        Game.Creative.setEnabled(true);
+        try {
+            Game.Controller.handleMove(1, 0);
+            Game.Controller.handleWait();
+            const safe = !B.current() && S.is('game') && !!Game.ECS.getComponent(goblin, 'health');
+            const strike = Game.Combat.strike(goblin, player, {fixedDamage: 999, sureHit: true});
+            const hit = Game.Thunderbolts.land(ppos.x, ppos.y);
+            const healthy = hp.hp === Game.Effects.maxHp(player) && Game.Hunger.stage().key === 'fed'
+                && !Game.Tiredness.level() && !Game.BodyHeat.level() && !Game.BodyHeat.wet();
+            Game.Creative.setEnabled(false);
+            Game.Controller.handleMove(1, 0);
+            return safe && strike.warded && !hit && healthy && !!B.current() && S.is('battle');
+        } finally {
+            Game.Creative.setEnabled(false);
+            Game.Controller.initGame();
+        }
+    })()`);
+    assert(result, 'god mode should end combat, prevent attacks and hazards, heal the player, and toggle off');
+}
+
 function testBumpingStartsABattleAndWinningIt() {
     const result = run(`
         (function() {
@@ -619,6 +648,7 @@ function testLosingABattle() {
 }
 
 module.exports = {
+    testGodMode,
     testDeepTalents,
     testStarterTalents,
     testSteppingBesideAMonsterGivesPlayerInitiative,

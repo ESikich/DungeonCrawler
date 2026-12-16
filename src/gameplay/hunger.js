@@ -77,7 +77,7 @@ Game.Hunger = (function() {
     // Set the level; going up a stage says so, and starts the growls.
     function setLevel(level, quiet = false) {
         const s = state();
-        s.level = Math.max(0, Math.min(STARVING, level));
+        s.level = Game.Creative.enabled ? START : Math.max(0, Math.min(STARVING, level));
         const index = stageIndex(s.level);
         if (index > s.stage && !quiet) addMessage(STAGES[index].message);
         if (index > 0 && (s.stage === 0 || s.nextGrowl === null)) scheduleGrowl(s);
@@ -107,7 +107,7 @@ Game.Hunger = (function() {
         const now = Game.Clock.preciseMinutes();
         const gap = s.at === null ? 0 : now - s.at;
         s.at = now;
-        if (Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
+        if (Game.Creative.enabled || Game.Clock.isSleeping() || !(gap > 0) || gap > MAX_GAP_MINUTES) return;
         const wasStarving = s.level >= STARVING;
         setLevel(s.level + gap * PER_MINUTE * (ACTIVITY[activity] || 1) * coldFactor());
         if (wasStarving) starve(gap);

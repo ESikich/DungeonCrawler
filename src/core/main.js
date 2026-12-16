@@ -42,6 +42,7 @@ Game.Controller = (function() {
     function newRun() {
         const spawn = Game.Areas.newOverworld();
         Game.world.playerEid = createPlayer(spawn.x, spawn.y);
+        Game.Creative.restorePlayer();
 
         const vision = ecs.getComponent(Game.world.playerEid, 'vision');
         vision.radius = 8;

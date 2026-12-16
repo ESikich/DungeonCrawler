@@ -144,7 +144,7 @@ Game.BodyHeat = (function() {
     /** Set body heat; going further out a stage says so, and coming back to comfortable too. */
     function setLevel(level, quiet = false) {
         const s = state();
-        s.level = clamp(level, -100, 100);
+        s.level = Game.Creative.enabled ? 0 : clamp(level, -100, 100);
         const signed = signedStage(s.level);
         if (!quiet) {
             if (signed !== 0 && (Math.sign(signed) !== Math.sign(s.stage) || Math.abs(signed) > Math.abs(s.stage))) {
@@ -162,7 +162,7 @@ Game.BodyHeat = (function() {
     /** Set wetness; getting wetter a stage says so, and drying off too. */
     function setWet(wet, quiet = false) {
         const s = state();
-        s.wet = clamp(wet, 0, 100);
+        s.wet = Game.Creative.enabled ? 0 : clamp(wet, 0, 100);
         const index = indexIn(WET_STAGES, s.wet);
         if (!quiet) {
             if (index > s.wetStage) addMessage(WET_STAGES[index].message);
@@ -339,7 +339,7 @@ Game.BodyHeat = (function() {
         const gap = s.at === null ? 0 : now - s.at;
         const from = s.at;
         s.at = now;
-        if (Game.Clock.isSleeping()) return;
+        if (Game.Creative.enabled || Game.Clock.isSleeping()) return;
         wade();
         if (!(gap > 0) || gap > MAX_GAP_MINUTES) return;
         const wetBefore = s.wet;
@@ -417,6 +417,11 @@ Game.BodyHeat = (function() {
         if (!sleep || sleep.bodyHeatAt === undefined) return;
         const s = state();
         const now = Math.min(Game.Clock.preciseMinutes(), sleep.to);
+        if (Game.Creative.enabled) {
+            sleep.bodyHeatAt = now;
+            s.at = now;
+            return;
+        }
         if (!(now > sleep.bodyHeatAt)) return;
         const next = integrate(sleep.bodyHeatAt, now, 'rest');
         sleep.bodyHeatAt = now;

@@ -91,6 +91,7 @@ Game.Camp = (function() {
 
     /** Whether a living monster is in the player's sight. */
     function monsterInSight(playerEid) {
+        if (Game.Creative.enabled) return false;
         const vision = Game.ECS.getComponent(playerEid, 'vision');
         return Game.ECS.getEntitiesWith(['ai', 'position']).some(function(eid) {
             const p = Game.ECS.getComponent(eid, 'position');

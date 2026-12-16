@@ -885,7 +885,7 @@ Object.assign(Game.Fishing, (function() {
         item.reusable = meal.left > 0;
         const left = meal.left > 0 ? ' ' + weight(meal.left) + ' left.' : ' That was the last of it.';
         const pos = Game.ECS.getComponent(playerEid, 'position');
-        if (item.raw && roll < Game.Fishing.RAW_SICK_CHANCE) {
+        if (item.raw && !Game.Creative.enabled && roll < Game.Fishing.RAW_SICK_CHANCE) {
             const lost = Math.min(Game.Fishing.RAW_SICK_HP, hp.hp - 1);
             hp.hp -= Math.max(0, lost);
             addMessage('You eat ' + weight(meal.lb) + ' of raw ' + kind + '... and your stomach turns. Ugh!' + (lost > 0 ? ' (-' + lost + ' HP)' : '') + left);

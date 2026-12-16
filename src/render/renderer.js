@@ -1414,6 +1414,12 @@ Game.Renderer = (function() {
             this.renderGrid(world.grid, vision, 0, 0);
         },
 
+        renderOverworldPreview(grid) {
+            caveTorchesOnScreen.length = 0;
+            this.renderGrid(grid, null, 0, 0);
+            for (const torch of caveTorchesOnScreen) drawCaveFlame(torch);
+        },
+
         renderGrid(grid, vision, offsetX, offsetY) {
             const origin = gridOrigin(grid);
             const rows = gridHeight(grid);

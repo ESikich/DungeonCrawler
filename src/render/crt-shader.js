@@ -318,6 +318,8 @@ window.addEventListener('load', function () {
   const shaderCanvas = document.getElementById('crtShaderCanvas');
   const crtScreen    = document.getElementById('crtScreen');
 
+  if (!gameCanvas || !shaderCanvas) return;
+
   function useCssCrtCurve() {
     shaderCanvas.style.display = 'none';
     if (crtScreen) {
