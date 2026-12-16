@@ -76,6 +76,6 @@ Game.SoundMix = {
     "assets/sound/music/fishing/fishing7.ogg": 1,
     "assets/sound/music/night.ogg": 1,
     "assets/sound/music/nilsTheme.ogg": 1,
-    "assets/sound/music/rain.mp3": 1
+    "assets/sound/music/rain.ogg": 1
   }
 };

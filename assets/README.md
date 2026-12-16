@@ -55,7 +55,7 @@ Edit the original recording and its entry in [build-sound-loops.js](../scripts/b
 | `ONE_SHOTS` | Dry footstep, battle opening and missed strike |
 | `SPLITS` | Individual doors, bridge and water steps, stairs, fishing sounds, combat hits and level-up chime |
 
-Keep the original quality of each source. Most recordings are lossless FLAC. Sources supplied in other formats include `surf.aiff`, `stairs.m4a` and `footstepsBridge.mp3`. The runtime rain music is supplied directly as `sound/music/rain.mp3`.
+Keep the original quality of each source. Most recordings are lossless FLAC. Sources supplied in other formats include `surf.aiff`, `stairs.m4a`, `footstepsBridge.mp3` and `rainMusic.mp3`. The rain music only ever came as an MP3, so it is the one piece encoded twice, at Vorbis quality 8 rather than 5, to keep it in parts like the other music.
 
 Run `node scripts/build-sound-loops.js` from the repository root. Both this script and the splash builder need FFmpeg on the path or the executable path in `FFMPEG`. The sound builder normalizes the steady portion of loops to −26 LUFS and music to −16 LUFS. It writes music and loops longer than 24 seconds in 12-second parts. For example, the logical sound `music/daytime.ogg` starts at `sound/music/daytime/00.ogg`. Commit the runtime files and regenerated [playback tables](../src/audio/sound-loops.js) together. Use the [sound mixer](../docs/development.md#sound-mixer) to adjust the game mix.
 

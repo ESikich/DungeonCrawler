@@ -163,5 +163,12 @@ Game.SoundMusic = {
         "frames": 4416000,
         "part": 576000,
         "count": 8
+    },
+    "assets/sound/music/rain.ogg": {
+        "dir": "assets/sound/music/rain",
+        "rate": 48000,
+        "frames": 7860480,
+        "part": 576000,
+        "count": 14
     }
 };

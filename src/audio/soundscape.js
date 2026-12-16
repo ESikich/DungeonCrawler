@@ -297,7 +297,7 @@ Game.Soundscape = (function() {
         return {url: takes[i], sound};
     }
 
-    const RAIN_MUSIC = 'assets/sound/music/rain.mp3';
+    const RAIN_MUSIC = 'assets/sound/music/rain.ogg';
     const MUSIC_START = 0.1, MUSIC_STOP = 0.02;   // rain intensity
     const MUSIC_DELAY = 3;     // seconds before weather or time-of-day music starts
     const MUSIC_GAP = 10;      // seconds of quiet before the music plays again

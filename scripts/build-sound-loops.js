@@ -65,8 +65,9 @@
 //
 // Music is played through, not looped seamlessly, so it's only brought to
 // MUSIC_LUFS over the whole piece (so one piece is as loud as the next) and
-// encoded. Music that came compressed (an MP3) goes in assets/sound/music
-// as it is, not through here: compressing it again would lose quality.
+// encoded. Music that came only compressed (rainMusic.mp3) is encoded again
+// all the same, so it too plays in parts, at a higher `quality` (in place of
+// QUALITY) so the second encoding doesn't add audible loss.
 //
 // A piece of music is written in parts, PART seconds each, in a folder
 // named after it (music/daytime.ogg -> music/daytime/00.ogg, 01.ogg, ...),
@@ -94,7 +95,7 @@ const OUT = path.join(rootDir, 'assets', 'sound');
 const LENGTHS = path.join(rootDir, 'src/audio/sound-loops.js');
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const TARGET_LUFS = -26;   // every loop's bed of rain, as loud as this
-const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as music/rain.mp3)
+const MUSIC_LUFS = -16;    // a piece of music, over its whole length (as loud as the rain music came)
 const SHOT_LUFS = -22;     // a one-shot's loudest moment, as loud as this
 const STEP_LEVEL = -21;    // dBFS: a step's loudest STEP_WINDOW (RMS, rumble filtered out), as loud as this:
                            // low enough that no step's sharpest peak reaches the limiter (the game turns them up)
@@ -146,7 +147,9 @@ const MUSIC = [
     // Played through every battle, round and round (see Game.Soundscape.BATTLE_MUSIC).
     {source: 'battle.flac', out: 'music/battle.ogg'},
     // Played while fishing, shuffled (see Game.Soundscape.FISHING_MUSIC).
-    ...[1, 2, 3, 4, 5, 6, 7].map(n => ({source: `fishing/fishing${n}.flac`, out: `music/fishing/fishing${n}.ogg`}))
+    ...[1, 2, 3, 4, 5, 6, 7].map(n => ({source: `fishing/fishing${n}.flac`, out: `music/fishing/fishing${n}.ogg`})),
+    // Played while it rains (see Game.Soundscape). Only ever had as an MP3.
+    {source: 'rainMusic.mp3', out: 'music/rain.ogg', quality: 8}
 ];
 
 // source file -> a sound played once, cut at `length` seconds.
@@ -455,7 +458,7 @@ for (const piece of MUSIC) {
     const filters = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${CEILING}:attack=5:release=80:level=disabled:latency=1`];
     const levelled = readWav(ffmpeg(['-f', 'wav', '-i', '-', '-af', filters.join(','), '-c:a', 'pcm_s16le', '-f', 'wav', '-'], wav));
     const frames = levelled.samples.length / levelled.channels, rate = levelled.rate;
-    const {dir, part, count, bytes} = writeParts(levelled, path.join(OUT, piece.out), String(QUALITY));
+    const {dir, part, count, bytes} = writeParts(levelled, path.join(OUT, piece.out), String(piece.quality || QUALITY));
     music['assets/sound/' + piece.out] = {dir, rate, frames, part, count};
     const secs = (frames / rate).toFixed(1);
     console.log(`${piece.source} -> ${dir.slice('assets/sound/'.length)}/ (${secs} s in ${count} parts, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB, ${Math.round(bytes / 1024)} KB)`);
