@@ -373,6 +373,51 @@ Game.WeatherView = (function() {
         return Tile.isWater(tile);
     }
 
+    // Specks and rings at many opacities, gathered by opacity (in steps of
+    // 1/FADE_STEPS) and drawn one path per step: a few dozen canvas calls
+    // for any amount of rain or snow, instead of one or more per speck. The
+    // GPU replays every call, and that replay is what heats a phone.
+    const FADE_STEPS = 20;
+    const speckSteps = Array.from({length: FADE_STEPS + 1}, () => []);   // x, y, w, h per speck
+    const ringSteps = Array.from({length: FADE_STEPS + 1}, () => []);    // x, y, r per ring
+    function fadeStep(alpha) {
+        return Math.min(FADE_STEPS, Math.round(alpha * FADE_STEPS));
+    }
+    function addSpeck(alpha, x, y, w, h) {
+        const step = fadeStep(alpha);
+        if (step > 0) speckSteps[step].push(x, y, w, h);
+    }
+    function addRing(alpha, x, y, r) {
+        const step = fadeStep(alpha);
+        if (step > 0) ringSteps[step].push(x, y, r);
+    }
+    function fillSpecks(ctx) {
+        for (let step = 1; step <= FADE_STEPS; step++) {
+            const list = speckSteps[step];
+            if (!list.length) continue;
+            ctx.globalAlpha = step / FADE_STEPS;
+            ctx.beginPath();
+            for (let i = 0; i < list.length; i += 4) ctx.rect(list[i], list[i + 1], list[i + 2], list[i + 3]);
+            ctx.fill();
+            list.length = 0;
+        }
+    }
+    function strokeRings(ctx) {
+        for (let step = 1; step <= FADE_STEPS; step++) {
+            const list = ringSteps[step];
+            if (!list.length) continue;
+            ctx.globalAlpha = step / FADE_STEPS;
+            ctx.beginPath();
+            for (let i = 0; i < list.length; i += 3) {
+                const x = list[i], y = list[i + 1], r = list[i + 2];
+                ctx.moveTo(x + r, y);       // a ring of its own, not joined to the last
+                ctx.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2);
+            }
+            ctx.stroke();
+            list.length = 0;
+        }
+    }
+
     function renderRain(ctx, world) {
         const seconds = animationSeconds();
         const W = Game.config.SCREEN_PIXEL_WIDTH;
@@ -411,36 +456,32 @@ Game.WeatherView = (function() {
             ctx.stroke();
         }
         // Snowflakes: soft white specks, brighter and bigger up close.
-        // Each fades with globalAlpha over one colour: a fresh rgba()
-        // string per flake (hundreds a frame) costs a colour parse each.
-        ctx.fillStyle = 'rgb(245, 248, 255)';
         for (const d of flakes) {
             Game.Rain.positionInto(d, p);
-            ctx.globalAlpha = (0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d);
-            ctx.fillRect(Math.round(p.x), Math.round(p.y), d.size, d.size);
+            addSpeck((0.45 + 0.5 * d.depth) * Game.Rain.flakeAlpha(d), Math.round(p.x), Math.round(p.y), d.size, d.size);
         }
+        ctx.fillStyle = 'rgb(245, 248, 255)';
+        fillSpecks(ctx);
         // Landings: ripple rings on water, a tiny crown of spray on land.
-        ctx.strokeStyle = 'rgb(210, 228, 248)';
-        ctx.fillStyle = 'rgb(214, 228, 244)';
-        ctx.lineWidth = 1;
         for (const s of Game.Rain.splashes) {
             const t = s.age / s.life;
             const fade = 1 - t;
             if (s.water) {
-                const r = 1 + 5 * t * (0.6 + 0.4 * s.depth);
-                ctx.globalAlpha = 0.5 * fade;
-                ctx.beginPath();
-                ctx.ellipse(s.x, s.y, r, r * 0.55, 0, 0, Math.PI * 2);
-                ctx.stroke();
+                addRing(0.5 * fade, s.x, s.y, 1 + 5 * t * (0.6 + 0.4 * s.depth));
             } else {
                 const spread = 1 + 3 * t;
                 const lift = Math.sin(Math.PI * t) * 2.5 * s.depth;
-                ctx.globalAlpha = 0.55 * fade * s.depth;
-                ctx.fillRect(Math.round(s.x - spread), Math.round(s.y - lift), 1, 1);
-                ctx.fillRect(Math.round(s.x + spread), Math.round(s.y - lift), 1, 1);
-                if (t < 0.35) ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y), 2, 1);
+                const alpha = 0.55 * fade * s.depth;
+                addSpeck(alpha, Math.round(s.x - spread), Math.round(s.y - lift), 1, 1);
+                addSpeck(alpha, Math.round(s.x + spread), Math.round(s.y - lift), 1, 1);
+                if (t < 0.35) addSpeck(alpha, Math.round(s.x) - 1, Math.round(s.y), 2, 1);
             }
         }
+        ctx.strokeStyle = 'rgb(210, 228, 248)';
+        ctx.lineWidth = 1;
+        strokeRings(ctx);
+        ctx.fillStyle = 'rgb(214, 228, 244)';
+        fillSpecks(ctx);
         ctx.restore();
     }
 

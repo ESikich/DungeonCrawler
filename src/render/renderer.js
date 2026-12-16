@@ -548,6 +548,78 @@ Game.Renderer = (function() {
         return entry.grass;
     }
 
+    // A tile underground: lit while in sight, dimmed once remembered, dark
+    // before it's been seen.
+    const UNSEEN = 1, REMEMBERED = 2, IN_SIGHT = 3;
+    function paintDungeonTile(target, tile, x, y, col, row, state) {
+        const size = Game.config.TILE_SIZE;
+        if (state === IN_SIGHT) {
+            paintGroundTile(target, tile, x, y, false, col, row);
+        } else {
+            target.fillStyle = state === REMEMBERED ? dimFill(tile.color) : 'rgb(20,20,30)';
+            target.fillRect(x, y, size, size);
+        }
+    }
+
+    // The floor underground, kept on one surface: a tile is repainted only
+    // when it comes into sight, drops out of it, is first seen or is replaced
+    // (a door opens), so a frame draws the whole floor with one drawImage
+    // instead of a fill (and often a sprite) per tile. The GPU replays every
+    // canvas call, and that replay is most of what heats a phone. The surface
+    // is at the canvas's own resolution (zoomed on the handheld) and copied in
+    // whole pixels, so it shows exactly what painting the tiles there did.
+    let dungeonFloor = null;
+    function drawDungeonFloor(grid, vision, cols, rows, left, top) {
+        const size = Game.config.TILE_SIZE;
+        startBaking();
+        const at = bakedAt(left, top);
+        if (!at) {
+            // Off whole pixels (or turned): tile by tile, straight onto the canvas.
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) Game.Renderer.renderTile(grid[y][x], x, y, vision, left, top);
+            }
+            return;
+        }
+        const scale = bakeView.s;
+        let floor = dungeonFloor;
+        if (!floor) {
+            const surface = document.createElement('canvas');
+            floor = dungeonFloor = {surface, brush: surface.getContext('2d'), grid: null};
+        }
+        if (floor.grid !== grid || floor.version !== groundVersion || floor.cols !== cols || floor.rows !== rows
+            || floor.scale !== scale || floor.smooth !== bakeView.smooth) {
+            const width = Math.ceil(cols * size * scale), height = Math.ceil(rows * size * scale);
+            if (floor.surface.width !== width || floor.surface.height !== height) {
+                floor.surface.width = width;        // also clears it and its drawing state
+                floor.surface.height = height;
+                floor.brush = floor.surface.getContext('2d');
+            }
+            const brush = floor.brush;
+            brush.setTransform(scale, 0, 0, scale, 0, 0);
+            brush.imageSmoothingEnabled = bakeView.smooth;
+            brush.imageSmoothingQuality = bakeView.quality;
+            brush.textRendering = 'optimizeSpeed';
+            Object.assign(floor, {grid, cols, rows, scale, smooth: bakeView.smooth, version: groundVersion});
+            floor.state = new Uint8Array(cols * rows);  // 0: not painted yet
+            floor.cells = new Array(cols * rows);
+        }
+        const visible = vision && vision.visible, seen = vision && vision.seen;
+        const state = floor.state, cells = floor.cells, brush = floor.brush;
+        for (let y = 0; y < rows; y++) {
+            const line = grid[y];
+            for (let x = 0; x < cols; x++) {
+                const i = y * cols + x;
+                const tile = line[x];
+                const now = !visible || visible.has(x, y) ? IN_SIGHT : seen.has(x, y) ? REMEMBERED : UNSEEN;
+                if (state[i] === now && cells[i] === tile) continue;
+                paintDungeonTile(brush, tile, x * size, y * size, x, y, now);
+                state[i] = now;
+                cells[i] = tile;
+            }
+        }
+        drawPixelsAt(floor.surface, at[0], at[1]);
+    }
+
     // Draw a tree bending in the wind. The sprite is cut into horizontal
     // slices, and each slice shifts a little less than the one above it: the
     // crown moves most, the canopy's lower edge less, and the trunk not at
@@ -571,13 +643,18 @@ Game.Renderer = (function() {
             dormant: imageReady('dormantGrass')};
     }
 
-    function drawMeadowPlant(art, clump, px, py, x, y, seconds) {
+    function meadowPlantImage(art, clump) {
         const fern = clump.needsTree && clump.scatter < 0.7;
-        const grass = clump.scatter < art.fade ? art.dormant : art.grass;
-        const image = fern ? art.fern : grass;
+        return fern ? art.fern : clump.scatter < art.fade ? art.dormant : art.grass;
+    }
+
+    // drawShadow: false when the shadow is already down (drawPlantShadows).
+    function drawMeadowPlant(art, clump, px, py, x, y, seconds, drawShadow = true) {
+        const fern = clump.needsTree && clump.scatter < 0.7;
+        const image = meadowPlantImage(art, clump);
         if (!image) return;
-        if (!Game.Perf.skip.shadows) {
-            drawPlantShadow(image, px, py, Game.config.TILE_SIZE, fern, art.light, art.sunlight);
+        if (drawShadow && !Game.Perf.skip.shadows) {
+            drawPlantShadow(ctx, image, px, py, Game.config.TILE_SIZE, fern, art.light, art.sunlight);
         }
         const ripple = Math.sin(seconds*1.9 - x*0.55 - y*0.32);
         const lean = Game.Wind.lean(x,y,seconds) + 0.48*ripple;
@@ -662,15 +739,25 @@ Game.Renderer = (function() {
         return {canvas, left, top};
     }
 
+    // Copy `canvas` (in canvas pixels) to whole canvas pixel (X, Y), in one
+    // call: placed in world units under the view's scale, it lands exactly on
+    // whole pixels, and nearest sampling takes each pixel as it is. (Swapping
+    // the transform to the identity and back costs three more calls, and the
+    // GPU replays every call.)
+    function drawPixelsAt(canvas, X, Y) {
+        const m = bakeView.matrix, s = bakeView.s;
+        const smooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(canvas, (X - m.e) / s, (Y - m.f) / s, canvas.width / s, canvas.height / s);
+        ctx.imageSmoothingEnabled = smooth;
+    }
+
     function drawBaked(sprite, at) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.drawImage(sprite.canvas, at[0] + sprite.left, at[1] + sprite.top);
-        ctx.restore();
+        drawPixelsAt(sprite.canvas, at[0] + sprite.left, at[1] + sprite.top);
     }
 
     const plantSilhouettes = new WeakMap();
-    function drawPlantShadow(image, x, y, size, fern, light, sunlight) {
+    function drawPlantShadow(ctx, image, x, y, size, fern, light, sunlight) {
         let silhouette = plantSilhouettes.get(image);
         if (!silhouette) {
             silhouette = document.createElement('canvas');
@@ -699,6 +786,68 @@ Game.Renderer = (function() {
             ctx.drawImage(silhouette, 0, -size, size, size);
         }
         ctx.restore();
+    }
+
+    // The meadow plants' shadows hold still (only the plants sway), so they
+    // go down as one layer: drawn at the canvas's resolution, in whole
+    // pixels, and redrawn only when the light has moved enough to see or a
+    // plant changes, instead of nine canvas calls per plant per frame.
+    const plantShadows = {canvas: null, brush: null, grid: null, images: [], clumps: []};
+    // How finely the light is followed: a degree of the sun's bearing, 1/64
+    // of the shadow's length and 1/64 of its strength.
+    const PLANT_SHADOW_STEPS = {angle: 180 / Math.PI, length: 64, sun: 64};
+    function drawPlantShadows(grid, grass, art, cols, rows, left, top) {
+        const at = bakedAt(left, top);
+        if (!at) return false;          // off whole pixels (a handheld slide): each plant draws its own
+        const layer = plantShadows;
+        const size = Game.config.TILE_SIZE;
+        const scale = bakeView.s;
+        const light = art.light;
+        const angle = Math.round(Math.atan2(light.dirY, light.dirX) * PLANT_SHADOW_STEPS.angle);
+        const length = Math.round(Math.min(1.6, light.length) * PLANT_SHADOW_STEPS.length);
+        const sun = art.sunlight > 0.01 ? Math.round(art.sunlight * PLANT_SHADOW_STEPS.sun) : 0;
+        let stale = layer.grid !== grid || layer.scale !== scale || layer.cols !== cols || layer.rows !== rows
+            || layer.angle !== angle || layer.length !== length || layer.sun !== sun;
+        const n = cols * rows;
+        for (let i = 0; i < n && !stale; i++) {
+            const clump = grass[i];
+            const shown = clump && (!clump.needsTree || Game.Foliage.besideTree(grid, i % cols, Math.floor(i / cols))) ? clump : null;
+            stale = layer.clumps[i] !== shown || (shown && layer.images[i] !== meadowPlantImage(art, shown));
+        }
+        if (stale) {
+            if (!layer.canvas) layer.canvas = document.createElement('canvas');
+            const width = Math.ceil(cols * size * scale), height = Math.ceil(rows * size * scale);
+            if (layer.canvas.width !== width || layer.canvas.height !== height) {
+                layer.canvas.width = width;     // also clears it
+                layer.canvas.height = height;
+                layer.brush = layer.canvas.getContext('2d');
+            }
+            const g = layer.brush;
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.clearRect(0, 0, width, height);
+            g.setTransform(scale, 0, 0, scale, 0, 0);
+            g.imageSmoothingEnabled = bakeView.smooth;
+            g.imageSmoothingQuality = bakeView.quality;
+            // The light at the steps followed, so the layer is the same
+            // whichever moment inside a step drew it.
+            const bearing = angle / PLANT_SHADOW_STEPS.angle;
+            const stepped = {dirX: Math.cos(bearing), dirY: Math.sin(bearing), length: length / PLANT_SHADOW_STEPS.length};
+            const sunlight = sun / PLANT_SHADOW_STEPS.sun;
+            for (let i = 0; i < n; i++) {
+                const clump = grass[i];
+                const shown = clump && (!clump.needsTree || Game.Foliage.besideTree(grid, i % cols, Math.floor(i / cols))) ? clump : null;
+                const image = shown && meadowPlantImage(art, shown);
+                layer.clumps[i] = shown;
+                layer.images[i] = image;
+                if (!image) continue;
+                const fern = shown.needsTree && shown.scatter < 0.7;
+                drawPlantShadow(g, image, (i % cols) * size, Math.floor(i / cols) * size, size, fern, stepped, sunlight);
+            }
+            layer.clumps.length = layer.images.length = n;
+            Object.assign(layer, {grid, scale, cols, rows, angle, length, sun});
+        }
+        drawPixelsAt(layer.canvas, at[0], at[1]);
+        return true;
     }
 
     // The sprite in SWAY_SLICES, each moved `offsets[i]` whole pixels across.
@@ -1527,9 +1676,7 @@ Game.Renderer = (function() {
                     ctx.drawImage(room.surface,left,top);
                     return;
                 }
-                for (let y = 0; y < rows; y++) {
-                    for (let x = 0; x < cols; x++) this.renderTile(grid[y][x], x, y, vision, left, top);
-                }
+                drawDungeonFloor(grid, vision, cols, rows, left, top);
                 if (timed) P.lap('render.ground', t);
                 return;
             }
@@ -1551,12 +1698,13 @@ Game.Renderer = (function() {
             // Draw the water surface between submerged features and shoreline plants.
             const featureSeconds = animationSeconds();
             const surface = grid.place?.shore || grid.place?.kind === 'overworld';
+            const plantShadowsDown = !P.skip.shadows && drawPlantShadows(grid, grass, plants, cols, rows, left, top);
             for (let y = firstY; y < lastY; y++) {
                 for (let x = firstX; x < lastX; x++) {
                     const tile = grid[y][x];
                     const clump = grass[y * cols + x];
                     if (clump && (!clump.needsTree || Game.Foliage.besideTree(grid,x,y))) {
-                        drawMeadowPlant(plants, clump, left + x*size, top + y*size, x, y, featureSeconds);
+                        drawMeadowPlant(plants, clump, left + x*size, top + y*size, x, y, featureSeconds, !plantShadowsDown);
                     }
                     const frozen = surface && Tile.isIce(tile);
                     const movingWater = surface && Tile.isWater(tile) && !frozen;
@@ -1677,17 +1825,8 @@ Game.Renderer = (function() {
             const isVisible = isOutdoors || vision.visible.has(x, y);
             const isSeen = isOutdoors || vision.seen.has(x, y);
 
-            if (isVisible) {
-                paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage, x, y);
-            } else if (isSeen) {
-                // Memory (dimmed)
-                ctx.fillStyle = dimFill(tile.color);
-                ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
-            } else {
-                // Unseen
-                ctx.fillStyle = 'rgb(20,20,30)';
-                ctx.fillRect(screenX, screenY, Game.config.TILE_SIZE, Game.config.TILE_SIZE);
-            }
+            if (isVisible) paintGroundTile(ctx, tile, screenX, screenY, deferCasterImage, x, y);
+            else paintDungeonTile(ctx, tile, screenX, screenY, x, y, isSeen ? REMEMBERED : UNSEEN);
         },
         
         // Entity rendering
